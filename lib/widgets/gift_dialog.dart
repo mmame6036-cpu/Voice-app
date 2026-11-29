@@ -285,12 +285,15 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
   }
 
   int _calculateLuckyMultiplier() {
-    int roll = _random.nextInt(1000) + 1;
-    if (roll <= 2) return 500;
-    if (roll <= 10) return 100;
-    if (roll <= 30) return 50;
-    if (roll <= 90) return 10;
-    if (roll <= 210) return 5;
+    // Hala-style Lucky Multipliers: 1x, 2x, 5x, 10x, 50x, 100x, 500x (~82% RTP)
+    int roll = _random.nextInt(10000) + 1;
+    if (roll <= 2) return 500;      // 0.02% -> 500x
+    if (roll <= 10) return 100;     // 0.08% -> 100x
+    if (roll <= 30) return 50;      // 0.20% -> 50x
+    if (roll <= 130) return 10;     // 1.00% -> 10x
+    if (roll <= 370) return 5;      // 2.40% -> 5x
+    if (roll <= 1070) return 2;     // 7.00% -> 2x
+    if (roll <= 2870) return 1;     // 18.00% -> 1x
     return 0;
   }
 
