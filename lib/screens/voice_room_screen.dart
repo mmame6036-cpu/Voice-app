@@ -557,11 +557,11 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
   }
 
   void _showCompactWinBadge(int wonCoins) {
-    if (wonCoins < kMinWinSoundThreshold) return;
+    if (wonCoins <= 0) return;
     if (!mounted) return;
     _luckyWinToastTimer?.cancel();
     setState(() {
-      _luckyWinToast = "+$wonCoins Coins Won!";
+      _luckyWinToast = "🎉 +$wonCoins Coins Won!";
     });
     _luckyWinToastTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _luckyWinToast = null);
@@ -2750,15 +2750,15 @@ if (_mySeatIndex != null) {
   }
 
   int _rollLuckyWin(int unitPrice) {
-    // Hala-style Lucky Multipliers: 1x, 2x, 5x, 10x, 50x, 100x, 500x (~82% RTP)
+    // Balanced Hala-style Lucky Multipliers: 82% RTP + 4% Host + 14% App Profit
     int roll = _random.nextInt(10000) + 1;
-    if (roll <= 2) return unitPrice * 500;
-    if (roll <= 10) return unitPrice * 100;
-    if (roll <= 30) return unitPrice * 50;
-    if (roll <= 130) return unitPrice * 10;
-    if (roll <= 370) return unitPrice * 5;
-    if (roll <= 1070) return unitPrice * 2;
-    if (roll <= 2870) return unitPrice * 1;
+    if (roll <= 1) return unitPrice * 500;
+    if (roll <= 6) return unitPrice * 100;
+    if (roll <= 26) return unitPrice * 50;
+    if (roll <= 126) return unitPrice * 10;
+    if (roll <= 366) return unitPrice * 5;
+    if (roll <= 1266) return unitPrice * 2;
+    if (roll <= 3466) return unitPrice * 1;
     return 0;
   }
 
@@ -2838,12 +2838,16 @@ if (_mySeatIndex != null) {
         (config['imageAsset'] ?? _toGiftImageAsset(giftAssetStr)).toString();
     final String giftNameStr = (config['name'] ?? "Gift").toString();
 
-    if (wonCoins >= kMinWinSoundThreshold) {
-      _playLuckyCoinSound();
+    if (wonCoins > 0) {
+      if (wonCoins >= 100) {
+        _playLuckyCoinSound();
+      }
       _showCompactWinBadge(wonCoins);
       final int multX = max(1, wonCoins ~/ max(1, unitPrice));
-      _pushWinnerToMarquee(
-          "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
+      if (multX >= 5 || wonCoins >= 500) {
+        _pushWinnerToMarquee(
+            "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
+      }
     }
 
     _postGiftToChat(
@@ -2977,11 +2981,13 @@ if (_mySeatIndex != null) {
       final String playAsset = result.gift.playAsset;
       final String thumbAsset = result.gift.imageAsset;
 
-      if (isLucky && result.wonCoins >= kMinWinSoundThreshold) {
+      if (isLucky && result.wonCoins > 0) {
         _showCompactWinBadge(result.wonCoins);
         final int multX = max(1, result.wonCoins ~/ max(1, result.gift.price));
-        _pushWinnerToMarquee(
-            "🏆 $_effectiveUserName won ${multX}x (${result.wonCoins} Coins)!");
+        if (multX >= 5 || result.wonCoins >= 500) {
+          _pushWinnerToMarquee(
+              "🏆 $_effectiveUserName won ${multX}x (${result.wonCoins} Coins)!");
+        }
       }
 
       _ensureSpeakerLoud();
