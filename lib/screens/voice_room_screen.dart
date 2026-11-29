@@ -393,8 +393,18 @@ String _toGiftImageAsset(String path) {
     _initRedPacketSync();
     _startSeatHeartbeat();
     _setupAgora();
+    appOnlineNotifier.addListener(_onNetworkStateChanged);
     if (!_resumedFromMinimize) {
       _announceEntry();
+    }
+  }
+
+  void _onNetworkStateChanged() {
+    if (!appOnlineNotifier.value && mounted && !_hasCleanedUp) {
+      _cleanupAndLeave();
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     }
   }
 
@@ -2740,12 +2750,15 @@ if (_mySeatIndex != null) {
   }
 
   int _rollLuckyWin(int unitPrice) {
-    int roll = _random.nextInt(1000) + 1;
+    // Hala-style Lucky Multipliers: 1x, 2x, 5x, 10x, 50x, 100x, 500x (~82% RTP)
+    int roll = _random.nextInt(10000) + 1;
     if (roll <= 2) return unitPrice * 500;
     if (roll <= 10) return unitPrice * 100;
     if (roll <= 30) return unitPrice * 50;
-    if (roll <= 90) return unitPrice * 10;
-    if (roll <= 210) return unitPrice * 5;
+    if (roll <= 130) return unitPrice * 10;
+    if (roll <= 370) return unitPrice * 5;
+    if (roll <= 1070) return unitPrice * 2;
+    if (roll <= 2870) return unitPrice * 1;
     return 0;
   }
 
@@ -3135,6 +3148,7 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
 
   @override
   void dispose() {
+    appOnlineNotifier.removeListener(_onNetworkStateChanged);
     _agoraService.removeListener(_onAgoraChanged);
     if (!_isMinimizing) {
       _cleanupAndLeave();
