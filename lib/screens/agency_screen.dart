@@ -1090,112 +1090,146 @@ batch.set(
     }
   }
 
-  Future<void> _addHostToAgency(
-
-BuildContext sheetCtx, String agencyId, String agencyName) async {
-    final enteredId = int.tryParse(_hostIdController.text.trim());
-    if (enteredId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please enter a valid Numeric User ID")),
-      );
-      return;
+  Future<Map<String, dynamic>> _checkAndSendHostInvite({
+    required String agencyId,
+    required String agencyName,
+  }) async {
+    final String rawDigits =
+        RegExp(r'\d+').firstMatch(_hostIdController.text.trim())?.group(0) ?? '';
+    final int? enteredId = int.tryParse(rawDigits);
+    if (enteredId == null || enteredId <= 0) {
+      return {
+        'ok': false,
+        'message': 'Please enter or paste a valid Numeric User ID.',
+      };
+    }
+    if (_currentUser == null) {
+      return {'ok': false, 'message': 'Please login first.'};
     }
 
-    setState(() {
-      _isLoading = true;
+    final db = FirebaseFirestore.instance;
+    final userQuery = await db
+        .collection('users')
+        .where('numericId', isEqualTo: enteredId)
+        .limit(1)
+        .get();
+
+    if (userQuery.docs.isEmpty) {
+      return {
+        'ok': false,
+        'message': 'User not found with ID $enteredId.',
+      };
+    }
+
+    final targetDoc = userQuery.docs.first;
+    if (targetDoc.id == _currentUser!.uid) {
+      return {
+        'ok': false,
+        'message': 'You cannot recruit yourself.',
+      };
+    }
+
+    final targetData = targetDoc.data();
+    final String targetName =
+        (targetData['name'] ?? targetData['nickname'] ?? 'User').toString();
+    final String targetAvatar =
+        (targetData['avatarUrl'] ?? targetData['photoURL'] ?? '').toString();
+    final String existingAgency = (targetData['agencyId'] ?? '').toString().trim();
+    final String ownedAgency = (targetData['ownedAgencyId'] ?? '').toString().trim();
+    final bool isAlreadyAgent = targetData['isAgent'] == true ||
+        (targetData['role'] ?? '').toString() == 'agent';
+
+    if (existingAgency.isNotEmpty || ownedAgency.isNotEmpty || isAlreadyAgent) {
+      return {
+        'ok': false,
+        'alreadyHasAgency': true,
+        'message':
+            '⚠️ $targetName (ID: $enteredId) already has an agency! (ኤጀንት/ኤጀንሲ አለው)',
+      };
+    }
+
+    final myDoc = await db.collection('users').doc(_currentUser!.uid).get();
+    final myData = myDoc.data() ?? {};
+    final String agentOwnerName =
+        (myData['name'] ?? myData['nickname'] ?? agencyName).toString();
+    final String agentOwnerAvatar =
+        (myData['avatarUrl'] ?? myData['photoURL'] ?? '').toString();
+    final int agentOwnerNumId =
+        (myData['numericId'] as num?)?.toInt() ?? (int.tryParse(agencyId) ?? 0);
+
+    final reqRef = db.collection('agency_join_requests').doc();
+    await reqRef.set({
+      'requestId': _d(reqRef.id),
+      'agencyId': _d(agencyId),
+      'agencyName': _d(agencyName),
+      'ownerUid': _d(_currentUser!.uid),
+      'ownerNumericId': _d(agentOwnerNumId),
+      'applicantUid': _d(targetDoc.id),
+      'applicantNumericId': _d(enteredId),
+      'applicantName': _d(targetName),
+      'direction': _d('AGENT_TO_USER'),
+      'status': _d('PENDING'),
+      'createdAt': _d(FieldValue.serverTimestamp()),
     });
-    try {
-      final userQuery = await FirebaseFirestore.instance
-          .collection('users')
-          .where('numericId', isEqualTo: enteredId)
-          .limit(1)
-          .get();
 
-      if (userQuery.docs.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("User not found with this ID"),
-              backgroundColor: Colors.redAccent,
-            ),
-          );
-        }
-        return;
-      }
+    final ids = [_currentUser!.uid, targetDoc.id]..sort();
+    final String chatId = "${ids[0]}_${ids[1]}";
+    final String inviteText =
+        "🎉 Agency Invitation: $agencyName (ID: $agencyId) invited you to join as a Host! Tap Agree or Reject.";
 
-      final targetUserDoc = userQuery.docs.first;
-      final targetData = targetUserDoc.data();
-      final String existingAgency = (targetData['agencyId'] ?? '').toString();
+    final chatRef = db.collection('direct_chats').doc(chatId);
+    await chatRef.collection('messages').add({
+      'senderUid': _currentUser!.uid,
+      'type': 'agency_host_invite',
+      'requestId': reqRef.id,
+      'agencyId': agencyId,
+      'agencyName': agencyName,
+      'ownerUid': _currentUser!.uid,
+      'ownerName': agentOwnerName,
+      'applicantUid': targetDoc.id,
+      'applicantNumericId': enteredId.toString(),
+      'applicantName': targetName,
+      'formStatus': 'PENDING',
+      'text': inviteText,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
 
-      if (existingAgency.isNotEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("This user already belongs to an agency"),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
+    await chatRef.set({
+      'participants': [_currentUser!.uid, targetDoc.id],
+      'participantNames': {
+        _currentUser!.uid: agentOwnerName,
+        targetDoc.id: targetName,
+      },
+      'participantAvatars': {
+        _currentUser!.uid: agentOwnerAvatar,
+        targetDoc.id: targetAvatar,
+      },
+      'lastMessage': inviteText,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'unreadCounts': {
+        targetDoc.id: FieldValue.increment(1),
+        _currentUser!.uid: 0,
+      },
+    }, SetOptions(merge: true));
 
-      final batch = FirebaseFirestore.instance.batch();
+    await db
+        .collection('users')
+        .doc(targetDoc.id)
+        .collection('system_messages')
+        .add({
+      'title': 'New Agency Invitation ($agencyName)',
+      'subtitle': inviteText,
+      'body': inviteText,
+      'unread': true,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
 
-      batch.update(targetUserDoc.reference, {
-        'agencyId': _d(agencyId),
-        'agencyName': _d(agencyName),
-        'isHost': _d(true),
-        'allowCreateAgency': _d(false),
-        'joinedAgencyAt': _d(FieldValue.serverTimestamp()),
-      });
-
-      final hostRef =
-          FirebaseFirestore.instance.collection('hosts').doc(targetUserDoc.id);
-      batch.set(
-        hostRef,
-        {
-          'agencyId': _d(agencyId),
-          'agencyName': _d(agencyName),
-          'status': _d('active'),
-          'updatedAt': _d(FieldValue.serverTimestamp()),
-        },
-        SetOptions(merge: true),
-      );
-
-      final agencyRef =
-          FirebaseFirestore.instance.collection('agencies').doc(agencyId);
-      batch.update(agencyRef, {
-        'totalHosts': _d(FieldValue.increment(1)),
-      });
-
-      await batch.commit();
-
-      _hostIdController.clear();
-      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Host successfully added to your agency!"),
-            backgroundColor: kTealGreen,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Failed to add host: $e"),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
+    _hostIdController.clear();
+    return {
+      'ok': true,
+      'message':
+          '✅ Success! Invitation sent to $targetName (ID: $enteredId). Waiting for them to tap Agree / Reject in Messages.',
+    };
   }
 
   Future<void> _toggleHostCreateAgencyPermission(
@@ -1276,6 +1310,9 @@ Future<void> _removeHostFromAgency(
 
   void _showInviteHostSheet(String agencyId, String agencyName) {
     final String hostLink = _buildHostInviteLink(agencyId);
+    String? checkStatusText;
+    bool checkStatusOk = false;
+    bool checking = false;
 
     showModalBottomSheet(
       context: context,
@@ -1285,163 +1322,254 @@ Future<void> _removeHostFromAgency(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: kTealGreen.withOpacity(0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child:
-                        const Icon(Icons.person_add_alt_1, color: kTealGreen),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: kTealGreen.withOpacity(0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child:
+                            const Icon(Icons.person_add_alt_1, color: kTealGreen),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        "Recruit / Invite Host",
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: kTextDark,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(height: 14),
                   const Text(
-                    "Invite Host",
+                    "Paste User Numeric ID & Check Availability:",
                     style: TextStyle(
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: FontWeight.bold,
                       color: kTextDark,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: kOverviewTileBg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: kTealGreen.withOpacity(0.35)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "Host Invite Link (Send to Hosts):",
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: kTextMuted,
-                          fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      hostLink,
-                      style: const TextStyle(
-
-fontSize: 12.5,
-                        fontWeight: FontWeight.bold,
-                        color: kTealGreen,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: kTealGreen,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _hostIdController,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            hintText: "e.g. 100086",
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            suffixIcon: TextButton(
+                              onPressed: () async {
+                                final clip =
+                                    await Clipboard.getData('text/plain');
+                                final txt = (clip?.text ?? '').trim();
+                                final digits = RegExp(r'\d+')
+                                        .firstMatch(txt)
+                                        ?.group(0) ??
+                                    txt;
+                                if (digits.isNotEmpty) {
+                                  setSheetState(() {
+                                    _hostIdController.text = digits;
+                                    checkStatusText = null;
+                                  });
+                                }
+                              },
+                              child: const Text(
+                                "Paste",
+                                style: TextStyle(
+                                  color: kCyanBlue,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12.5,
+                                ),
                               ),
                             ),
-                            onPressed: () {
-                              _copyText(hostLink, "Host Invite Link");
-                            },
-                            icon: const Icon(Icons.link_rounded, size: 16),
-                            label: const Text("Copy Link",
-                                style: TextStyle(fontWeight: FontWeight.bold)),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: kTextDark,
-                            side: const BorderSide(color: kTealGreen),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          onPressed: () {
-                            _copyText(agencyId, "Agency ID");
-                          },
-                          icon: const Icon(Icons.copy, size: 15),
-                          label: Text("ID: $agencyId"),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: kTealGreen,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: checking
+                            ? null
+                            : () async {
+                                setSheetState(() {
+                                  checking = true;
+                                  checkStatusText = null;
+                                });
+                                try {
+                                  final res = await _checkAndSendHostInvite(
+                                    agencyId: agencyId,
+                                    agencyName: agencyName,
+                                  );
+                                  if (ctx.mounted) {
+                                    setSheetState(() {
+                                      checkStatusOk = res['ok'] == true;
+                                      checkStatusText =
+                                          (res['message'] ?? '').toString();
+                                    });
+                                  }
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    setSheetState(() {
+                                      checkStatusOk = false;
+                                      checkStatusText = "Error: $e";
+                                    });
+                                  }
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setSheetState(() => checking = false);
+                                  }
+                                }
+                              },
+                        child: checking
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                "Check",
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                      ),
+                    ],
+                  ),
+                  if (checkStatusText != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: checkStatusOk
+                            ? const Color(0xFFE8F5E9)
+                            : const Color(0xFFFEE2E2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: checkStatusOk ? kTealGreen : kCoralRed,
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Text(
+                        checkStatusText!,
+                        style: TextStyle(
+                          color: checkStatusOk
+                              ? const Color(0xFF107C41)
+                              : const Color(0xFFB91C1C),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: kOverviewTileBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: kTealGreen.withOpacity(0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          "Or Share Host Invite Link:",
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: kTextMuted,
+                              fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          hostLink,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: kTealGreen,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: kTealGreen,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  _copyText(hostLink, "Host Invite Link");
+                                },
+                                icon: const Icon(Icons.link_rounded, size: 16),
+                                label: const Text("Copy Link",
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: kTextDark,
+                                side: const BorderSide(color: kTealGreen),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              onPressed: () {
+                                _copyText(agencyId, "Agency ID");
+                              },
+                              icon: const Icon(Icons.copy, size: 15),
+                              label: Text("ID: $agencyId"),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                "Or Add Host Directly by Numeric ID:",
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: kTextDark,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _hostIdController,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        hintText: "e.g. 100069",
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kTealGreen,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 14,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _isLoading
-                        ? null
-                        : () {
-                            _addHostToAgency(ctx, agencyId, agencyName);
-
-},
-                    child: const Text(
-                      "Add Host",
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
                   ),
                 ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
