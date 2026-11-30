@@ -5,6 +5,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:audioplayers/audioplayers.dart';
+
+class _MessageTonePlayer {
+  static int _lastPlayedMs = 0;
+
+  static Future<void> playIncomingTone() async {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastPlayedMs < 1500) return;
+    _lastPlayedMs = now;
+    try {
+      SystemSound.play(SystemSoundType.alert);
+    } catch (_) {}
+    try {
+      HapticFeedback.mediumImpact();
+    } catch (_) {}
+    try {
+      final AudioPlayer player = AudioPlayer();
+      await player.setPlayerMode(PlayerMode.lowLatency);
+      await player.setVolume(1.0);
+      try {
+        await player.play(AssetSource('sounds/message.mp3'));
+      } catch (_) {
+        await player.play(AssetSource('sounds/Five_win.mp3'));
+      }
+      player.onPlayerComplete.listen((_) {
+        player.dispose();
+      });
+    } catch (_) {}
+  }
+}
 
 import 'settings_screen.dart';
 import 'voice_room_screen.dart';
@@ -43,6 +73,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
   List _directChats = [];
   List _searchedUsers = [];
   bool _isSearchingUsers = false;
+  bool _initialDmLoaded = false;
+  bool _initialSysLoaded = false;
+  int _lastKnownTotalUnread = 0;
 
   StreamSubscription? _systemSub;
   StreamSubscription? _officialSub;
@@ -93,6 +126,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
         if (d.data()['unread'] == true) unread++;
       }
       final latest = snap.docs.first.data();
+      final bool hasNewSys = _initialSysLoaded && unread > _unreadSystemCount;
+      _initialSysLoaded = true;
       setState(() {
         _unreadSystemCount = unread;
         _latestSystemSubtitle =
@@ -100,6 +135,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 .toString();
         _latestSystemTime = _formatTime(latest['timestamp']);
       });
+      if (hasNewSys) {
+        _MessageTonePlayer.playIncomingTone();
+      }
     }, onError: (_) {});
 
     _officialSub = db
@@ -235,9 +273,20 @@ _noticeSub = db
       chats.sort((a, b) => ((b['updatedMs'] as num?)?.toInt() ?? 0)
           .compareTo((a['updatedMs'] as num?)?.toInt() ?? 0));
 
+      int totalDmUnread = 0;
+      for (final c in chats) {
+        totalDmUnread += (c['unread'] as num?)?.toInt() ?? 0;
+      }
+      final bool hasNewDm = _initialDmLoaded && totalDmUnread > _lastKnownTotalUnread;
+      _initialDmLoaded = true;
+      _lastKnownTotalUnread = totalDmUnread;
+
       setState(() {
         _directChats = chats;
       });
+      if (hasNewDm) {
+        _MessageTonePlayer.playIncomingTone();
+      }
     }, onError: (_) {});
   }
 
@@ -1165,6 +1214,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   final TextEditingController _msgCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   bool _isSending = false;
+  String _lastSeenMsgId = '';
 
   String get _chatId {
     final ids = [widget.myUid, widget.peerUid]..sort();
@@ -1529,6 +1579,17 @@ final String myName = (myData['name'] ??
                 }
                 final qSnap = snapshot.data as QuerySnapshot;
                 final docs = qSnap.docs;
+                if (docs.isNotEmpty) {
+                  final lastDoc = docs.last;
+                  final lastData = lastDoc.data() is Map ? lastDoc.data() as Map : {};
+                  if (_lastSeenMsgId.isNotEmpty &&
+                      _lastSeenMsgId != lastDoc.id &&
+                      lastData['senderUid'] != widget.myUid) {
+                    _MessageTonePlayer.playIncomingTone();
+                    _markChatRead();
+                  }
+                  _lastSeenMsgId = lastDoc.id;
+                }
                 if (docs.isEmpty) {
                   return Center(
                     child: Text(
