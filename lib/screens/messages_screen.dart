@@ -7,6 +7,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:audioplayers/audioplayers.dart';
 
+import 'settings_screen.dart';
+import 'voice_room_screen.dart';
+import '../services/room_session_manager.dart';
+
 class _MessageTonePlayer {
   static int _lastPlayedMs = 0;
 
@@ -35,10 +39,6 @@ class _MessageTonePlayer {
     } catch (_) {}
   }
 }
-
-import 'settings_screen.dart';
-import 'voice_room_screen.dart';
-import '../services/room_session_manager.dart';
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({super.key});
@@ -1442,6 +1442,8 @@ final String myName = (myData['name'] ??
           ? "✅ Agreed! $applicantName has been approved to join $agencyName."
           : "❌ Rejected: Host application for $agencyName was declined.";
 
+      final String notifyPeerUid =
+          msgType == 'agency_host_invite' ? widget.peerUid : applicantUid;
       final chatRef = db.collection('direct_chats').doc(_chatId);
       await chatRef.collection('messages').add({
         'senderUid': widget.myUid,
@@ -1451,19 +1453,19 @@ final String myName = (myData['name'] ??
       await chatRef.set({
         'lastMessage': replyText,
         'updatedAt': FieldValue.serverTimestamp(),
-        if (applicantUid.isNotEmpty)
-          'unreadCounts': {applicantUid: FieldValue.increment(1)},
+        if (notifyPeerUid.isNotEmpty)
+          'unreadCounts': {notifyPeerUid: FieldValue.increment(1)},
       }, SetOptions(merge: true));
 
-      if (applicantUid.isNotEmpty) {
+      if (notifyPeerUid.isNotEmpty) {
         await db
             .collection('users')
-            .doc(applicantUid)
+            .doc(notifyPeerUid)
             .collection('system_messages')
             .add({
           'title': agree
-              ? 'Agency Application Approved!'
-              : 'Agency Application Rejected',
+              ? 'Agency Recruitment Accepted!'
+              : 'Agency Recruitment Declined',
           'subtitle': replyText,
           'body': replyText,
           'unread': true,
@@ -1615,7 +1617,9 @@ final String myName = (myData['name'] ??
                     final String roomTitle =
                         (data['roomTitle'] ?? 'Party Lounge').toString();
 
-                    if (msgType == 'agency_join_form' || msgType == 'sub_agency_form') {
+                    if (msgType == 'agency_join_form' ||
+                        msgType == 'sub_agency_form' ||
+                        msgType == 'agency_host_invite') {
                       final String appName =
                           (data['applicantName'] ?? 'Applicant').toString();
                       final String appNumId =
@@ -1630,12 +1634,18 @@ final String myName = (myData['name'] ??
                           (data['agencyId'] ?? '').toString();
                       final String ownerUid =
                           (data['ownerUid'] ?? '').toString();
+                      final String applicantUid =
+                          (data['applicantUid'] ?? '').toString();
                       final String formStatus =
                           (data['formStatus'] ?? 'PENDING')
                               .toString()
                               .toUpperCase();
-                      final bool canAct =
-                          formStatus == 'PENDING' && ownerUid == widget.myUid;
+                      final bool isHostInvite =
+                          msgType == 'agency_host_invite';
+                      final bool canAct = formStatus == 'PENDING' &&
+                          (isHostInvite
+                              ? applicantUid == widget.myUid
+                              : ownerUid == widget.myUid);
 
                       return Align(
                         alignment: isMe
@@ -1672,7 +1682,9 @@ final String myName = (myData['name'] ??
                                     child: Text(
                                       msgType == 'sub_agency_form'
                                           ? "Sub-Agency Request • ${data['subAgencyName'] ?? ''}"
-                                          : "Host Join Request • $agName ($agId)",
+                                          : (msgType == 'agency_host_invite'
+                                              ? "Agency Recruitment Invite • $agName ($agId)"
+                                              : "Host Join Request • $agName ($agId)"),
                                       style: const TextStyle(
                                         color: Color(0xFF3E2723),
                                         fontWeight: FontWeight.w900,
