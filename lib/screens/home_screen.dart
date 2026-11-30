@@ -896,22 +896,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         )
                       else if (visibleRooms.isNotEmpty)
-                        GridView.builder(
+                        ListView.separated(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: visibleRooms.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: 0.96,
-                          ),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
                           itemBuilder: (context, index) {
                             final item = visibleRooms[index];
                             final roomId = item["id"].toString();
                             final roomTitle = item["title"].toString();
                             final roomHost = item["host"].toString();
+                            final int hostNumId =
+                                (item["hostNumericId"] as num?)?.toInt() ?? 0;
                             final roomMembers =
                                 (item["members"] as num).toInt();
                             final isFollowed =
@@ -920,63 +917,120 @@ class _HomeScreenState extends State<HomeScreen> {
                             return GestureDetector(
                               onTap: () => _joinExistingRoom(item),
                               child: Container(
-                                padding: const EdgeInsets.all(13),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(
                                     colors: [
                                       Color(0xFF0E4749),
                                       Color(0xFF08272B),
                                     ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
+                                    begin: Alignment.centerLeft,
+                                    end: Alignment.centerRight,
                                   ),
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
-                                      color: kGoldBright, width: 1.4),
+                                      color: kGoldBright.withOpacity(0.85),
+                                      width: 1.2),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withOpacity(0.35),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 4),
+                                      color: Colors.black.withOpacity(0.28),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 3),
                                     ),
                                   ],
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                child: Row(
                                   children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                Colors.black.withOpacity(0.45),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            border: Border.all(
-                                                color:
-                                                    kMintGlow.withOpacity(0.45)),
-                                          ),
-                                          child: Row(
+                                    Container(
+                                      width: 54,
+                                      height: 54,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF2B2118),
+                                            Color(0xFF140E08),
+                                          ],
+                                        ),
+                                        border: Border.all(
+                                            color: kGoldBright, width: 1.4),
+                                      ),
+                                      child: const Icon(
+                                        Icons.graphic_eq_rounded,
+                                        color: kGoldBright,
+                                        size: 28,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
                                             children: [
-                                              const Icon(Icons.whatshot,
-                                                  color: Colors.orangeAccent,
-                                                  size: 13),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                "$roomMembers",
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: kMintGlow
+                                                      .withOpacity(0.18),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                      color: kMintGlow
+                                                          .withOpacity(0.6),
+                                                      width: 0.8),
+                                                ),
+                                                child: const Text(
+                                                  "LIVE",
+                                                  style: TextStyle(
+                                                    color: kMintGlow,
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w900,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  roomTitle,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 14.5,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                 ),
                                               ),
                                             ],
                                           ),
-                                        ),
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            hostNumId > 0
+                                                ? "Host: $roomHost • ID: $hostNumId"
+                                                : "Host: $roomHost",
+                                            style: const TextStyle(
+                                              color: kGoldBright,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
                                         GestureDetector(
                                           onTap: () {
                                             setState(() {
@@ -994,51 +1048,41 @@ class _HomeScreenState extends State<HomeScreen> {
                                             color: isFollowed
                                                 ? Colors.redAccent
                                                 : kGoldBright,
-                                            size: 20,
+                                            size: 19,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                Colors.black.withOpacity(0.45),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            border: Border.all(
+                                                color: kMintGlow
+                                                    .withOpacity(0.45)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.whatshot,
+                                                  color: Colors.orangeAccent,
+                                                  size: 12),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                "$roomMembers",
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ],
-                                    ),
-                                    const Spacer(),
-                                    Center(
-                                      child: Container(
-                                        width: 48,
-                                        height: 48,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: kGoldBright.withOpacity(0.14),
-                                          border: Border.all(
-                                              color:
-                                                  kGoldBright.withOpacity(0.6)),
-                                        ),
-                                        child: const Icon(
-                                          Icons.graphic_eq_rounded,
-                                          color: kGoldBright,
-                                          size: 26,
-                                        ),
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Text(
-                                      roomTitle,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 14,
-                                      ),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      "Host: $roomHost",
-                                      style: const TextStyle(
-                                        color: kGoldBright,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
