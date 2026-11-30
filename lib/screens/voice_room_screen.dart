@@ -143,6 +143,7 @@ Map<String, dynamic>? _activeRedPacket;
   int _lastAdminRemovalTs = 0;
   final Set<String> _fetchingAvatarUids = {};
   int _totalSeats = 30;
+  List<Map<String, dynamic>> _roomMembersList = [];
   late List<String?> _seats;
   late List<String?> _seatUids;
   late List<int> _seatNumericIds;
@@ -920,12 +921,40 @@ if (remCount == 1) {
     return seatPayload;
   }
 
+  Map<String, dynamic> _buildMyPresencePayload() {
+    final int activeNumId =
+        _myAgoraUid > 0 ? _myAgoraUid : widget.userNumericId;
+    final Map<String, dynamic> payload = {
+      'uid': _resolvedUid,
+      'name': _effectiveUserName,
+      'numericId': activeNumId,
+      'vipLevel': _myVipLevel,
+      'level': _myLevel,
+      'seatIndex': _mySeatIndex ?? -1,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    if (_myAvatarUrl.isNotEmpty && _myAvatarUrl.startsWith('http')) {
+      payload['avatar'] = _myAvatarUrl;
+    }
+    return payload;
+  }
+
+  void _syncMyRoomPresence() {
+    if (_hasCleanedUp) return;
+    FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).set({
+      'onlineUsers': {'$_resolvedUid': _buildMyPresencePayload()},
+    }, SetOptions(merge: true)).catchError((_) {});
+  }
+
   void _startSeatHeartbeat() {
+    _syncMyRoomPresence();
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (_hasCleanedUp) return;
       if (_isMinimizing) return;
       if (!mounted) return;
+
+      _syncMyRoomPresence();
 
       if (_mySeatIndex != null) {
         final idx = _mySeatIndex!;
@@ -975,6 +1004,12 @@ if (snapshot.exists && snapshot.data() != null) {
         bool agentHost = false;
         if (data['isAgentHost'] == true) agentHost = true;
         if ((data['goldenSeatCount'] as num?)?.toInt() == 6) agentHost = true;
+
+        final int? savedTotalSeats = (data['totalSeats'] as num?)?.toInt();
+        final int resolvedTotalSeats =
+            (savedTotalSeats != null && _allowedSeatOptions.contains(savedTotalSeats))
+                ? savedTotalSeats
+                : _totalSeats;
 
         final String? pass = data['password']?.toString();
         final List<String> admins =
@@ -1075,8 +1110,57 @@ if (snapshot.exists && snapshot.data() != null) {
           roomRef.update(duplicateCleanup).catchError((_) {});
         }
 
+        final int nowMs = DateTime.now().millisecondsSinceEpoch;
+        final Map<String, Map<String, dynamic>> membersByUid = {};
+        if (data['onlineUsers'] is Map) {
+          (data['onlineUsers'] as Map).forEach((k, v) {
+            if (v is Map) {
+              final String uKey = (v['uid'] ?? k).toString();
+              final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
+              if (uKey.isNotEmpty && (nowMs - upd) < 45000) {
+                membersByUid[uKey] = Map<String, dynamic>.from(v);
+              }
+            }
+          });
+        }
+        membersByUid[_resolvedUid] = _buildMyPresencePayload();
+        activeMap.forEach((seatKey, seatVal) {
+          if (seatVal is Map) {
+            final String sUid = (seatVal['uid'] ?? '').toString();
+            final int sIdx = int.tryParse(seatKey) ?? -1;
+            if (sUid.isNotEmpty) {
+              final existing = membersByUid[sUid] ?? <String, dynamic>{};
+              membersByUid[sUid] = {
+                ...existing,
+                'uid': sUid,
+                'name': (seatVal['name'] ?? existing['name'] ?? 'User').toString(),
+                'numericId': (seatVal['numericId'] as num?)?.toInt() ??
+                    (existing['numericId'] as num?)?.toInt() ??
+                    0,
+                'vipLevel': (seatVal['vipLevel'] as num?)?.toInt() ??
+                    (existing['vipLevel'] as num?)?.toInt() ??
+                    0,
+                'avatar': (seatVal['avatar'] ?? existing['avatar'] ?? '').toString(),
+                'seatIndex': sIdx,
+              };
+            }
+          }
+        });
+
+        final List<Map<String, dynamic>> sortedMembers = membersByUid.values.toList()
+          ..sort((a, b) {
+            final int sa = (a['seatIndex'] as num?)?.toInt() ?? -1;
+            final int sb = (b['seatIndex'] as num?)?.toInt() ?? -1;
+            if (sa >= 0 && sb < 0) return -1;
+            if (sa < 0 && sb >= 0) return 1;
+            if (sa >= 0 && sb >= 0) return sa.compareTo(sb);
+            return 0;
+          });
+
         if (!mounted) return;
         setState(() {
+          _totalSeats = resolvedTotalSeats;
+          _roomMembersList = sortedMembers;
           if (updatedTitle.isNotEmpty) {
             _liveRoomTitle = updatedTitle;
           }
@@ -2700,11 +2784,26 @@ if (_mySeatIndex != null) {
   }
 
   void _changeSeatCount(int newCount) {
+    if (!_isRoomOwner) return;
     setState(() {
       _totalSeats = newCount;
       if (_mySeatIndex != null && _mySeatIndex! >= newCount) {
         _leaveMySeat(_mySeatIndex!);
       }
+    });
+
+    final roomRef =
+        FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
+    final Map<String, dynamic> updates = {
+      'totalSeats': newCount,
+    };
+    for (int i = newCount; i < 30; i++) {
+      if (_seats[i] != null) {
+        updates['activeSeats.$i'] = FieldValue.delete();
+      }
+    }
+    roomRef.update(updates).catchError((_) {
+      roomRef.set({'totalSeats': newCount}, SetOptions(merge: true)).catchError((_) {});
     });
   }
 
@@ -3143,11 +3242,19 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
         removeSeats['$i'] = FieldValue.delete();
       }
     }
-    if (removeSeats.isNotEmpty) {
-      roomRef
-          .set({'activeSeats': removeSeats}, SetOptions(merge: true))
-          .catchError((_) {});
-    }
+    final Map<String, dynamic> cleanupUpdates = {
+      'onlineUsers.$_resolvedUid': FieldValue.delete(),
+    };
+    removeSeats.forEach((k, v) {
+      cleanupUpdates['activeSeats.$k'] = v;
+    });
+    roomRef.update(cleanupUpdates).catchError((_) {
+      if (removeSeats.isNotEmpty) {
+        roomRef
+            .set({'activeSeats': removeSeats}, SetOptions(merge: true))
+            .catchError((_) {});
+      }
+    });
 
     _agoraService.leaveRoom();
   }
@@ -3596,34 +3703,245 @@ const SizedBox(width: 2),
           ),
           const SizedBox(width: 6),
           GestureDetector(
-            onTap: () => _openGiftSheet(),
+            onTap: _showRoomMembersSheet,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFD700), Color(0xFFFF8F00)],
-                ),
+                color: kGlassDark.withOpacity(0.95),
                 borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kMintLive, width: 1.1),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  const Icon(Icons.people_alt_rounded,
+                      color: kMintLive, size: 13.5),
+                  const SizedBox(width: 4),
                   Text(
-                    "Play",
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontSize: 10.5,
+                    "${max(1, _roomMembersList.length)}",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  Icon(Icons.chevron_right_rounded,
-                      color: Colors.black, size: 14),
                 ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  void _showRoomMembersSheet() {
+    final members = _roomMembersList.isNotEmpty
+        ? _roomMembersList
+        : [_buildMyPresencePayload()];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return Container(
+          height: MediaQuery.of(context).size.height * 0.62,
+          decoration: const BoxDecoration(
+            color: Color(0xFF101C2C),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border(
+              top: BorderSide(color: kGoldBright, width: 1.5),
+            ),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.people_alt_rounded,
+                        color: kMintLive, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      "Room Members (${members.length})",
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white70, size: 22),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: Colors.white12),
+              Expanded(
+                child: ListView.separated(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.all(14),
+                  itemCount: members.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final m = members[index];
+                    final String mUid = (m['uid'] ?? '').toString();
+                    final String mName = (m['name'] ?? 'User').toString();
+                    final int mNumId = (m['numericId'] as num?)?.toInt() ?? 0;
+                    final int mVip = (m['vipLevel'] as num?)?.toInt() ?? 0;
+                    final int mSeat = (m['seatIndex'] as num?)?.toInt() ?? -1;
+                    final String mAvatar = (m['avatar'] ?? '').toString();
+                    final ImageProvider? avatarProvider =
+                        _resolveAvatarProvider(mAvatar);
+                    final bool isMe = mUid == _resolvedUid;
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: kGlassCard,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: mSeat >= 0
+                              ? kGoldBorder.withOpacity(0.6)
+                              : Colors.white12,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 21,
+                            backgroundColor: kGoldBlackBottom,
+                            backgroundImage: avatarProvider,
+                            child: avatarProvider == null
+                                ? const Icon(Icons.person,
+                                    color: kGoldBright, size: 22)
+                                : null,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        isMe ? "$mName (You)" : mName,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (mVip > 0) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: kGoldBright,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          "VIP$mVip",
+                                          style: const TextStyle(
+                                            color: Colors.black,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Row(
+                                  children: [
+                                    if (mNumId > 0)
+                                      Text(
+                                        "ID: $mNumId  •  ",
+                                        style: const TextStyle(
+                                          color: Colors.white60,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    Text(
+                                      mSeat >= 0
+                                          ? (mSeat == 0
+                                              ? "👑 Host Seat"
+                                              : "🎙️ Seat ${mSeat + 1}")
+                                          : "🎧 Listening",
+                                      style: TextStyle(
+                                        color: mSeat >= 0
+                                            ? kMintLive
+                                            : Colors.white54,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!isMe && mUid.isNotEmpty) ...[
+                            IconButton(
+                              tooltip: "Chat",
+                              icon: const Icon(Icons.chat_bubble_rounded,
+                                  color: kMintLive, size: 19),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                Navigator.push(
+                                  this.context,
+                                  MaterialPageRoute(
+                                    builder: (_) => DirectChatScreen(
+                                      myUid: _resolvedUid,
+                                      peerUid: mUid,
+                                      peerName: mName,
+                                      peerAvatar: mAvatar,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            if (mSeat >= 0)
+                              IconButton(
+                                tooltip: "Send Gift",
+                                icon: const Icon(Icons.card_giftcard_rounded,
+                                    color: kGoldBright, size: 20),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _openGiftSheet(preselectSeat: mSeat);
+                                },
+                              ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -4106,49 +4424,51 @@ decoration: BoxDecoration(
                   ],
                 ),
               ),
-              const SizedBox(width: 4),
-              PopupMenuButton<int>(
-                icon: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: kGoldBright, width: 1.2),
-                    borderRadius: BorderRadius.circular(12),
-                    color: kGoldBlackBottom.withOpacity(0.85),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.event_seat,
-                          color: kGoldBright, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        "$_totalSeats",
-                        style: const TextStyle(
-                          color: kGoldBright,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                color: kGlassDark,
-                onSelected: (int count) => _changeSeatCount(count),
-                itemBuilder: (context) => _allowedSeatOptions
-                    .map((int count) => PopupMenuItem<int>(
-                          value: count,
-                          child: Text(
-                            "$count Seats Layout",
-                            style: TextStyle(
-                              color: count == _totalSeats
-                                  ? kGoldBright
-                                  : Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
+              if (_isRoomOwner) ...[
+                const SizedBox(width: 4),
+                PopupMenuButton<int>(
+                  icon: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: kGoldBright, width: 1.2),
+                      borderRadius: BorderRadius.circular(12),
+                      color: kGoldBlackBottom.withOpacity(0.85),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.event_seat,
+                            color: kGoldBright, size: 14),
+                        const SizedBox(width: 4),
+                        Text(
+                          "$_totalSeats",
+                          style: const TextStyle(
+                            color: kGoldBright,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
                           ),
-                        ))
-                    .toList(),
-              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  color: kGlassDark,
+                  onSelected: (int count) => _changeSeatCount(count),
+                  itemBuilder: (context) => _allowedSeatOptions
+                      .map((int count) => PopupMenuItem<int>(
+                            value: count,
+                            child: Text(
+                              "$count Seats Layout",
+                              style: TextStyle(
+                                color: count == _totalSeats
+                                    ? kGoldBright
+                                    : Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ))
+                      .toList(),
+                ),
+              ],
               IconButton(
                 icon: const Icon(Icons.power_settings_new,
                     color: Colors.redAccent),
