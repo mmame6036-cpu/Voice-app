@@ -9,8 +9,8 @@
 body{background:#F5EFEB;color:#1A1A1A;padding-bottom:36px}
 .top{background:#3E2723;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}
 .top h1{font-size:17px;color:#D49B42}
-.b{padding:6px 11px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 0}
-.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}
+.b{padding:6px 11px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0}
+.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}
 .wrap{max-width:1060px;margin:16px auto;padding:0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px}
 .stat{background:#fff;padding:12px;border-radius:12px;border:1px solid #E2D6C5}
@@ -27,7 +27,7 @@ th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-a
 .proof-img{max-width:96px;max-height:72px;border-radius:6px;border:1px solid #DDD4C2;cursor:pointer;display:block;margin-top:4px}
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:99;justify-content:center;align-items:center;padding:16px}
 .modal-bg.open{display:flex}
-.modal-box{background:#fff;padding:14px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
+.modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
 .modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
 </style>
 </head>
@@ -69,6 +69,14 @@ th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-a
       </table>
     </div>
     <div class="card"><b>Create Agency</b><div class="row"><input id="aId" placeholder="Agency ID"/><input id="aName" placeholder="Name"/><input id="aOwn" type="number" placeholder="Owner ID"/><button class="b g" onclick="mkAgn()">Create</button></div></div>
+    <div class="card" style="border:1.5px solid #6D28D9">
+      <b style="color:#6D28D9">Transfer Agency Ownership (ኤጀንሲ ማዛወሪያ)</b>
+      <div class="row">
+        <input id="tAgnId" placeholder="Agency ID (ለምሳሌ 100086)"/>
+        <input id="tNewOwn" type="number" placeholder="New Owner Numeric ID (የአዲሱ ባለቤት ID)"/>
+        <button class="b pu" onclick="xferAgnForm()">Transfer Agency</button>
+      </div>
+    </div>
     <div class="card"><b>Active Agencies</b><table><thead><tr><th>ID</th><th>Name</th><th>Owner</th><th>Hosts</th><th>Withdrawn</th><th>Action</th></tr></thead><tbody id="tb5"></tbody></table></div>
   </div>
 </div>
@@ -111,7 +119,7 @@ function renderProofCell(o){
   var shot=sv(o.proofScreenshot,sv(o.screenshotUrl,''));
   var html='<div><small>Tx: '+tx+'</small></div>';
   if(shot.indexOf('data:image')===0||shot.indexOf('http')===0){
-    html+='<img class="proof-img" src="'+shot+'" onclick="openImgModal(\''+cleanTxt(shot)+'\')"/>';
+    html+='<img class="proof-img" src="'+shot+'" onclick="openImgModal(''+cleanTxt(shot)+'')"/>';
   }
   return html;
 }
@@ -121,7 +129,7 @@ function drawAll(){
     var st=sv(o.status,'PENDING').toUpperCase();
     var a='-';
     if(st==='PENDING'||st==='PROOF_SUBMITTED'){
-      a='<button class="b g" onclick="act(\'/api/admin/user-order\',\''+cleanTxt(o.orderRef)+'\',\'APPROVE\')">Approve</button> <button class="b r" onclick="act(\'/api/admin/user-order\',\''+cleanTxt(o.orderRef)+'\',\'REJECT\')">Reject</button>';
+      a='<button class="b g" onclick="act('/api/admin/user-order',''+cleanTxt(o.orderRef)+'','APPROVE')">Approve</button> <button class="b r" onclick="act('/api/admin/user-order',''+cleanTxt(o.orderRef)+'','REJECT')">Reject</button>';
     }
     return '<tr><td>'+sv(o.orderRef,'-')+'</td><td>'+sv(o.numericId,'-')+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
   }).join('');
@@ -130,7 +138,7 @@ function drawAll(){
     var st=sv(o.status,'PENDING').toUpperCase();
     var a='-';
     if(st==='PENDING'||st==='PROOF_SUBMITTED'){
-      a='<button class="b g" onclick="act(\'/api/admin/seller-order\',\''+cleanTxt(o.orderRef)+'\',\'APPROVE\')">Approve</button> <button class="b r" onclick="act(\'/api/admin/seller-order\',\''+cleanTxt(o.orderRef)+'\',\'REJECT\')">Reject</button>';
+      a='<button class="b g" onclick="act('/api/admin/seller-order',''+cleanTxt(o.orderRef)+'','APPROVE')">Approve</button> <button class="b r" onclick="act('/api/admin/seller-order',''+cleanTxt(o.orderRef)+'','REJECT')">Reject</button>';
     }
     return '<tr><td>'+sv(o.orderRef,'-')+'</td><td>'+sv(o.sellerName,'-')+'</td><td>'+sv(o.paymentMethod,'-')+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
   }).join('');
@@ -139,7 +147,7 @@ function drawAll(){
     var st=sv(x.status,'PENDING').toUpperCase();
     var a='-';
     if(st==='PENDING'){
-      a='<button class="b g" onclick="wdr(\''+cleanTxt(x.id)+'\',\'PAID\')">Paid</button> <button class="b r" onclick="wdr(\''+cleanTxt(x.id)+'\',\'REJECT\')">Reject</button>';
+      a='<button class="b g" onclick="wdr(''+cleanTxt(x.id)+'','PAID')">Paid</button> <button class="b r" onclick="wdr(''+cleanTxt(x.id)+'','REJECT')">Reject</button>';
     }
     return '<tr><td>'+sv(x.userName,'Host')+'</td><td>'+sv(x.method,'')+'</td><td>'+sv(x.account,'')+'</td><td>'+nv(x.points)+'</td><td>$'+nv(x.usdAmount)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
   }).join('');
@@ -161,7 +169,7 @@ function drawAgencies(){
     g('pend-card').style.display='block';
     g('tb-pend').innerHTML=pending.map(function(a){
       var aid=cleanTxt(sv(a.agencyId,a.id));
-      return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+sv(a.ownerName,'')+' ('+sv(a.ownerNumericId,'-')+')</td><td>'+sv(a.phone,'-')+' / '+sv(a.country,'-')+'</td><td><button class="b g" onclick="respAgn(\''+aid+'\',true)">Approve</button> <button class="b r" onclick="respAgn(\''+aid+'\',false)">Reject</button> <button class="b d" onclick="delAgn(\''+aid+'\')">Delete</button></td></tr>';
+      return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+sv(a.ownerName,'')+' ('+sv(a.ownerNumericId,'-')+')</td><td>'+sv(a.phone,'-')+' / '+sv(a.country,'-')+'</td><td><button class="b g" onclick="respAgn(''+aid+'',true)">Approve</button> <button class="b r" onclick="respAgn(''+aid+'',false)">Reject</button> <button class="b d" onclick="delAgn(''+aid+'')">Delete</button></td></tr>';
     }).join('');
   }else{
     g('pend-card').style.display='none';
@@ -169,7 +177,8 @@ function drawAgencies(){
   g('tb5').innerHTML=active.map(function(a){
     var aid=cleanTxt(sv(a.agencyId,a.id));
     var anm=cleanTxt(sv(a.name,'Agency'));
-    return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+sv(a.ownerNumericId,'-')+'</td><td>'+nv(a.totalHosts)+'</td><td>'+nv(a.withdrawnCommissionPoints)+'</td><td><button class="b y" onclick="remAgn(\''+aid+'\',\''+anm+'\')">Remove Agent</button> <button class="b r" onclick="delAgn(\''+aid+'\')">Delete Agency</button></td></tr>';
+    var curOwn=cleanTxt(sv(a.ownerNumericId,'-'));
+    return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+curOwn+'</td><td>'+nv(a.totalHosts)+'</td><td>'+nv(a.withdrawnCommissionPoints)+'</td><td><button class="b pu" onclick="xferAgnBtn(''+aid+'',''+anm+'',''+curOwn+'')">Transfer</button> <button class="b y" onclick="remAgn(''+aid+'',''+anm+'')">Remove Agent</button> <button class="b r" onclick="delAgn(''+aid+'')">Delete Agency</button></td></tr>';
   }).join('');
 }
 
@@ -186,11 +195,11 @@ function drawUsers(){
     var agBadge='';var agBtn='';
     if(u.isAgent){
       agBadge='<span class="badge">AGENT</span>';
-      agBtn=' <button class="b r" onclick="remUsrAgn(\''+cleanTxt(u.uid)+'\',\''+cleanTxt(sv(u.numericId,''))+'\',\''+cleanTxt(sv(u.name,'User'))+'\')">Remove Agent</button>';
+      agBtn=' <button class="b r" onclick="remUsrAgn(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.numericId,''))+'',''+cleanTxt(sv(u.name,'User'))+'')">Remove Agent</button>';
     }else{
-      agBtn=' <button class="b bl" onclick="makeUsrAgn(\''+cleanTxt(u.uid)+'\',\''+cleanTxt(sv(u.numericId,''))+'\',\''+cleanTxt(sv(u.name,'User'))+'\')">+Agent</button>';
+      agBtn=' <button class="b bl" onclick="makeUsrAgn(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.numericId,''))+'',''+cleanTxt(sv(u.name,'User'))+'')">+Agent</button>';
     }
-    return '<tr><td>'+sv(u.name,'User')+agBadge+'</td><td>'+sv(u.numericId,'-')+'</td><td>'+nv(u.coins)+'</td><td>'+nv(u.points)+'</td><td>'+fc+'</td><td>'+st+'</td><td><button class="b y" onclick="addC(\''+cleanTxt(u.uid)+'\')">+Coins</button> <button class="b d" onclick="ctl(\''+cleanTxt(u.uid)+'\',{toggleFace:true})">Face</button> <button class="b r" onclick="ctl(\''+cleanTxt(u.uid)+'\',{toggleBan:true})">'+bn+'</button>'+agBtn+' <button class="b r" onclick="delUsr(\''+cleanTxt(u.uid)+'\',\''+cleanTxt(sv(u.name,'User'))+'\')">Delete</button></td></tr>';
+    return '<tr><td>'+sv(u.name,'User')+agBadge+'</td><td>'+sv(u.numericId,'-')+'</td><td>'+nv(u.coins)+'</td><td>'+nv(u.points)+'</td><td>'+fc+'</td><td>'+st+'</td><td><button class="b y" onclick="addC(''+cleanTxt(u.uid)+'')">+Coins</button> <button class="b d" onclick="ctl(''+cleanTxt(u.uid)+'',{toggleFace:true})">Face</button> <button class="b r" onclick="ctl(''+cleanTxt(u.uid)+'',{toggleBan:true})">'+bn+'</button>'+agBtn+' <button class="b r" onclick="delUsr(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.name,'User'))+'')">Delete</button></td></tr>';
   }).join('');
 }
 
@@ -204,6 +213,43 @@ async function mkAgn(){
   if(id==='')return alert('Enter Agency ID');if(nm==='')return alert('Enter Agency Name');
   await fetch('/api/admin/create-agency',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agencyId:id,agencyName:nm,ownerNumericId:ow})});
   g('aId').value='';g('aName').value='';g('aOwn').value='';loadAll();
+}
+
+async function xferAgnBtn(aid,anm,curOwn){
+  var newOwn=sv(prompt('Transfer "'+anm+'" (Agency ID: '+aid+', Current Owner: '+curOwn+') to New Owner Numeric ID:'),'').trim();
+  if(!newOwn)return;
+  await submitTransferAgency(aid,newOwn);
+}
+
+async function xferAgnForm(){
+  var aid=g('tAgnId').value.trim();
+  var newOwn=g('tNewOwn').value.trim();
+  if(aid==='')return alert('Enter Agency ID');
+  if(newOwn==='')return alert('Enter New Owner Numeric ID');
+  if(!confirm('Transfer Agency '+aid+' to Owner ID '+newOwn+'?'))return;
+  await submitTransferAgency(aid,newOwn);
+  g('tAgnId').value='';
+  g('tNewOwn').value='';
+}
+
+async function submitTransferAgency(aid,newOwn){
+  var m=g('msg');
+  try{
+    var r=await fetch('/api/admin/transfer-agency',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({agencyId:aid,newOwnerNumericId:newOwn})
+    });
+    var d=await r.json();
+    if(!r.ok){
+      alert(sv(d.error,'Transfer failed'));
+      return;
+    }
+    alert(sv(d.message,'Agency '+aid+' transferred to '+newOwn+'!'));
+    loadAll();
+  }catch(e){
+    m.innerText='Transfer error: '+e.message;
+  }
 }
 
 async function respAgn(id,approve){
