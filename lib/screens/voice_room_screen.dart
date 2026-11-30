@@ -3875,25 +3875,70 @@ const SizedBox(width: 2),
                                 Row(
                                   children: [
                                     if (mNumId > 0)
-                                      Text(
-                                        "ID: $mNumId  •  ",
-                                        style: const TextStyle(
-                                          color: Colors.white60,
-                                          fontSize: 11,
+                                      GestureDetector(
+                                        onTap: () {
+                                          Clipboard.setData(ClipboardData(
+                                              text: mNumId.toString()));
+                                          Navigator.pop(ctx);
+                                          ScaffoldMessenger.of(this.context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                  "ID $mNumId copied! Paste in Agency to recruit."),
+                                              duration:
+                                                  const Duration(seconds: 2),
+                                            ),
+                                          );
+                                        },
+                                        child: Container(
+                                          margin:
+                                              const EdgeInsets.only(right: 6),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                kGoldBright.withOpacity(0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(
+                                                color: kGoldBright
+                                                    .withOpacity(0.65),
+                                                width: 0.8),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                "ID: $mNumId",
+                                                style: const TextStyle(
+                                                  color: kGoldBright,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 3),
+                                              const Icon(Icons.copy_rounded,
+                                                  color: kGoldBright,
+                                                  size: 11),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    Text(
-                                      mSeat >= 0
-                                          ? (mSeat == 0
-                                              ? "👑 Host Seat"
-                                              : "🎙️ Seat ${mSeat + 1}")
-                                          : "🎧 Listening",
-                                      style: TextStyle(
-                                        color: mSeat >= 0
-                                            ? kMintLive
-                                            : Colors.white54,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
+                                    Flexible(
+                                      child: Text(
+                                        mSeat >= 0
+                                            ? (mSeat == 0
+                                                ? "👑 Host Seat"
+                                                : "🎙️ Seat ${mSeat + 1}")
+                                            : "🎧 Listening",
+                                        style: TextStyle(
+                                          color: mSeat >= 0
+                                              ? kMintLive
+                                              : Colors.white54,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                   ],
