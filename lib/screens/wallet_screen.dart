@@ -38,41 +38,40 @@ class _WalletScreenState extends State<WalletScreen> {
   bool _hideFrozenPoints = true;
   bool _isAgentOrSeller = false;
 
-  // Recharge state
   int _selectedPackageIdx = 0;
-  int _selectedPayMethod = 0; // 0 = Binance Pay, 1 = USDT (TRC20)
+  int _selectedPayMethod = 0; // 0 = Binance Pay, 1 = USDT
   String _selectedCountry = "All country";
   late TextEditingController _userIdController;
   bool _isProcessingPayment = false;
   StreamSubscription? _walletSub;
 
-  // Cash out state (matching AXRecorder_20261201_01.mp4)
+  // Cash out state (Hala / AXRecorder_20261201_01.mp4 style)
   String _selectedCurrencyCode = "ETB";
   String _selectedCurrencyName = "Ethiopia";
   String _selectedCurrencyFlag = "🇪🇹";
-  double _currencyPerUsd = 180.0; // 180 ETB = 1$ = 10000 Points
-  String _selectedCashoutMethod = "CBE";
+  double _currencyPerUsd = 180.0; // 180ETB = 1$ = 10000Points
+  String _selectedCashoutMethod = "Telebirr";
+  String _selectedCashoutFee = "Fee:3% + 0";
+  String _selectedCashoutSpeed = "Normal";
   final TextEditingController _cashoutPointsCtrl = TextEditingController();
   final TextEditingController _cashoutAccountCtrl = TextEditingController();
   final TextEditingController _cashoutHolderNameCtrl = TextEditingController();
 
-  // Exchange state
+  // Exchange & Transfer state
   final TextEditingController _exchangePointsCtrl = TextEditingController();
-
-  // Transfer points state
   final TextEditingController _transferTargetIdCtrl = TextEditingController();
   final TextEditingController _transferPointsCtrl = TextEditingController();
   String _transferReceiverName = "";
 
   final String _serverUrl = "https://nile-token-server.onrender.com";
 
-  static const Color kPageBg = Color(0xFFF6F7F9);
+  static const Color kPageBg = Color(0xFFF5F7F9);
   static const Color kCardWhite = Color(0xFFFFFFFF);
   static const Color kInputFill = Color(0xFFEDEEF2);
   static const Color kTextDark = Color(0xFF1F2329);
   static const Color kTextMuted = Color(0xFF7A818E);
-  static const Color kTealAccent = Color(0xFF00BFA5);
-  static const Color kTealDark = Color(0xFF00897B);
+  static const Color kHalaMintStart = Color(0xFF28C3B9);
+  static const Color kHalaMintEnd = Color(0xFF53D6CC);
   static const Color kPriceCoral = Color(0xFFE85A3C);
   static const Color kGoldCoin = Color(0xFFF3BA2F);
 
@@ -89,10 +88,10 @@ class _WalletScreenState extends State<WalletScreen> {
     {"code": "USDT", "name": "USDT", "flag": "₮", "ratePerUsd": 1.0},
     {"code": "Epay-USD", "name": "Epay-USD", "flag": "💵", "ratePerUsd": 1.0},
     {"code": "BINANCE-USDT", "name": "BINANCE-USDT", "flag": "🟡", "ratePerUsd": 1.0},
-    {"code": "ETB", "name": "Ethiopia", "flag": "🇪🇹", "ratePerUsd": 180.0},
     {"code": "PHP", "name": "Philippines", "flag": "🇵🇭", "ratePerUsd": 56.0},
     {"code": "MMK", "name": "Burma", "flag": "🇲🇲", "ratePerUsd": 2100.0},
     {"code": "NGN", "name": "Nigeria", "flag": "🇳🇬", "ratePerUsd": 1550.0},
+    {"code": "ETB", "name": "Ethiopia", "flag": "🇪🇹", "ratePerUsd": 180.0},
     {"code": "NPR", "name": "Nepal", "flag": "🇳🇵", "ratePerUsd": 134.0},
     {"code": "INR", "name": "India", "flag": "🇮🇳", "ratePerUsd": 84.0},
     {"code": "DZD", "name": "Algeria", "flag": "🇩🇿", "ratePerUsd": 135.0},
@@ -109,18 +108,18 @@ class _WalletScreenState extends State<WalletScreen> {
   ];
 
   static const List<Map<String, dynamic>> _ethiopiaPaymentMethods = [
-    {"name": "CBE", "tag": "ETB Br", "fee": "3%", "icon": Icons.account_balance, "color": Color(0xFF6D28D9)},
-    {"name": "Telebirr", "tag": "ETB Br", "fee": "3%", "icon": Icons.phone_android, "color": Color(0xFF0284C7)},
-    {"name": "Awash Bank", "tag": "ETB Br", "fee": "3%", "icon": Icons.account_balance_wallet, "color": Color(0xFFEA580C)},
-    {"name": "Abyssinia Bank", "tag": "ETB Br", "fee": "3%", "icon": Icons.stars_rounded, "color": Color(0xFFD97706)},
-    {"name": "Cooperative Bank of Oromia", "tag": "ETB Br", "fee": "3%", "icon": Icons.business_rounded, "color": Color(0xFF0EA5E9)},
-    {"name": "Dashen Bank", "tag": "ETB Br", "fee": "3%", "icon": Icons.shield_rounded, "color": Color(0xFF1D4ED8)},
+    {"name": "CBE", "tag": "ETB Br", "fee": "Fee:3% + 0", "speed": "Normal", "icon": Icons.account_balance, "color": Color(0xFF6D28D9)},
+    {"name": "Telebirr", "tag": "ETB Br", "fee": "Fee:3% + 0", "speed": "Normal", "icon": Icons.phone_android, "color": Color(0xFF0284C7)},
+    {"name": "Awash Bank", "tag": "ETB Br", "fee": "Fee:3% + 0", "speed": "Normal", "icon": Icons.account_balance_wallet, "color": Color(0xFFEA580C)},
+    {"name": "Abyssinia Bank", "tag": "ETB Br", "fee": "Fee:3% + 0", "speed": "Normal", "icon": Icons.stars_rounded, "color": Color(0xFFD97706)},
+    {"name": "Cooperative Bank of Oromia", "tag": "ETB Br", "fee": "Fee:3% + 0", "speed": "Normal", "icon": Icons.business_rounded, "color": Color(0xFF0EA5E9)},
+    {"name": "Dashen Bank", "tag": "ETB Br", "fee": "Fee:3% + 0", "speed": "Normal", "icon": Icons.shield_rounded, "color": Color(0xFF1D4ED8)},
   ];
 
   static const List<Map<String, dynamic>> _globalPaymentMethods = [
-    {"name": "Binance Pay ID", "tag": "USDT", "fee": "0%", "icon": Icons.currency_bitcoin, "color": Color(0xFFF3BA2F)},
-    {"name": "USDT (TRC20)", "tag": "USDT", "fee": "1%", "icon": Icons.account_balance_wallet, "color": Color(0xFF26A17B)},
-    {"name": "Epay Global", "tag": "USD", "fee": "2%", "icon": Icons.payments_rounded, "color": Color(0xFF00BFA5)},
+    {"name": "Binance Pay ID", "tag": "USDT", "fee": "Fee:0% + 0", "speed": "Fast", "icon": Icons.currency_bitcoin, "color": Color(0xFFF3BA2F)},
+    {"name": "USDT (TRC20)", "tag": "USDT", "fee": "Fee:1% + 0", "speed": "Normal", "icon": Icons.account_balance_wallet, "color": Color(0xFF26A17B)},
+    {"name": "Epay Global", "tag": "USD", "fee": "Fee:2% + 0", "speed": "Normal", "icon": Icons.payments_rounded, "color": Color(0xFF28C3B9)},
   ];
 
   static const List<Map<String, int>> _exchangeOptions = [
@@ -194,9 +193,6 @@ class _WalletScreenState extends State<WalletScreen> {
     return val.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
   }
 
-  // ===========================================================================
-  // RECHARGE FLOW (BINANCE PAY / USDT)
-  // ===========================================================================
   Future<void> _recordVerifiedTransaction({
     required int addedCoins,
     required String amountStr,
@@ -267,7 +263,7 @@ class _WalletScreenState extends State<WalletScreen> {
         backgroundColor: kCardWhite,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: kTealAccent, width: 1.4),
+          side: const BorderSide(color: kHalaMintStart, width: 1.4),
         ),
         title: Row(
           children: [
@@ -308,27 +304,6 @@ class _WalletScreenState extends State<WalletScreen> {
                     color: kPriceCoral,
                     fontWeight: FontWeight.bold,
                     fontSize: 18)),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: kPageBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.black12),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.verified_user, size: 16, color: kTealAccent),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      "Secured by Binance Pay server verification. Coins are credited after payment confirmation.",
-                      style: TextStyle(fontSize: 11, color: kTextMuted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
         actions: [
@@ -338,11 +313,10 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: kTealAccent,
+              backgroundColor: kHalaMintStart,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             ),
             onPressed: () async {
               Navigator.pop(ctx);
@@ -368,7 +342,6 @@ class _WalletScreenState extends State<WalletScreen> {
     required int targetNumericId,
   }) async {
     setState(() => _isProcessingPayment = true);
-
     final String effectiveUid =
         targetNumericId == widget.userNumericId ? widget.userUid : "";
 
@@ -411,16 +384,13 @@ class _WalletScreenState extends State<WalletScreen> {
           targetNumericId: targetNumericId,
           serverAlreadyCredited: true,
         );
-
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              backgroundColor: kTealAccent,
-              content: Text(
-                "Payment verified! 🪙 $coinsToAdd Coins credited.",
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold),
-              ),
+              backgroundColor: kHalaMintStart,
+              content: Text("Payment verified! 🪙 $coinsToAdd Coins credited.",
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           );
         }
@@ -429,8 +399,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
       if (isSuccess && status == 'PENDING' && serverOrderRef.isNotEmpty) {
         final String checkoutUrl = (res['checkoutUrl'] ?? '').toString();
-        final String payId =
-            (res['binancePayId'] ?? '1059643208').toString();
+        final String payId = (res['binancePayId'] ?? '1059643208').toString();
         if (mounted) {
           _showPendingVerificationDialog(
             orderRef: serverOrderRef,
@@ -444,20 +413,16 @@ class _WalletScreenState extends State<WalletScreen> {
         return;
       }
 
-      final String errMsg =
-          (res['error'] ?? res['message'] ?? 'Order creation failed').toString();
-      throw Exception(errMsg);
+      throw Exception(
+          (res['error'] ?? res['message'] ?? 'Order creation failed').toString());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.redAccent,
-            duration: const Duration(seconds: 4),
-            content: Text(
-              "Order could not be created. Check internet connection and try again. ($e)",
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold),
-            ),
+            content: Text("Order error: $e",
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         );
       }
@@ -474,11 +439,8 @@ class _WalletScreenState extends State<WalletScreen> {
     required String checkoutUrl,
     required String binancePayId,
   }) {
-    String paymentTarget = binancePayId;
-    if (checkoutUrl.isNotEmpty) {
-      paymentTarget = checkoutUrl;
-    }
-
+    final String paymentTarget =
+        checkoutUrl.isNotEmpty ? checkoutUrl : binancePayId;
     final TextEditingController txIdCtrl = TextEditingController();
     final ImagePicker picker = ImagePicker();
     String screenshotBase64 = "";
@@ -494,199 +456,95 @@ class _WalletScreenState extends State<WalletScreen> {
           backgroundColor: kCardWhite,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: kTealAccent, width: 1.4),
+            side: const BorderSide(color: kHalaMintStart, width: 1.4),
           ),
-          title: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  "Complete Binance Payment",
-                  style: TextStyle(
-                      color: kTextDark,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16.5),
-                ),
-              ),
-              if (proofSent)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE6FFFA),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    "Sent",
-                    style: TextStyle(
-                        color: kTealAccent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold),
-                  ),
-                ),
-            ],
+          title: const Text(
+            "Complete Binance Payment",
+            style: TextStyle(
+                color: kTextDark, fontWeight: FontWeight.bold, fontSize: 16.5),
           ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  "Send exact $priceStr USDT for 🪙 $coinsToAdd Coins.",
-                  style: const TextStyle(color: kTextMuted, fontSize: 13),
-                ),
+                Text("Send exact $priceStr USDT for 🪙 $coinsToAdd Coins.",
+                    style: const TextStyle(color: kTextMuted, fontSize: 13)),
                 const SizedBox(height: 6),
-                Text(
-                  "Order Ref: $orderRef",
-                  style: const TextStyle(
-                      color: kTealAccent,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold),
-                ),
-                if (paymentTarget.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: kPageBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.black12),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _selectedPayMethod == 1
-                                    ? "USDT (TRC20) / Binance Pay ID:"
-                                    : "Binance Pay ID:",
-                                style: const TextStyle(
-                                    color: kTextMuted, fontSize: 10),
-                              ),
-                              Text(
-                                paymentTarget,
-                                style: const TextStyle(
-                                    color: kTextDark,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.copy,
-                              color: kTealAccent, size: 18),
-                          onPressed: () {
-                            Clipboard.setData(
-                                ClipboardData(text: paymentTarget));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text("Copied to clipboard!")),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
+                Text("Order Ref: $orderRef",
+                    style: const TextStyle(
+                        color: kHalaMintStart,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: kPageBg,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ],
-                const SizedBox(height: 12),
-                const Text(
-                  "Submit Payment Proof to Dashboard",
-                  style: TextStyle(
-                      color: kTextDark,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(paymentTarget,
+                            style: const TextStyle(
+                                color: kTextDark,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold)),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.copy,
+                            color: kHalaMintStart, size: 18),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: paymentTarget));
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 TextField(
                   controller: txIdCtrl,
-                  style: const TextStyle(color: kTextDark, fontSize: 12.5),
                   decoration: InputDecoration(
-                    hintText: "Enter Binance Order ID / TxID",
-                    hintStyle:
-                        const TextStyle(color: kTextMuted, fontSize: 11.5),
+                    hintText: "Binance Order ID / TxID",
                     filled: true,
                     fillColor: kPageBg,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
-                    ),
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none),
                   ),
                 ),
                 const SizedBox(height: 8),
                 GestureDetector(
                   onTap: () async {
-                    try {
-                      final XFile? picked = await picker.pickImage(
-                        source: ImageSource.gallery,
-                        maxWidth: 900,
-                        maxHeight: 900,
-                        imageQuality: 72,
-                      );
-                      if (picked == null) return;
-                      final Uint8List bytes = await picked.readAsBytes();
-                      if (bytes.length > 850000) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text(
-                                    "Image too large. Pick a smaller screenshot.")),
-                          );
-                        }
-                        return;
-                      }
-                      setDlgState(() {
-                        screenshotBase64 =
-                            "data:image/jpeg;base64,${base64Encode(bytes)}";
-                        screenshotName = picked.name;
-                      });
-                    } catch (_) {}
+                    final XFile? picked = await picker.pickImage(
+                      source: ImageSource.gallery,
+                      maxWidth: 900,
+                      maxHeight: 900,
+                      imageQuality: 72,
+                    );
+                    if (picked == null) return;
+                    final Uint8List bytes = await picked.readAsBytes();
+                    if (bytes.length > 850000) return;
+                    setDlgState(() {
+                      screenshotBase64 =
+                          "data:image/jpeg;base64,${base64Encode(bytes)}";
+                      screenshotName = picked.name;
+                    });
                   },
                   child: Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 10),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: kPageBg,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: screenshotBase64.isNotEmpty
-                            ? kTealAccent
-                            : Colors.black12,
-                      ),
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          screenshotBase64.isNotEmpty
-                              ? Icons.check_circle
-                              : Icons.add_photo_alternate_outlined,
-                          color: kTealAccent,
-                          size: 19,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            screenshotBase64.isNotEmpty
-                                ? "Screenshot: $screenshotName"
-                                : "Upload Payment Screenshot",
-                            style: TextStyle(
-                              color: screenshotBase64.isNotEmpty
-                                  ? kTealAccent
-                                  : kTextDark,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      screenshotBase64.isNotEmpty
+                          ? "Screenshot: $screenshotName"
+                          : "Upload Payment Screenshot",
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
@@ -698,100 +556,52 @@ class _WalletScreenState extends State<WalletScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: kTextDark,
                       foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: isSubmittingProof
                         ? null
                         : () async {
                             final String tx = txIdCtrl.text.trim();
-                            if (tx.isEmpty && screenshotBase64.isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  backgroundColor: Colors.redAccent,
-                                  content: Text(
-                                      "Enter TxID or upload payment screenshot first."),
-                                ),
-                              );
-                              return;
-                            }
+                            if (tx.isEmpty && screenshotBase64.isEmpty) return;
                             setDlgState(() => isSubmittingProof = true);
                             try {
                               final db = FirebaseFirestore.instance;
                               final String refUsed =
                                   tx.isNotEmpty ? tx : orderRef;
-                              final Map<String, dynamic> proofPayload = {
+                              final payload = {
                                 'orderRef': orderRef,
                                 'orderId': orderRef,
                                 'uid': widget.userUid,
                                 'userUid': widget.userUid,
                                 'userNumericId': widget.userNumericId,
                                 'targetNumericId': targetNumericId,
-                                'numericId': targetNumericId,
                                 'coins': coinsToAdd,
                                 'amount': priceStr,
-                                'usdAmount': int.tryParse(priceStr
-                                        .replaceAll(RegExp(r'[^0-9]'), '')) ??
-                                    0,
-                                'paymentMethod': _selectedPayMethod == 1
-                                    ? 'USDT (TRC20)'
-                                    : 'Binance Pay (USDT)',
                                 'binanceTxId': refUsed,
-                                'transactionId': refUsed,
                                 'proofScreenshot': screenshotBase64,
-                                'screenshotUrl': screenshotBase64,
                                 'status': 'PROOF_SUBMITTED',
                                 'credited': false,
-                                'proofSubmittedAt':
-                                    FieldValue.serverTimestamp(),
                                 'timestamp': FieldValue.serverTimestamp(),
                               };
-
-                              final batch = db.batch();
-                              batch.set(
-                                  db
-                                      .collection('binance_orders')
-                                      .doc(orderRef),
-                                  proofPayload,
-                                  SetOptions(merge: true));
-                              batch.set(
-                                  db
-                                      .collection('recharge_requests')
-                                      .doc(orderRef),
-                                  proofPayload,
-                                  SetOptions(merge: true));
-                              await batch.commit();
-
+                              await db
+                                  .collection('binance_orders')
+                                  .doc(orderRef)
+                                  .set(payload, SetOptions(merge: true));
+                              await db
+                                  .collection('recharge_requests')
+                                  .doc(orderRef)
+                                  .set(payload, SetOptions(merge: true));
                               setDlgState(() {
                                 isSubmittingProof = false;
                                 proofSent = true;
                               });
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    backgroundColor: kTealAccent,
-                                    content: Text(
-                                      "Proof sent to Admin Dashboard!",
-                                      style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                );
-                              }
-                            } catch (e) {
+                            } catch (_) {
                               setDlgState(() => isSubmittingProof = false);
                             }
                           },
                     icon: const Icon(Icons.send_rounded, size: 15),
                     label: Text(
-                      proofSent
-                          ? "Update Proof on Dashboard"
-                          : "Send Proof to Dashboard",
-                      style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
+                        proofSent ? "Sent to Dashboard" : "Send Proof",
+                        style: const TextStyle(fontSize: 12)),
                   ),
                 ),
               ],
@@ -802,221 +612,115 @@ class _WalletScreenState extends State<WalletScreen> {
               onPressed: () => Navigator.pop(ctx),
               child: const Text("Close", style: TextStyle(color: kTextMuted)),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kTealAccent,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await _verifyPendingBinanceOrder(
-                  orderRef: orderRef,
-                  coinsToAdd: coinsToAdd,
-                  priceStr: priceStr,
-                  targetNumericId: targetNumericId,
-                );
-              },
-              child: const Text(
-                "Verify Payment",
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _verifyPendingBinanceOrder({
-    required String orderRef,
-    required int coinsToAdd,
-    required String priceStr,
-    required int targetNumericId,
-  }) async {
-    setState(() => _isProcessingPayment = true);
-    try {
-      final response = await http
-          .post(
-            Uri.parse("$_serverUrl/api/verify-payment"),
-            headers: {"Content-Type": "application/json"},
-            body: jsonEncode({
-              "orderRef": orderRef,
-              "txnId": orderRef,
-              "userUid": widget.userUid,
-              "targetNumericId": targetNumericId,
-              "coins": coinsToAdd,
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      final raw = jsonDecode(response.body);
-      final Map res = raw is Map ? raw : {};
-
-      if (response.statusCode == 200 && res['verified'] == true) {
-        await _recordVerifiedTransaction(
-          addedCoins: coinsToAdd,
-          amountStr: priceStr,
-          orderRef: orderRef,
-          targetNumericId: targetNumericId,
-          serverAlreadyCredited: true,
-        );
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: kTealAccent,
-              content: Text(
-                "Payment approved! 🪙 $coinsToAdd Coins added to your wallet.",
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold),
-              ),
-            ),
-          );
-        }
-      } else {
-        final String msg = (res['message'] ??
-                'Payment is still pending admin approval. Please wait and check again.')
-            .toString();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: Colors.orangeAccent,
-              content: Text(
-                msg,
-                style: const TextStyle(
-                    color: Colors.black, fontWeight: FontWeight.bold),
-              ),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.redAccent,
-            content: Text("Verification error: $e"),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isProcessingPayment = false);
-    }
-  }
-
-  // ===========================================================================
-  // POINTS TAB ACTIONS (CASH OUT, EXCHANGE, TRANSFER)
-  // ===========================================================================
   void _openCurrencySelectorSheet() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) {
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.72,
-          decoration: const BoxDecoration(
-            color: kCardWhite,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const SizedBox(width: 24),
-                    const Text(
-                      "Currency Type",
+      builder: (ctx) => Container(
+        height: MediaQuery.of(context).size.height * 0.72,
+        decoration: const BoxDecoration(
+          color: kCardWhite,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const SizedBox(width: 24),
+                  const Text("Currency Type",
                       style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.bold,
-                        color: kTextDark,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: kTextMuted),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold,
+                          color: kTextDark)),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: kTextMuted),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
               ),
-              const Divider(height: 1, color: Color(0xFFECEEF2)),
-              Expanded(
-                child: ListView.separated(
-                  itemCount: _currencyList.length,
-                  separatorBuilder: (_, __) =>
-                      const Divider(height: 1, indent: 60, color: Color(0xFFF2F4F7)),
-                  itemBuilder: (context, index) {
-                    final item = _currencyList[index];
-                    final String code = item['code'].toString();
-                    final String name = item['name'].toString();
-                    final String flag = item['flag'].toString();
-                    final double rate = (item['ratePerUsd'] as num).toDouble();
-                    final bool isSelected = _selectedCurrencyCode == code;
+            ),
+            const Divider(height: 1, color: Color(0xFFECEEF2)),
+            Expanded(
+              child: ListView.separated(
+                itemCount: _currencyList.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, indent: 60, color: Color(0xFFF2F4F7)),
+                itemBuilder: (context, index) {
+                  final item = _currencyList[index];
+                  final String code = item['code'].toString();
+                  final String name = item['name'].toString();
+                  final String flag = item['flag'].toString();
+                  final double rate = (item['ratePerUsd'] as num).toDouble();
+                  final bool isSelected = _selectedCurrencyCode == code;
 
-                    return ListTile(
-                      leading: CircleAvatar(
-                        radius: 17,
-                        backgroundColor: const Color(0xFFF3F4F6),
-                        child: Text(flag, style: const TextStyle(fontSize: 18)),
-                      ),
-                      title: Row(
-                        children: [
-                          Text(
-                            name,
+                  return ListTile(
+                    leading: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: const Color(0xFFF3F4F6),
+                      child: Text(flag, style: const TextStyle(fontSize: 18)),
+                    ),
+                    title: Row(
+                      children: [
+                        Text(name,
                             style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              color: kTextDark,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF3F4F6),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              code,
-                              style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 14.5,
                                 fontWeight: FontWeight.w600,
-                                color: kTextMuted,
-                              ),
-                            ),
+                                color: kTextDark)),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(6),
                           ),
-                        ],
-                      ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle,
-                              color: kTealAccent, size: 20)
-                          : null,
-                      onTap: () {
-                        setState(() {
-                          _selectedCurrencyCode = code;
-                          _selectedCurrencyName = name;
-                          _selectedCurrencyFlag = flag;
-                          _currencyPerUsd = rate;
-                          if (code == "ETB") {
-                            _selectedCashoutMethod = "CBE";
-                          } else {
-                            _selectedCashoutMethod = "Binance Pay ID";
-                          }
-                        });
-                        Navigator.pop(ctx);
-                      },
-                    );
-                  },
-                ),
+                          child: Text(code,
+                              style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: kTextMuted)),
+                        ),
+                      ],
+                    ),
+                    trailing: isSelected
+                        ? const Icon(Icons.check_circle,
+                            color: kHalaMintStart, size: 20)
+                        : null,
+                    onTap: () {
+                      setState(() {
+                        _selectedCurrencyCode = code;
+                        _selectedCurrencyName = name;
+                        _selectedCurrencyFlag = flag;
+                        _currencyPerUsd = rate;
+                        if (code == "ETB") {
+                          _selectedCashoutMethod = "Telebirr";
+                          _selectedCashoutFee = "Fee:3% + 0";
+                          _selectedCashoutSpeed = "Normal";
+                        } else {
+                          _selectedCashoutMethod = "Binance Pay ID";
+                          _selectedCashoutFee = "Fee:0% + 0";
+                          _selectedCashoutSpeed = "Fast";
+                        }
+                      });
+                      Navigator.pop(ctx);
+                    },
+                  );
+                },
               ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1029,187 +733,182 @@ class _WalletScreenState extends State<WalletScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) {
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.65,
-          decoration: const BoxDecoration(
-            color: kCardWhite,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const SizedBox(width: 24),
-                    const Text(
-                      "Payment method",
+      builder: (ctx) => Container(
+        height: MediaQuery.of(context).size.height * 0.66,
+        decoration: const BoxDecoration(
+          color: kCardWhite,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const SizedBox(width: 24),
+                  const Text("Payment method",
                       style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.bold,
-                        color: kTextDark,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: kTextMuted),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold,
+                          color: kTextDark)),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: kTextMuted),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
               ),
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF7ED),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Recommended Method",
-                      style: TextStyle(
-                        color: Color(0xFFEA580C),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      "Lower fees and reviewed within 24 hours",
-                      style: TextStyle(
-                        color: Color(0xFF9A3412),
-                        fontSize: 11.5,
-                      ),
-                    ),
-                  ],
-                ),
+            ),
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(12),
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  itemCount: methods.length,
-                  itemBuilder: (context, index) {
-                    final m = methods[index];
-                    final String mName = m['name'].toString();
-                    final String tag = m['tag'].toString();
-                    final String fee = m['fee'].toString();
-                    final IconData iconData = m['icon'] as IconData;
-                    final Color iconColor = m['color'] as Color;
-                    final bool isSelected = _selectedCashoutMethod == mName;
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Recommended Method",
+                      style: TextStyle(
+                          color: Color(0xFFEA580C),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13)),
+                  SizedBox(height: 2),
+                  Text("Lower fees and reviewed within 24 hours",
+                      style: TextStyle(color: Color(0xFF9A3412), fontSize: 11.5)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                itemCount: methods.length,
+                itemBuilder: (context, index) {
+                  final m = methods[index];
+                  final String mName = m['name'].toString();
+                  final String tag = m['tag'].toString();
+                  final String fee = m['fee'].toString();
+                  final String speed = m['speed'].toString();
+                  final IconData iconData = m['icon'] as IconData;
+                  final Color iconColor = m['color'] as Color;
+                  final bool isSelected = _selectedCashoutMethod == mName;
 
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _selectedCashoutMethod = mName;
-                        });
-                        Navigator.pop(ctx);
-                      },
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF9FAFB),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: isSelected
-                                ? kTealAccent
-                                : const Color(0xFFE5E7EB),
-                            width: isSelected ? 1.5 : 1.0,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          mName,
-                                          style: const TextStyle(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: kTextDark,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(
-                                              color: const Color(0xFFE5E7EB)),
-                                        ),
-                                        child: Text(
-                                          tag,
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            color: kTextMuted,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    "Fee:$fee",
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: kTextMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: iconColor.withOpacity(0.12),
-                              child: Icon(iconData, color: iconColor, size: 18),
-                            ),
-                            const SizedBox(width: 8),
-                            const Icon(Icons.chevron_right,
-                                color: kTextMuted, size: 20),
-                          ],
+                  return GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _selectedCashoutMethod = mName;
+                        _selectedCashoutFee = fee;
+                        _selectedCashoutSpeed = speed;
+                      });
+                      Navigator.pop(ctx);
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF9FAFB),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isSelected
+                              ? kHalaMintStart
+                              : const Color(0xFFE5E7EB),
+                          width: isSelected ? 1.5 : 1.0,
                         ),
                       ),
-                    );
-                  },
-                ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(mName,
+                                          style: const TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: kTextDark),
+                                          overflow: TextOverflow.ellipsis),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                            color: const Color(0xFFE5E7EB)),
+                                      ),
+                                      child: Text(tag,
+                                          style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: kTextMuted)),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Row(
+                                  children: [
+                                    Text(fee,
+                                        style: const TextStyle(
+                                            fontSize: 12, color: kTextMuted)),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE8F9F4),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(speed,
+                                          style: const TextStyle(
+                                              fontSize: 10.5,
+                                              color: Color(0xFF00B578),
+                                              fontWeight: FontWeight.w600)),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor: iconColor.withOpacity(0.12),
+                            child: Icon(iconData, color: iconColor, size: 18),
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.chevron_right,
+                              color: kTextMuted, size: 20),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Future<void> _submitCashoutRequest() async {
     final int reqPoints = int.tryParse(_cashoutPointsCtrl.text.trim()) ?? 0;
-
     if (reqPoints < 100000 || reqPoints % 100000 != 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: Colors.redAccent,
-          content: Text("Please enter a multiple of 100,000 Points!"),
+          content: Text("Enter a multiple of 100000"),
         ),
       );
       return;
     }
-
     if (_points < reqPoints) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1219,15 +918,13 @@ class _WalletScreenState extends State<WalletScreen> {
       );
       return;
     }
-
     final String account = _cashoutAccountCtrl.text.trim();
     final String holderName = _cashoutHolderNameCtrl.text.trim();
-
     if (account.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: Colors.redAccent,
-          content: Text("Please enter your Bank Account / Phone / Wallet ID!"),
+          content: Text("Please enter your account details!"),
         ),
       );
       return;
@@ -1240,7 +937,9 @@ class _WalletScreenState extends State<WalletScreen> {
       final double usdAmount = reqPoints / 10000.0;
       final double feeFactor = _selectedCurrencyCode == "ETB" ? 0.97 : 1.0;
       final double netLocalAmount = usdAmount * _currencyPerUsd * feeFactor;
-      String resolvedUserName = "ID ${widget.userNumericId}";
+      String resolvedUserName = holderName.isNotEmpty
+          ? holderName
+          : "ID ${widget.userNumericId}";
 
       await db.runTransaction((tx) async {
         final snap = await tx.get(userRef);
@@ -1250,14 +949,9 @@ class _WalletScreenState extends State<WalletScreen> {
           throw Exception("Insufficient points balance");
         }
         final String rawName = (data?['name'] ?? '').toString().trim();
-        if (rawName.isNotEmpty) {
-          resolvedUserName = holderName.isNotEmpty
-              ? "$holderName ($rawName - ${widget.userNumericId})"
-              : "$rawName (${widget.userNumericId})";
-        } else if (holderName.isNotEmpty) {
-          resolvedUserName = "$holderName (${widget.userNumericId})";
+        if (rawName.isNotEmpty && holderName.isEmpty) {
+          resolvedUserName = "$rawName (${widget.userNumericId})";
         }
-
         tx.update(userRef, {
           'points': FieldValue.increment(-reqPoints),
         });
@@ -1285,19 +979,16 @@ class _WalletScreenState extends State<WalletScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            backgroundColor: kTealAccent,
-            content: Text(
-              "Withdrawal request submitted! Reviewed within 24 hours.",
-              style:
-                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-            ),
+            backgroundColor: kHalaMintStart,
+            content: Text("Withdrawal request submitted!",
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Withdrawal failed: $e")),
+          SnackBar(content: Text("Error: $e")),
         );
       }
     } finally {
@@ -1326,7 +1017,6 @@ class _WalletScreenState extends State<WalletScreen> {
       return;
     }
 
-    // Agents / Coin Sellers get 96% to sellerCoins; regular users get 80% to coins
     final double rate = _isAgentOrSeller ? 0.96 : 0.80;
     final int coinsGain = (ptsCost * rate).floor();
 
@@ -1342,7 +1032,6 @@ class _WalletScreenState extends State<WalletScreen> {
         if (curPts < ptsCost) {
           throw Exception("Insufficient points");
         }
-
         if (_isAgentOrSeller) {
           tx.update(userRef, {
             'points': FieldValue.increment(-ptsCost),
@@ -1375,13 +1064,12 @@ class _WalletScreenState extends State<WalletScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: kTealAccent,
+            backgroundColor: kHalaMintStart,
             content: Text(
               _isAgentOrSeller
                   ? "Exchanged $ptsCost Points → +$coinsGain Coins added to Coin Seller Balance!"
                   : "Exchanged $ptsCost Points → +$coinsGain Coins added to Wallet!",
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
           ),
         );
@@ -1399,12 +1087,8 @@ class _WalletScreenState extends State<WalletScreen> {
 
   Future<void> _lookupTransferTarget() async {
     final String q = _transferTargetIdCtrl.text.trim();
-    if (q.isEmpty) return;
     final int? numId = int.tryParse(q);
-    if (numId == null) {
-      setState(() => _transferReceiverName = "Enter numeric ID");
-      return;
-    }
+    if (numId == null) return;
     setState(() => _transferReceiverName = "Searching...");
     try {
       final snap = await FirebaseFirestore.instance
@@ -1426,31 +1110,12 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _executeTransferPoints() async {
-    final String targetStr = _transferTargetIdCtrl.text.trim();
-    final int? targetNumId = int.tryParse(targetStr);
+    final int? targetNumId = int.tryParse(_transferTargetIdCtrl.text.trim());
     final int ptsToSend = int.tryParse(_transferPointsCtrl.text.trim()) ?? 0;
 
-    if (targetNumId == null) {
+    if (targetNumId == null || ptsToSend < 1000 || _points < ptsToSend) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please enter a valid target User ID.")),
-      );
-      return;
-    }
-    if (targetNumId == widget.userNumericId) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Cannot transfer points to yourself.")),
-      );
-      return;
-    }
-    if (ptsToSend < 1000) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Minimum transfer is 1,000 Points.")),
-      );
-      return;
-    }
-    if (_points < ptsToSend) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Insufficient Points Balance.")),
+        const SnackBar(content: Text("Check target ID and points amount.")),
       );
       return;
     }
@@ -1474,9 +1139,7 @@ class _WalletScreenState extends State<WalletScreen> {
         final sSnap = await tx.get(senderRef);
         final double curPts =
             (sSnap.data()?['points'] as num?)?.toDouble() ?? 0.0;
-        if (curPts < ptsToSend) {
-          throw Exception("Insufficient points");
-        }
+        if (curPts < ptsToSend) throw Exception("Insufficient points");
         tx.update(senderRef, {'points': FieldValue.increment(-ptsToSend)});
         tx.update(receiverRef, {'points': FieldValue.increment(ptsToSend)});
       });
@@ -1497,12 +1160,10 @@ class _WalletScreenState extends State<WalletScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: kTealAccent,
-            content: Text(
-              "Transferred $ptsToSend Points to ID $targetNumId!",
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold),
-            ),
+            backgroundColor: kHalaMintStart,
+            content: Text("Transferred $ptsToSend Points to ID $targetNumId!",
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         );
       }
@@ -1537,19 +1198,16 @@ class _WalletScreenState extends State<WalletScreen> {
                 width: 42,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.black12,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+                    color: Colors.black12,
+                    borderRadius: BorderRadius.circular(2)),
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              "Points & Withdrawal History",
-              style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.bold,
-                  color: kTextDark),
-            ),
+            const Text("Points Details",
+                style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.bold,
+                    color: kTextDark)),
             const SizedBox(height: 12),
             Expanded(
               child: StreamBuilder<QuerySnapshot>(
@@ -1561,7 +1219,8 @@ class _WalletScreenState extends State<WalletScreen> {
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) {
                     return const Center(
-                        child: CircularProgressIndicator(color: kTealAccent));
+                        child: CircularProgressIndicator(
+                            color: kHalaMintStart));
                   }
                   final docs = snapshot.data!.docs;
                   if (docs.isEmpty) {
@@ -1580,19 +1239,17 @@ class _WalletScreenState extends State<WalletScreen> {
                       final String type = (d['type'] ?? 'POINTS').toString();
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          type.replaceAll('_', ' '),
-                          style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: kTextDark),
-                        ),
+                        title: Text(type.replaceAll('_', ' '),
+                            style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: kTextDark)),
                         trailing: Text(
                           pts >= 0 ? "+$pts" : "$pts",
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.bold,
-                            color: pts >= 0 ? kTealAccent : kPriceCoral,
+                            color: pts >= 0 ? kHalaMintStart : kPriceCoral,
                           ),
                         ),
                       );
@@ -1607,9 +1264,6 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // ===========================================================================
-  // MAIN BUILD
-  // ===========================================================================
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1644,17 +1298,16 @@ class _WalletScreenState extends State<WalletScreen> {
                   decoration: BoxDecoration(
                     color: kCardWhite,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: kTealAccent, width: 1.1),
+                    border: Border.all(color: kHalaMintStart, width: 1.1),
                   ),
                   child: Text(
                     _activeTab == 0
                         ? "💎 ${_formatPointsDisplay(_points)}"
                         : "🪙 $_coins",
                     style: const TextStyle(
-                      color: kTextDark,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                    ),
+                        color: kTextDark,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -1669,7 +1322,7 @@ class _WalletScreenState extends State<WalletScreen> {
             Container(
               color: Colors.black26,
               child: const Center(
-                child: CircularProgressIndicator(color: kTealAccent),
+                child: CircularProgressIndicator(color: kHalaMintStart),
               ),
             ),
         ],
@@ -1677,9 +1330,6 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // ===========================================================================
-  // TAB 0: RECHARGE (COINS)
-  // ===========================================================================
   Widget _buildCoinsTab() {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
@@ -1689,22 +1339,16 @@ class _WalletScreenState extends State<WalletScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                "User ID",
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: kTextDark,
-                ),
-              ),
-              Text(
-                "Balance: 🪙 $_coins",
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: kTextMuted,
-                ),
-              ),
+              const Text("User ID",
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: kTextDark)),
+              Text("Balance: 🪙 $_coins",
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: kTextMuted)),
             ],
           ),
           const SizedBox(height: 8),
@@ -1722,50 +1366,28 @@ class _WalletScreenState extends State<WalletScreen> {
                     controller: _userIdController,
                     keyboardType: TextInputType.number,
                     style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14.5,
-                      color: kTextDark,
-                    ),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5,
+                        color: kTextDark),
                     decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      isDense: true,
-                    ),
+                        border: InputBorder.none, isDense: true),
                   ),
                 ),
                 GestureDetector(
-                  onTap: () {
-                    FocusScope.of(context).unfocus();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: kTealAccent,
-                        content: Text(
-                          "Target confirmed: ${_userIdController.text}",
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    );
-                  },
-                  child: const Text(
-                    "Confirm",
-                    style: TextStyle(
-                      color: kTealAccent,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
-                  ),
+                  onTap: () => FocusScope.of(context).unfocus(),
+                  child: const Text("Confirm",
+                      style: TextStyle(
+                          color: kHalaMintStart,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5)),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 18),
-          const Text(
-            "Country/Region",
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: kTextDark,
-            ),
-          ),
+          const Text("Country/Region",
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700, color: kTextDark)),
           const SizedBox(height: 8),
           Container(
             height: 48,
@@ -1780,11 +1402,6 @@ class _WalletScreenState extends State<WalletScreen> {
                 isExpanded: true,
                 icon: const Icon(Icons.arrow_drop_down,
                     color: kTextDark, size: 24),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: kTextDark,
-                ),
                 items: const [
                   DropdownMenuItem(
                       value: "All country", child: Text("All country")),
@@ -1792,72 +1409,15 @@ class _WalletScreenState extends State<WalletScreen> {
                   DropdownMenuItem(value: "Global", child: Text("Global")),
                 ],
                 onChanged: (val) {
-                  if (val != null) {
-                    setState(() => _selectedCountry = val);
-                  }
+                  if (val != null) setState(() => _selectedCountry = val);
                 },
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFBEFD4),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFE5533D),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Center(
-                    child: Text(
-                      "%",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    "Official Agency Recharge",
-                    style: TextStyle(
-                      color: Color(0xFF4A3B22),
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const Text(
-                  "20% off >",
-                  style: TextStyle(
-                    color: Color(0xFFD97724),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 18),
-          const Text(
-            "Recharge",
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: kTextDark,
-            ),
-          ),
+          const Text("Recharge",
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700, color: kTextDark)),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -1872,34 +1432,27 @@ class _WalletScreenState extends State<WalletScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: _selectedPayMethod == 0
-                            ? kTealAccent
+                            ? kHalaMintStart
                             : Colors.black12,
                         width: _selectedPayMethod == 0 ? 1.6 : 1.0,
                       ),
                     ),
-                    child: Row(
+                    child: const Row(
                       children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: const BoxDecoration(
-                            color: kGoldCoin,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.currency_bitcoin,
+                        CircleAvatar(
+                          radius: 14,
+                          backgroundColor: kGoldCoin,
+                          child: Icon(Icons.currency_bitcoin,
                               color: Colors.black, size: 18),
                         ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            "Binance Pay",
-                            style: TextStyle(
-                              color: kTextDark,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text("Binance Pay",
+                              style: TextStyle(
+                                  color: kTextDark,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis),
                         ),
                       ],
                     ),
@@ -1918,42 +1471,30 @@ class _WalletScreenState extends State<WalletScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: _selectedPayMethod == 1
-                            ? kTealAccent
+                            ? kHalaMintStart
                             : Colors.black12,
                         width: _selectedPayMethod == 1 ? 1.6 : 1.0,
                       ),
                     ),
-                    child: Row(
+                    child: const Row(
                       children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF26A17B),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Center(
-                            child: Text(
-                              "₮",
+                        CircleAvatar(
+                          radius: 14,
+                          backgroundColor: Color(0xFF26A17B),
+                          child: Text("₮",
                               style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900)),
                         ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            "USDT",
-                            style: TextStyle(
-                              color: kTextDark,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text("USDT",
+                              style: TextStyle(
+                                  color: kTextDark,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis),
                         ),
                       ],
                     ),
@@ -1976,7 +1517,6 @@ class _WalletScreenState extends State<WalletScreen> {
             itemBuilder: (context, idx) {
               final pkg = _binancePackages[idx];
               final isSelected = _selectedPackageIdx == idx;
-
               return GestureDetector(
                 onTap: () => setState(() => _selectedPackageIdx = idx),
                 child: Container(
@@ -1984,77 +1524,26 @@ class _WalletScreenState extends State<WalletScreen> {
                     color: kCardWhite,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: isSelected ? kTealAccent : Colors.transparent,
+                      color: isSelected ? kHalaMintStart : Colors.transparent,
                       width: isSelected ? 1.8 : 1.0,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.03),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
-                  child: Stack(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 26,
-                              height: 26,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFFFF3CD),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Center(
-                                child: Text("🪙",
-                                    style: TextStyle(fontSize: 16)),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              "${pkg['label']}",
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                color: kTextDark,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              "${pkg['price']}",
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: kPriceCoral,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (pkg['bonus'] != "+0%")
-                        Positioned(
-                          top: 5,
-                          right: 5,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFEFEA),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              "${pkg['bonus']}",
-                              style: const TextStyle(
-                                color: kPriceCoral,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
+                      const Text("🪙", style: TextStyle(fontSize: 22)),
+                      const SizedBox(height: 6),
+                      Text("${pkg['label']}",
+                          style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: kTextDark)),
+                      const SizedBox(height: 4),
+                      Text("${pkg['price']}",
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: kPriceCoral)),
                     ],
                   ),
                 ),
@@ -2067,7 +1556,7 @@ class _WalletScreenState extends State<WalletScreen> {
             height: 48,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: kTealAccent,
+                backgroundColor: kHalaMintStart,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -2076,8 +1565,8 @@ class _WalletScreenState extends State<WalletScreen> {
               onPressed: _isProcessingPayment ? null : _processBinancePay,
               child: Text(
                 "Recharge (${_binancePackages[_selectedPackageIdx]['price']} USDT)",
-                style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w700),
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
             ),
           ),
@@ -2087,29 +1576,25 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // ===========================================================================
-  // TAB 1: POINTS TAB (MATCHING AXRecorder_20261201_01.mp4)
-  // ===========================================================================
   Widget _buildPointsTab() {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Mint Teal Gradient Points Balance Banner
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF28C3B9), Color(0xFF53D6CC)],
+                colors: [kHalaMintStart, kHalaMintEnd],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF28C3B9).withOpacity(0.25),
+                  color: kHalaMintStart.withOpacity(0.24),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 ),
@@ -2120,22 +1605,18 @@ class _WalletScreenState extends State<WalletScreen> {
               children: [
                 Row(
                   children: [
-                    const Text(
-                      "Points Balance",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    const Text("Points Balance",
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600)),
                     const SizedBox(width: 4),
                     GestureDetector(
                       onTap: () {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text(
-                                "10,000 Points = \$1 USD. Minimum cash out is 100,000 Points."),
-                          ),
+                              content: Text(
+                                  "180ETB = 1\$ = 10000Points. Minimum cash out is multiple of 100000.")),
                         );
                       },
                       child: const Icon(Icons.help_outline,
@@ -2157,25 +1638,20 @@ class _WalletScreenState extends State<WalletScreen> {
                             shape: BoxShape.circle,
                           ),
                           child: const Center(
-                            child: Text(
-                              "P",
-                              style: TextStyle(
-                                color: Color(0xFF28C3B9),
-                                fontWeight: FontWeight.w900,
-                                fontSize: 16,
-                              ),
-                            ),
+                            child: Text("H",
+                                style: TextStyle(
+                                    color: kHalaMintStart,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15)),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Text(
                           _formatPointsDisplay(_points),
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.3,
-                          ),
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w900),
                         ),
                       ],
                     ),
@@ -2188,36 +1664,29 @@ class _WalletScreenState extends State<WalletScreen> {
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(18),
                         ),
-                        child: const Text(
-                          "Details",
-                          style: TextStyle(
-                            color: Color(0xFF28C3B9),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        child: const Text("Details",
+                            style: TextStyle(
+                                color: kHalaMintStart,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold)),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      _hideFrozenPoints = !_hideFrozenPoints;
-                    });
-                  },
+                  onTap: () =>
+                      setState(() => _hideFrozenPoints = !_hideFrozenPoints),
                   child: Row(
                     children: [
                       Text(
                         _hideFrozenPoints
-                            ? "Frozen Points: *"
-                            : "Frozen Points: ${_formatPointsDisplay(_frozenPoints)}",
+                            ? "Frozen Points:*"
+                            : "Frozen Points:${_formatPointsDisplay(_frozenPoints)}",
                         style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                        ),
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500),
                       ),
                       const SizedBox(width: 6),
                       Icon(
@@ -2233,10 +1702,7 @@ class _WalletScreenState extends State<WalletScreen> {
               ],
             ),
           ),
-
           const SizedBox(height: 18),
-
-          // 2. Sub-Tabs: Cash out | Exchange | Transfer
           Row(
             children: [
               _buildPointsSubTab(0, "Cash out"),
@@ -2246,13 +1712,10 @@ class _WalletScreenState extends State<WalletScreen> {
               _buildPointsSubTab(2, "Transfer"),
             ],
           ),
-
           const SizedBox(height: 14),
-
           if (_pointsSubTab == 0) _buildCashOutSubView(),
           if (_pointsSubTab == 1) _buildExchangeSubView(),
           if (_pointsSubTab == 2) _buildTransferSubView(),
-
           const SizedBox(height: 24),
         ],
       ),
@@ -2262,11 +1725,7 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget _buildPointsSubTab(int index, String label) {
     final bool isSelected = _pointsSubTab == index;
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _pointsSubTab = index;
-        });
-      },
+      onTap: () => setState(() => _pointsSubTab = index),
       child: Column(
         children: [
           Text(
@@ -2282,7 +1741,7 @@ class _WalletScreenState extends State<WalletScreen> {
             width: 24,
             height: 3,
             decoration: BoxDecoration(
-              color: isSelected ? kTealAccent : Colors.transparent,
+              color: isSelected ? kHalaMintStart : Colors.transparent,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -2291,9 +1750,6 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // SUB-VIEW 0: CASH OUT (Currency Type, Payment Method, Multiple of 100000)
-  // ---------------------------------------------------------------------------
   Widget _buildCashOutSubView() {
     final int enteredPts = int.tryParse(_cashoutPointsCtrl.text.trim()) ?? 0;
     final double usdEq = enteredPts / 10000.0;
@@ -2301,10 +1757,13 @@ class _WalletScreenState extends State<WalletScreen> {
     final String localDisplay = localEq == localEq.roundToDouble()
         ? localEq.toInt().toString()
         : localEq.toStringAsFixed(2);
+    final String ratePerUsdStr =
+        _currencyPerUsd == _currencyPerUsd.roundToDouble()
+            ? _currencyPerUsd.toInt().toString()
+            : _currencyPerUsd.toString();
 
     return Column(
       children: [
-        // Currency Type Selector Card
         GestureDetector(
           onTap: _openCurrencySelectorSheet,
           child: Container(
@@ -2316,27 +1775,21 @@ class _WalletScreenState extends State<WalletScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  "Currency Type",
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: kTextDark,
-                  ),
-                ),
+                const Text("Currency Type",
+                    style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: kTextDark)),
                 Row(
                   children: [
                     Text(_selectedCurrencyFlag,
                         style: const TextStyle(fontSize: 18)),
                     const SizedBox(width: 8),
-                    Text(
-                      _selectedCurrencyName,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: kTextDark,
-                      ),
-                    ),
+                    Text(_selectedCurrencyName,
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: kTextDark)),
                     const SizedBox(width: 6),
                     const Icon(Icons.chevron_right,
                         color: kTextMuted, size: 20),
@@ -2346,52 +1799,85 @@ class _WalletScreenState extends State<WalletScreen> {
             ),
           ),
         ),
-
         const SizedBox(height: 12),
-
-        // Payment Method Selector Card
         GestureDetector(
           onTap: _openPaymentMethodSelectorSheet,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: kCardWhite,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  "Payment Method",
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: kTextDark,
-                  ),
-                ),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      _selectedCashoutMethod,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: kTealDark,
-                      ),
+                    const Text("Payment Method",
+                        style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: kTextDark)),
+                    Row(
+                      children: [
+                        Text(_selectedCashoutMethod,
+                            style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: kTextMuted)),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.chevron_right,
+                            color: kTextMuted, size: 20),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.chevron_right,
-                        color: kTextMuted, size: 20),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_selectedCashoutMethod,
+                            style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: kTextDark)),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Text(_selectedCashoutFee,
+                                style: const TextStyle(
+                                    fontSize: 12, color: kTextMuted)),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE8F9F4),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(_selectedCashoutSpeed,
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFF00B578),
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const Icon(Icons.account_balance_wallet_rounded,
+                        color: Color(0xFF0284C7), size: 24),
                   ],
                 ),
               ],
             ),
           ),
         ),
-
         const SizedBox(height: 12),
-
-        // Points Amount Input Card
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -2401,14 +1887,11 @@ class _WalletScreenState extends State<WalletScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                "Points amount for cashing out.",
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: kTextDark,
-                ),
-              ),
+              const Text("Points amount for cashing out.",
+                  style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: kTextDark)),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -2416,18 +1899,15 @@ class _WalletScreenState extends State<WalletScreen> {
                     width: 24,
                     height: 24,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF28C3B9),
+                      color: kHalaMintStart,
                       shape: BoxShape.circle,
                     ),
                     child: const Center(
-                      child: Text(
-                        "P",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
+                      child: Text("H",
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900)),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -2436,17 +1916,15 @@ class _WalletScreenState extends State<WalletScreen> {
                       controller: _cashoutPointsCtrl,
                       keyboardType: TextInputType.number,
                       style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: kTextDark,
-                      ),
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: kTextDark),
                       decoration: const InputDecoration(
                         hintText: "Please enter the quantity.",
                         hintStyle: TextStyle(
-                          color: Color(0xFFB0B7C3),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
+                            color: Color(0xFFB0B7C3),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -2454,62 +1932,114 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                   GestureDetector(
                     onTap: () {
-                      final int maxMultiple =
-                          (_points ~/ 100000) * 100000;
+                      final int maxMultiple = (_points ~/ 100000) * 100000;
                       _cashoutPointsCtrl.text =
                           maxMultiple > 0 ? maxMultiple.toString() : "";
                     },
-                    child: const Text(
-                      "All",
-                      style: TextStyle(
-                        color: Color(0xFF28C3B9),
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    child: const Text("All",
+                        style: TextStyle(
+                            color: kHalaMintStart,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
               const Divider(height: 18, color: Color(0xFFF1F3F6)),
-              const Text(
-                "Enter a multiple of 100000",
-                style: TextStyle(
-                  color: Color(0xFFE11D48),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    (enteredPts > 0 && enteredPts % 100000 != 0)
+                        ? "Must be a multiple of 100,000 (e.g. 100000, 200000)"
+                        : "Enter a multiple of 100000",
+                    style: TextStyle(
+                      color: (enteredPts > 0 && enteredPts % 100000 != 0)
+                          ? const Color(0xFFE11D48)
+                          : kTextMuted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [100000, 200000, 500000, 1000000].map((presetPts) {
+                    final bool isPicked = enteredPts == presetPts;
+                    final int presetLocal =
+                        ((presetPts / 10000.0) * _currencyPerUsd).round();
+                    return GestureDetector(
+                      onTap: () {
+                        _cashoutPointsCtrl.text = presetPts.toString();
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isPicked
+                              ? kHalaMintStart
+                              : const Color(0xFFF3F6F9),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isPicked
+                                ? kHalaMintStart
+                                : const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              "$presetPts Pts",
+                              style: TextStyle(
+                                color: isPicked ? Colors.white : kTextDark,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              "$presetLocal $_selectedCurrencyCode",
+                              style: TextStyle(
+                                color: isPicked
+                                    ? Colors.white.withOpacity(0.92)
+                                    : kHalaMintStart,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  Text("$_selectedCurrencyCode:$localDisplay",
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: kTextDark)),
                   Text(
-                    "$_selectedCurrencyCode:$localDisplay",
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: kTextDark,
-                    ),
-                  ),
-                  Text(
-                    "${_currencyPerUsd == _currencyPerUsd.roundToDouble() ? _currencyPerUsd.toInt() : _currencyPerUsd}$_selectedCurrencyCode = 1\$ = 10000Points",
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: kTextMuted,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                      "$ratePerUsdStr$_selectedCurrencyCode = 1\$ = 10000Points",
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: kTextMuted,
+                          fontWeight: FontWeight.w600)),
                 ],
               ),
             ],
           ),
         ),
-
         const SizedBox(height: 12),
-
-        // Account / Phone / Holder Name Card
         Container(
-          padding: const EdgeInsets.all(16),
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: kCardWhite,
             borderRadius: BorderRadius.circular(14),
@@ -2517,180 +2047,74 @@ class _WalletScreenState extends State<WalletScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "$_selectedCashoutMethod Account / Phone",
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: kTextDark,
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F9F4),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text("Account information",
+                    style: TextStyle(
+                        color: kTextDark,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _cashoutAccountCtrl,
+                decoration: InputDecoration(
+                  hintText: "$_selectedCashoutMethod Account / Phone",
+                  filled: true,
+                  fillColor: kPageBg,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none),
                 ),
               ),
               const SizedBox(height: 8),
               TextField(
-                controller: _cashoutAccountCtrl,
-                style: const TextStyle(fontSize: 14, color: kTextDark),
-                decoration: InputDecoration(
-                  hintText: _selectedCashoutMethod == "Telebirr"
-                      ? "e.g. 0911223344"
-                      : "Enter account number or wallet ID",
-                  hintStyle: const TextStyle(color: kTextMuted, fontSize: 13),
-                  filled: true,
-                  fillColor: kPageBg,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
                 controller: _cashoutHolderNameCtrl,
-                style: const TextStyle(fontSize: 14, color: kTextDark),
                 decoration: InputDecoration(
-                  hintText: "Account Holder Full Name",
-                  hintStyle: const TextStyle(color: kTextMuted, fontSize: 13),
+                  hintText: "Account Holder Name",
                   filled: true,
                   fillColor: kPageBg,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none),
                 ),
               ),
             ],
           ),
         ),
-
-        const SizedBox(height: 22),
-
-        // Full-width Withdraw Button
+        const SizedBox(height: 20),
         SizedBox(
           width: double.infinity,
           height: 50,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF28C3B9),
+              backgroundColor: kHalaMintStart,
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(25),
-              ),
+                  borderRadius: BorderRadius.circular(25)),
             ),
             onPressed: _isProcessingPayment ? null : _submitCashoutRequest,
-            child: const Text(
-              "Withdraw",
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            child: const Text("Withdraw",
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ),
-        ),
-
-        const SizedBox(height: 18),
-
-        // Recent Withdrawal Requests
-        StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('withdraw_requests')
-              .where('userUid', isEqualTo: widget.userUid)
-              .limit(10)
-              .snapshots(),
-          builder: (context, snapshot) {
-            if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-              return const SizedBox.shrink();
-            }
-            final docs = snapshot.data!.docs;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  "Withdrawal Records",
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.bold,
-                      color: kTextDark),
-                ),
-                const SizedBox(height: 8),
-                ...docs.map((doc) {
-                  final d = doc.data() as Map<String, dynamic>;
-                  final String method = (d['method'] ?? 'Payout').toString();
-                  final int pts = (d['points'] as num?)?.toInt() ?? 0;
-                  final String st =
-                      (d['status'] ?? 'PENDING').toString().toUpperCase();
-                  Color stCol = Colors.orange;
-                  if (st == 'PAID' || st == 'APPROVED') stCol = kTealAccent;
-                  if (st == 'REJECTED') stCol = Colors.redAccent;
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: kCardWhite,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              method,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: kTextDark),
-                            ),
-                            Text(
-                              "$pts Points",
-                              style: const TextStyle(
-                                  fontSize: 11.5, color: kTextMuted),
-                            ),
-                          ],
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: stCol.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            st,
-                            style: TextStyle(
-                                color: stCol,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            );
-          },
         ),
       ],
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // SUB-VIEW 1: EXCHANGE POINTS TO COINS
-  // ---------------------------------------------------------------------------
   Widget _buildExchangeSubView() {
     final int enteredPts = int.tryParse(_exchangePointsCtrl.text.trim()) ?? 0;
     final double rate = _isAgentOrSeller ? 0.96 : 0.80;
     final int estimatedCoins = (enteredPts * rate).floor();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           padding: const EdgeInsets.all(16),
@@ -2704,30 +2128,19 @@ class _WalletScreenState extends State<WalletScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    "Points to Exchange",
-                    style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: kTextDark),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE6FFFA),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _isAgentOrSeller
-                          ? "Agent Rate: 96% → Coin Seller"
-                          : "Standard Rate: 80% → Wallet",
-                      style: const TextStyle(
-                        color: kTealDark,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  const Text("Points to Exchange",
+                      style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: kTextDark)),
+                  Text(
+                    _isAgentOrSeller
+                        ? "96% → Coin Seller"
+                        : "80% → Coins",
+                    style: const TextStyle(
+                        color: kHalaMintStart,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
@@ -2744,7 +2157,6 @@ class _WalletScreenState extends State<WalletScreen> {
                           color: kTextDark),
                       decoration: const InputDecoration(
                         hintText: "Minimum 10,000 Points",
-                        hintStyle: TextStyle(color: kTextMuted, fontSize: 13.5),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -2756,14 +2168,11 @@ class _WalletScreenState extends State<WalletScreen> {
                       _exchangePointsCtrl.text =
                           wholePts >= 10000 ? wholePts.toString() : "";
                     },
-                    child: const Text(
-                      "All",
-                      style: TextStyle(
-                        color: Color(0xFF28C3B9),
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    child: const Text("All",
+                        style: TextStyle(
+                            color: kHalaMintStart,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
@@ -2771,16 +2180,13 @@ class _WalletScreenState extends State<WalletScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text("You will receive:",
+                  const Text("Coins received:",
                       style: TextStyle(color: kTextMuted, fontSize: 12.5)),
-                  Text(
-                    "🪙 $estimatedCoins Coins",
-                    style: const TextStyle(
-                      color: kPriceCoral,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14.5,
-                    ),
-                  ),
+                  Text("🪙 $estimatedCoins Coins",
+                      style: const TextStyle(
+                          color: kPriceCoral,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14.5)),
                 ],
               ),
             ],
@@ -2803,35 +2209,25 @@ class _WalletScreenState extends State<WalletScreen> {
             final int cns =
                 _isAgentOrSeller ? (pts * 0.96).floor() : opt["coins"]!;
             return GestureDetector(
-              onTap: () {
-                _exchangePointsCtrl.text = pts.toString();
-              },
+              onTap: () => _exchangePointsCtrl.text = pts.toString(),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
                   color: kCardWhite,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE5E7EB)),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      "🪙 $cns Coins",
-                      style: const TextStyle(
-                        color: kTextDark,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13.5,
-                      ),
-                    ),
+                    Text("🪙 $cns Coins",
+                        style: const TextStyle(
+                            color: kTextDark,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5)),
                     const SizedBox(height: 3),
-                    Text(
-                      "$pts Points",
-                      style: const TextStyle(
-                        color: kTextMuted,
-                        fontSize: 11.5,
-                      ),
-                    ),
+                    Text("$pts Points",
+                        style:
+                            const TextStyle(color: kTextMuted, fontSize: 11.5)),
                   ],
                 ),
               ),
@@ -2844,27 +2240,21 @@ class _WalletScreenState extends State<WalletScreen> {
           height: 50,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF28C3B9),
+              backgroundColor: kHalaMintStart,
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(25),
-              ),
+                  borderRadius: BorderRadius.circular(25)),
             ),
             onPressed: _isProcessingPayment ? null : _executeExchangePoints,
-            child: const Text(
-              "Exchange Now",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            child: const Text("Exchange Now",
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ),
         ),
       ],
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // SUB-VIEW 2: TRANSFER POINTS TO ANOTHER USER
-  // ---------------------------------------------------------------------------
   Widget _buildTransferSubView() {
     return Column(
       children: [
@@ -2877,13 +2267,11 @@ class _WalletScreenState extends State<WalletScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                "Recipient User ID",
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: kTextDark),
-              ),
+              const Text("Recipient User ID",
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: kTextDark)),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -2891,77 +2279,52 @@ class _WalletScreenState extends State<WalletScreen> {
                     child: TextField(
                       controller: _transferTargetIdCtrl,
                       keyboardType: TextInputType.number,
-                      style: const TextStyle(fontSize: 14.5, color: kTextDark),
                       decoration: InputDecoration(
-                        hintText: "Enter numeric ID (e.g. 100086)",
-                        hintStyle:
-                            const TextStyle(color: kTextMuted, fontSize: 13),
+                        hintText: "Enter numeric ID",
                         filled: true,
                         fillColor: kPageBg,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 12),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide.none),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF28C3B9),
+                      backgroundColor: kHalaMintStart,
                       foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 13),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: _lookupTransferTarget,
-                    child: const Text("Check",
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const Text("Check"),
                   ),
                 ],
               ),
               if (_transferReceiverName.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(
-                  "Recipient: $_transferReceiverName",
-                  style: const TextStyle(
-                    color: kTealDark,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                Text("Recipient: $_transferReceiverName",
+                    style: const TextStyle(
+                        color: kHalaMintStart,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
               ],
-              const SizedBox(height: 14),
-              const Text(
-                "Points Amount",
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: kTextDark),
-              ),
+              const SizedBox(height: 12),
+              const Text("Points Amount",
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: kTextDark)),
               const SizedBox(height: 8),
               TextField(
                 controller: _transferPointsCtrl,
                 keyboardType: TextInputType.number,
-                style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: kTextDark),
                 decoration: InputDecoration(
                   hintText: "Minimum 1,000 Points",
-                  hintStyle: const TextStyle(color: kTextMuted, fontSize: 13),
                   filled: true,
                   fillColor: kPageBg,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none),
                 ),
               ),
             ],
@@ -2973,18 +2336,15 @@ class _WalletScreenState extends State<WalletScreen> {
           height: 50,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF28C3B9),
+              backgroundColor: kHalaMintStart,
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(25),
-              ),
+                  borderRadius: BorderRadius.circular(25)),
             ),
             onPressed: _isProcessingPayment ? null : _executeTransferPoints,
-            child: const Text(
-              "Transfer Points",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            child: const Text("Transfer Points",
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ),
         ),
       ],
