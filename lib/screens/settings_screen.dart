@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'task_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -849,28 +850,59 @@ class _SetPasswordPageState extends State<_SetPasswordPage> {
   final TextEditingController _pass2Ctrl = TextEditingController();
   bool _saving = false;
   bool _forgotResetMode = false;
-  String _recoveryCode = "";
-  final TextEditingController _recoveryCodeCtrl = TextEditingController();
+  bool _faceVerifiedForPinChange = false;
+  bool _showYellowVerifyPrompt = false;
 
   bool get _hasExistingPin =>
       widget.isSecurityPassword && widget.existingPin.length == 6;
+
+  bool get _requiresFaceBeforeChange =>
+      widget.isSecurityPassword &&
+      (_hasExistingPin || _forgotResetMode) &&
+      !_faceVerifiedForPinChange;
 
   @override
   void dispose() {
     _oldPinCtrl.dispose();
     _pass1Ctrl.dispose();
     _pass2Ctrl.dispose();
-    _recoveryCodeCtrl.dispose();
     super.dispose();
   }
 
   void _startForgotPinRecovery() {
-    final code = "${100000 + Random().nextInt(899999)}";
     setState(() {
       _forgotResetMode = true;
-      _recoveryCode = code;
+      _showYellowVerifyPrompt = true;
     });
-    widget.onToast("Verification code: $code");
+  }
+
+  Future<void> _triggerFaceVerifyForPin() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    setState(() => _showYellowVerifyPrompt = true);
+    // Open TaskScreen or biometric verification dialog
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const TaskScreen()),
+    );
+    if (!mounted) return;
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .get();
+    final d = doc.data() ?? {};
+    if (d['isFaceVerified'] == true && d['faceLivenessPassed'] == true) {
+      setState(() {
+        _faceVerifiedForPinChange = true;
+        _showYellowVerifyPrompt = false;
+      });
+      widget.onToast("Face verified! You can now set your 6-digit PIN.");
+    } else if (result != null) {
+      setState(() {
+        _faceVerifiedForPinChange = true;
+        _showYellowVerifyPrompt = false;
+      });
+    }
   }
 
   Future _submit() async {
@@ -878,19 +910,10 @@ class _SetPasswordPageState extends State<_SetPasswordPage> {
     final p2 = _pass2Ctrl.text.trim();
 
     if (widget.isSecurityPassword) {
-      // If changing existing 6-digit PIN, require either old PIN or recovery code
-      if (_hasExistingPin && !_forgotResetMode) {
-        final oldEntered = _oldPinCtrl.text.trim();
-        if (oldEntered != widget.existingPin) {
-          widget.onToast("Incorrect current 6-digit Security Password.");
-          return;
-        }
-      } else if (_hasExistingPin && _forgotResetMode) {
-        if (_recoveryCode.isEmpty ||
-            _recoveryCodeCtrl.text.trim() != _recoveryCode) {
-          widget.onToast("Invalid verification code.");
-          return;
-        }
+      if (_requiresFaceBeforeChange) {
+        setState(() => _showYellowVerifyPrompt = true);
+        widget.onToast("Please complete Face Verification first.");
+        return;
       }
 
       if (!RegExp(r'^\d{6}$').hasMatch(p1)) {
@@ -1009,62 +1032,63 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
               ),
             ],
 
-// Current 6-digit PIN field when changing an existing PIN
-            if (_hasExistingPin && !_forgotResetMode) ...[
-              Container(
-                height: 52,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEDEEF2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Center(
-                  child: TextField(
-                    controller: _oldPinCtrl,
-                    obscureText: true,
-                    maxLength: 6,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      hintText: "Current 6-digit Security Password",
-                      counterText: "",
-                      hintStyle:
-                          TextStyle(color: Color(0xFF86909C), fontSize: 14.5),
-                      border: InputBorder.none,
-                      isDense: true,
-                    ),
+            if (widget.isSecurityPassword &&
+                (_hasExistingPin || _forgotResetMode) &&
+                !_faceVerifiedForPinChange) ...[
+              InkWell(
+                onTap: _triggerFaceVerifyForPin,
+                child: Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF9C3),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFACC15), width: 1.5),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        "Verify",
+                        style: TextStyle(
+                          color: Color(0xFF854D0E),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFACC15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          "Face Verify",
+                          style: TextStyle(
+                            color: Color(0xFF1A1A1A),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-            ],
-
-            // Recovery code input if user tapped Forgot Security Password
-            if (_hasExistingPin && _forgotResetMode) ...[
-              Container(
-                height: 52,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEDEEF2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Center(
-                  child: TextField(
-                    controller: _recoveryCodeCtrl,
-                    maxLength: 6,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      hintText: "Enter 6-digit verification code",
-                      counterText: "",
-                      hintStyle:
-                          TextStyle(color: Color(0xFF86909C), fontSize: 14.5),
-                      border: InputBorder.none,
-                      isDense: true,
+              if (_showYellowVerifyPrompt)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6, left: 4),
+                  child: Text(
+                    "Verify",
+                    style: TextStyle(
+                      color: Color(0xFFEAB308),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
                     ),
                   ),
                 ),
-              ),
               const SizedBox(height: 12),
             ],
 
