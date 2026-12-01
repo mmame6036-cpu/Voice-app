@@ -3065,7 +3065,36 @@ for (final sDoc in allChildDocs) {
     );
   }
 
-Widget _buildAgencyDashboardScaffold({
+  String _lastSyncedAgencyGradeKey = "";
+
+  void _persistSyncedAgencyGrade({
+    required String agencyId,
+    required String agencyGrade,
+    required int combinedPoints,
+  }) {
+    final uid = _currentUser?.uid ?? "";
+    final String syncKey = "${agencyId}_${agencyGrade}_$combinedPoints";
+    if (_lastSyncedAgencyGradeKey == syncKey) return;
+    _lastSyncedAgencyGradeKey = syncKey;
+
+    Future.microtask(() async {
+      try {
+        final db = FirebaseFirestore.instance;
+        await db.collection('agencies').doc(agencyId).set({
+          'agencyGrade': _d(agencyGrade),
+          'combinedAgencyPoints': _d(combinedPoints),
+        }, SetOptions(merge: true));
+        if (uid.isNotEmpty) {
+          await db.collection('users').doc(uid).set({
+            'agencyLevel': _d(agencyGrade),
+            'combinedAgencyPoints': _d(combinedPoints),
+          }, SetOptions(merge: true));
+        }
+      } catch (_) {}
+    });
+  }
+
+  Widget _buildAgencyDashboardScaffold({
     required String agencyId,
     required String agencyName,
     required String userAvatarUrl,
@@ -3085,6 +3114,11 @@ Widget _buildAgencyDashboardScaffold({
     final tier = _getTierForPoints(combinedPoints);
     final String agencyGrade = (tier['grade'] ?? 'D').toString();
     final Color gradeColor = (tier['color'] as Color?) ?? const Color(0xFF2563EB);
+    _persistSyncedAgencyGrade(
+      agencyId: agencyId,
+      agencyGrade: agencyGrade,
+      combinedPoints: combinedPoints,
+    );
     final int tierMin = (tier['min'] as num).toInt();
     final int tierMax = (tier['max'] as num).toInt();
     final double rate = (tier['rate'] as num).toDouble();
