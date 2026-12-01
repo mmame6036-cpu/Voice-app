@@ -436,14 +436,22 @@ class _RoomScreenState extends State<RoomScreen>
 
           setState(() {
             for (int i = 0; i < _activeSeatCount; i++) {
-              if (i < incomingSeats.length) {
-                _seats[i] = incomingSeats[i]?.toString();
-              }
-              if (i < incomingUids.length) {
-                _seatUids[i] = incomingUids[i]?.toString();
-              }
-              if (i < incomingGifts.length) {
-                _seatGiftsCount[i] = (incomingGifts[i] as num?)?.toInt() ?? 0;
+              final rawSeat = i < incomingSeats.length ? incomingSeats[i] : null;
+              final String cleanSeat = (rawSeat ?? '').toString().trim();
+              if (cleanSeat.isEmpty) {
+                _seats[i] = null;
+                _seatUids[i] = null;
+                _seatGiftsCount[i] = 0;
+              } else {
+                _seats[i] = cleanSeat;
+                final rawUid = i < incomingUids.length ? incomingUids[i] : null;
+                final String cleanUid = (rawUid ?? '').toString().trim();
+                _seatUids[i] = cleanUid.isEmpty ? null : cleanUid;
+                if (i < incomingGifts.length) {
+                  _seatGiftsCount[i] = (incomingGifts[i] as num?)?.toInt() ?? 0;
+                } else {
+                  _seatGiftsCount[i] = 0;
+                }
               }
             }
 
@@ -678,9 +686,11 @@ class _RoomScreenState extends State<RoomScreen>
       if (_mySeatIndex != null) {
         _seats[_mySeatIndex!] = null;
         _seatUids[_mySeatIndex!] = null;
+        _seatGiftsCount[_mySeatIndex!] = 0;
       }
       _seats[index] = _myDisplayName;
       _seatUids[index] = _currentUser?.uid;
+      _seatGiftsCount[index] = 0;
       _mySeatIndex = index;
       _isMicMuted = false;
       setState(() {});
@@ -690,6 +700,7 @@ class _RoomScreenState extends State<RoomScreen>
     } else if (_mySeatIndex == index) {
       _seats[index] = null;
       _seatUids[index] = null;
+      _seatGiftsCount[index] = 0;
       _mySeatIndex = null;
       _isMicMuted = true;
       setState(() {});
@@ -2109,9 +2120,48 @@ class _RoomScreenState extends State<RoomScreen>
     );
   }
 
+  Future<void> _vacateMySeatInFirestore() async {
+    final String? uid = _currentUser?.uid;
+    final int? localIdx = _mySeatIndex;
+    bool changed = false;
+
+    if (localIdx != null && localIdx >= 0 && localIdx < _seats.length) {
+      _seats[localIdx] = null;
+      _seatUids[localIdx] = null;
+      _seatGiftsCount[localIdx] = 0;
+      changed = true;
+    }
+    if (uid != null && uid.isNotEmpty) {
+      for (int i = 0; i < _seatUids.length; i++) {
+        if (_seatUids[i] == uid) {
+          _seats[i] = null;
+          _seatUids[i] = null;
+          _seatGiftsCount[i] = 0;
+          changed = true;
+        }
+      }
+    }
+    _mySeatIndex = null;
+    _isMicMuted = true;
+
+    if (changed) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('rooms')
+            .doc(channelName)
+            .set(<String, dynamic>{
+          'seats': _seats,
+          'seatUids': _seatUids,
+          'seatGifts': _seatGiftsCount,
+        }, SetOptions(merge: true));
+      } catch (_) {}
+    }
+  }
+
   @override
   void dispose() {
     _stopMicMinutesTracking();
+    _vacateMySeatInFirestore();
     final mgr = RoomSessionManager.instance;
     mgr.hasActiveRoom = false;
     mgr.seatedIndex = null;
@@ -2216,6 +2266,8 @@ class _RoomScreenState extends State<RoomScreen>
           IconButton(
             icon: const Icon(Icons.power_settings_new, color: Colors.redAccent),
             onPressed: () async {
+              _stopMicMinutesTracking();
+              await _vacateMySeatInFirestore();
               await _agoraService.leaveRoom();
               if (mounted) Navigator.pop(context);
             },
@@ -2364,7 +2416,7 @@ class _RoomScreenState extends State<RoomScreen>
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    if (giftPoints > 0)
+                                    if (isTaken && giftPoints > 0)
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 4, vertical: 1),
@@ -2650,6 +2702,7 @@ class _RoomScreenState extends State<RoomScreen>
                                         setState(() {
                                           _seats[idx] = null;
                                           _seatUids[idx] = null;
+                                          _seatGiftsCount[idx] = 0;
                                         });
                                         await FirebaseFirestore.instance
                                             .collection('rooms')
@@ -2657,6 +2710,7 @@ class _RoomScreenState extends State<RoomScreen>
                                             .set(<String, dynamic>{
                                           'seats': _seats,
                                           'seatUids': _seatUids,
+                                          'seatGifts': _seatGiftsCount,
                                         }, SetOptions(merge: true));
                                       },
                                       onUpdateSettings: (newSet) {
@@ -2821,7 +2875,7 @@ class _RoomScreenState extends State<RoomScreen>
                 glowColor = const Color(0xFF107C41).withOpacity(0.4);
               }
 
-              if (_mySeatIndex == 0 && _myVipFrameLevel > 0) {
+              if (isTaken && _mySeatIndex == 0 && _myVipFrameLevel > 0) {
                 return VipAvatarFrame(
                   vipLevel: _myVipFrameLevel,
                   size: 72,
@@ -2866,7 +2920,7 @@ class _RoomScreenState extends State<RoomScreen>
               fontWeight: FontWeight.bold,
             ),
           ),
-          if (hostGifts > 0)
+          if (isTaken && hostGifts > 0)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
