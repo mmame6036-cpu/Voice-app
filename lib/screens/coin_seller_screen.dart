@@ -1554,7 +1554,7 @@ Container(
                   _receiverIdController.text = sellerNumericId;
                   _verifyReceiver();
                 },
-                child: const Text(
+                child: Text(
                   "My ID ($sellerNumericId)",
                   style: TextStyle(
                       color: primaryTeal,
