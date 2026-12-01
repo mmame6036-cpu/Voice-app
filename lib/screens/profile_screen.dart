@@ -35,6 +35,49 @@ dynamic _d(Object? v) {
   return v;
 }
 
+String _resolveEffectiveGrade(Map data) {
+  final String explicit = (data['agencyLevel'] ??
+          data['agentLevel'] ??
+          data['rankLevel'] ??
+          data['level'] ??
+          '')
+      .toString()
+      .trim()
+      .toUpperCase();
+  if (explicit.isNotEmpty) {
+    final String firstChar = explicit.substring(0, 1);
+    if (['S', 'A', 'B', 'C', 'D'].contains(firstChar)) {
+      return firstChar;
+    }
+  }
+
+  final int pts = ((data['points'] ??
+              data['diamonds'] ??
+              data['receivedGiftPoints'] ??
+              0) as num)
+      .toInt();
+
+  if (pts >= 50000000) return 'S';
+  if (pts >= 15000000) return 'A';
+  if (pts >= 5000000) return 'B';
+  if (pts >= 2000000) return 'C';
+  return 'D';
+}
+
+Color _resolveAgentRankColor(Map data) {
+  final String grade = _resolveEffectiveGrade(data);
+  if (grade == 'S') return const Color(0xFFD97706); // Gold / ወርቃማ
+  if (grade == 'A') return const Color(0xFFDC2626); // Red / ቀይ
+  if (grade == 'B') return const Color(0xFF16A34A); // Green / አረንጓዴ
+  if (grade == 'C') return const Color(0xFF78350F); // Brown / ቡኒ
+  return const Color(0xFF2563EB); // D -> Blue / ሰማያዊ
+}
+
+String _resolveAgentRankLabel(Map data) {
+  final String grade = _resolveEffectiveGrade(data);
+  return "AGENT · $grade";
+}
+
 class ProfileScreen extends StatefulWidget {
   final int currentCoins;
   final Function(int)? onCoinsUpdated;
@@ -616,6 +659,7 @@ class _ProfileScreenState extends State {
                             vipLevel: isVipActive ? vipLevel : 0,
                             activeFrameLevel: effectiveFrameLevel,
                             hasAgency: hasAgency,
+                            userData: userData,
                             followed: followedCount,
                             following: followingCount,
                             friends: friendsCount,
@@ -709,6 +753,7 @@ class _ProfileScreenState extends State {
     required int vipLevel,
     required int activeFrameLevel,
     required bool hasAgency,
+    required Map userData,
     required int followed,
     required int following,
     required int friends,
@@ -854,12 +899,12 @@ class _ProfileScreenState extends State {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 7, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF2563EB),
+                                    color: _resolveAgentRankColor(userData),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: const Text(
-                                    "AGENCY",
-                                    style: TextStyle(
+                                  child: Text(
+                                    _resolveAgentRankLabel(userData),
+                                    style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w800),
