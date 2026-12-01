@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -35,11 +36,25 @@ dynamic _d(Object? v) {
   return v;
 }
 
-String _resolveEffectiveGrade(Map data) {
+String _gradeFromAgencyPoints(int pts) {
+  if (pts >= 50000000) return 'S';
+  if (pts >= 15000000) return 'A';
+  if (pts >= 5000000) return 'B';
+  if (pts >= 2000000) return 'C';
+  return 'D';
+}
+
+String _resolveEffectiveGrade(Map data, {int? agencyCombinedPoints}) {
+  if (agencyCombinedPoints != null) {
+    return _gradeFromAgencyPoints(agencyCombinedPoints);
+  }
+  if (data['combinedAgencyPoints'] != null) {
+    final int syncedPts = (data['combinedAgencyPoints'] as num).toInt();
+    return _gradeFromAgencyPoints(syncedPts);
+  }
   final String explicit = (data['agencyLevel'] ??
           data['agentLevel'] ??
           data['rankLevel'] ??
-          data['level'] ??
           '')
       .toString()
       .trim()
@@ -51,21 +66,17 @@ String _resolveEffectiveGrade(Map data) {
     }
   }
 
-  final int pts = ((data['points'] ??
-              data['diamonds'] ??
-              data['receivedGiftPoints'] ??
+  final int pts = ((data['totalHostPoints'] ??
+              data['agencyPoints'] ??
               0) as num)
       .toInt();
 
-  if (pts >= 50000000) return 'S';
-  if (pts >= 15000000) return 'A';
-  if (pts >= 5000000) return 'B';
-  if (pts >= 2000000) return 'C';
-  return 'D';
+  return _gradeFromAgencyPoints(pts);
 }
 
-Color _resolveAgentRankColor(Map data) {
-  final String grade = _resolveEffectiveGrade(data);
+Color _resolveAgentRankColor(Map data, {int? agencyCombinedPoints}) {
+  final String grade =
+      _resolveEffectiveGrade(data, agencyCombinedPoints: agencyCombinedPoints);
   if (grade == 'S') return const Color(0xFFD97706); // Gold / ወርቃማ
   if (grade == 'A') return const Color(0xFFDC2626); // Red / ቀይ
   if (grade == 'B') return const Color(0xFF16A34A); // Green / አረንጓዴ
@@ -73,8 +84,9 @@ Color _resolveAgentRankColor(Map data) {
   return const Color(0xFF2563EB); // D -> Blue / ሰማያዊ
 }
 
-String _resolveAgentRankLabel(Map data) {
-  final String grade = _resolveEffectiveGrade(data);
+String _resolveAgentRankLabel(Map data, {int? agencyCombinedPoints}) {
+  final String grade =
+      _resolveEffectiveGrade(data, agencyCombinedPoints: agencyCombinedPoints);
   return "AGENT · $grade";
 }
 
@@ -105,6 +117,15 @@ class _ProfileScreenState extends State {
   bool _isUploadingAvatar = false;
   bool _isAgencyOwnerFromDb = false;
   String _checkedAgentCacheKey = "";
+  int? _agencyCombinedPoints;
+  StreamSubscription? _agencyDocSub;
+  String _subscribedAgencyUid = "";
+
+  @override
+  void dispose() {
+    _agencyDocSub?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -187,6 +208,108 @@ class _ProfileScreenState extends State {
         }
       }
     } catch (_) {}
+  }
+
+  void _syncAgencyCombinedPoints(String uid, int numericId, String joinedAgencyId) {
+    if (uid.isEmpty) return;
+    if (_subscribedAgencyUid == uid) return;
+    _subscribedAgencyUid = uid;
+
+    _agencyDocSub?.cancel();
+    _agencyDocSub = FirebaseFirestore.instance
+        .collection('agencies')
+        .where('ownerUid', isEqualTo: uid)
+        .limit(1)
+        .snapshots()
+        .listen((snap) async {
+      if (!mounted) return;
+      final db = FirebaseFirestore.instance;
+      DocumentSnapshot? agencyDoc;
+      if (snap.docs.isNotEmpty) {
+        agencyDoc = snap.docs.first;
+      } else if (joinedAgencyId.isNotEmpty) {
+        final d = await db.collection('agencies').doc(joinedAgencyId).get();
+        if (d.exists) agencyDoc = d;
+      }
+      if (agencyDoc == null) return;
+
+      final String agencyId = agencyDoc.id;
+      final Map agencyData =
+          agencyDoc.data() is Map ? agencyDoc.data() as Map : {};
+
+      if (agencyData['combinedAgencyPoints'] != null) {
+        final int synced = (agencyData['combinedAgencyPoints'] as num).toInt();
+        if (mounted && _agencyCombinedPoints != synced) {
+          setState(() {
+            _agencyCombinedPoints = synced;
+          });
+        }
+      }
+
+      try {
+        final hostsSnap = await db
+            .collection('users')
+            .where('agencyId', isEqualTo: agencyId)
+            .get();
+
+        int totalHostPoints = 0;
+        for (final doc in hostsSnap.docs) {
+          final Map hData = doc.data();
+          int pts = (hData['points'] as num?)?.toInt() ?? 0;
+          final int dia = (hData['diamonds'] as num?)?.toInt() ?? 0;
+          final int recGift = (hData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+          final int weekPts = (hData['weekTaskPoints'] as num?)?.toInt() ?? 0;
+          if (dia > pts) pts = dia;
+          if (recGift > pts) pts = recGift;
+          if (weekPts > pts) pts = weekPts;
+          totalHostPoints += pts;
+        }
+
+        final int docTotalPts =
+            (agencyData['totalHostPoints'] as num?)?.toInt() ?? 0;
+        if (docTotalPts > totalHostPoints) {
+          totalHostPoints = docTotalPts;
+        }
+
+        final subSnap = await db
+            .collection('agencies')
+            .where('parentAgencyId', isEqualTo: agencyId)
+            .get();
+
+        final List<String> approvedSubIds = [];
+        for (final sDoc in subSnap.docs) {
+          final Map sMap = sDoc.data();
+          final String sStatus = (sMap['status'] ?? 'APPROVED').toString();
+          if (sStatus == 'APPROVED') {
+            approvedSubIds.add(sDoc.id);
+          }
+        }
+
+        int totalSubHostPoints = 0;
+        if (approvedSubIds.isNotEmpty) {
+          final subHostsSnap = await db
+              .collection('users')
+              .where('agencyId', whereIn: approvedSubIds.take(10).toList())
+              .get();
+          for (final shDoc in subHostsSnap.docs) {
+            final Map shData = shDoc.data();
+            int sPts = (shData['points'] as num?)?.toInt() ?? 0;
+            final int sDia = (shData['diamonds'] as num?)?.toInt() ?? 0;
+            final int sRec = (shData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+            if (sDia > sPts) sPts = sDia;
+            if (sRec > sPts) sPts = sRec;
+            totalSubHostPoints += sPts;
+          }
+        }
+
+        final int combined = totalHostPoints + totalSubHostPoints;
+        if (mounted) {
+          setState(() {
+            _agencyCombinedPoints = combined;
+          });
+        }
+      } catch (_) {}
+    });
   }
 
   ImageProvider? _resolveAvatarProvider(String? avatarUrl) {
@@ -551,6 +674,8 @@ class _ProfileScreenState extends State {
               }
 
               _verifyAgencyOwnershipFromDb(uid, numericId);
+              _syncAgencyCombinedPoints(
+                  uid, numericId, (userData['agencyId'] ?? '').toString().trim());
               bool isAuthorizedAgent = _isUserAgentFromMap(userData);
               if (_isAgencyOwnerFromDb) {
                 isAuthorizedAgent = true;
@@ -899,11 +1024,19 @@ class _ProfileScreenState extends State {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 7, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: _resolveAgentRankColor(userData),
+                                    color: _resolveAgentRankColor(
+                                      userData,
+                                      agencyCombinedPoints:
+                                          _agencyCombinedPoints,
+                                    ),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
-                                    _resolveAgentRankLabel(userData),
+                                    _resolveAgentRankLabel(
+                                      userData,
+                                      agencyCombinedPoints:
+                                          _agencyCombinedPoints,
+                                    ),
                                     style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 9.5,
