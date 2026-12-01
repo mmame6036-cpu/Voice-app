@@ -430,28 +430,37 @@ final receiverRef = receiverDoc.reference;
       await FirebaseFirestore.instance.runTransaction((transaction) async {
         final sellerSnap = await transaction.get(sellerRef);
         final Map sellerMap = _toMap(sellerSnap.data());
-        final int currentCoins = (sellerMap['coins'] as num?)?.toInt() ?? 0;
+        final int currentSellerCoins =
+            (sellerMap['sellerCoins'] as num?)?.toInt() ?? 0;
         final int prevSold =
             (sellerMap['totalCoinsSold'] as num?)?.toInt() ?? 0;
         final int maxRecharge =
             (sellerMap['maxSingleRechargeUsd'] as num?)?.toInt() ?? 0;
 
-        if (_lt(currentCoins, amountInput)) {
-          throw Exception("Insufficient balance.");
+        if (_lt(currentSellerCoins, amountInput)) {
+          throw Exception("Insufficient Coin Seller stock balance.");
         }
 
         final int newTotalSold = prevSold + amountInput;
         final String newLevel = _resolveSellerLevel(newTotalSold, maxRecharge);
 
         transaction.update(sellerRef, {
-          'coins': _d(FieldValue.increment(-amountInput)),
+          'sellerCoins': _d(FieldValue.increment(-amountInput)),
           'totalCoinsSold': _d(newTotalSold),
           'sellerLevel': _d(newLevel),
         });
 
-        transaction.update(receiverRef, {
-          'coins': _d(FieldValue.increment(amountInput)),
-        });
+        // If transferring to another Coin Seller (Coinseller mode), add to their sellerCoins stock;
+        // if transferring to a regular User, add to their personal wallet `coins`.
+        if (_salesMethodIndex == 1) {
+          transaction.update(receiverRef, {
+            'sellerCoins': _d(FieldValue.increment(amountInput)),
+          });
+        } else {
+          transaction.update(receiverRef, {
+            'coins': _d(FieldValue.increment(amountInput)),
+          });
+        }
 
         final logRef =
             FirebaseFirestore.instance.collection('coin_transfers').doc();
@@ -650,7 +659,7 @@ try {
 
         transaction.update(userRef, {
           'points': _d(FieldValue.increment(-pointsCost)),
-          'coins': _d(FieldValue.increment(coinsGain)),
+          'sellerCoins': _d(FieldValue.increment(coinsGain)),
         });
 
 final logRef =
@@ -1088,7 +1097,7 @@ final String uName = _readStr(userData, 'name');
             name = dName;
           }
 
-          final int coins = (userData['coins'] as num?)?.toInt() ?? 0;
+          final int coins = (userData['sellerCoins'] as num?)?.toInt() ?? 0;
           final int points = (userData['points'] as num?)?.toInt() ?? 0;
           final String avatarStr =
               _readStr(userData, 'avatarUrl').isNotEmpty
@@ -1298,7 +1307,7 @@ final String uName = _readStr(userData, 'name');
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          "Balance",
+                          "Coin Seller Balance",
                           style: TextStyle(
                               color: textBlack,
 
@@ -2130,7 +2139,7 @@ child: GestureDetector(
           ),
           const Divider(color: Color(0xFFF3F4F6), height: 18),
           const Text(
-            "Custom Exchange (96% Agent Rate)",
+            "Custom Exchange to Coin Seller Balance (96% Rate)",
             style: TextStyle(
                 color: textBlack, fontSize: 13, fontWeight: FontWeight.bold),
           ),
@@ -2644,9 +2653,19 @@ class _BinanceCheckoutScreenState extends State with WidgetsBindingObserver {
           tx.set(
             userRef,
             {
-              'coins': _d(FieldValue.increment(_w.coins)),
+              'sellerCoins': _d(FieldValue.increment(_w.coins)),
               'maxSingleRechargeUsd': _d(newMax),
               'lastRechargeAt': _d(FieldValue.serverTimestamp()),
+            },
+            SetOptions(merge: true),
+          );
+        } else {
+          // If server auto-credited personal `coins`, move that wholesale batch into `sellerCoins`
+          tx.set(
+            userRef,
+            {
+              'coins': _d(FieldValue.increment(-_w.coins)),
+              'sellerCoins': _d(FieldValue.increment(_w.coins)),
             },
             SetOptions(merge: true),
           );
