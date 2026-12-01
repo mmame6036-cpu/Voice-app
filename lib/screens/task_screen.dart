@@ -284,7 +284,7 @@ mainSeatCount = len;
 }
 }
 }
-} catch () {}
+} catch (_) {}
 ​if (!mounted) return;
 Navigator.pushReplacement(
 context,
@@ -446,7 +446,7 @@ backgroundColor: const Color(0xFF107C41),
 ),
 );
 }
-} catch (e) {
+} catch (_) {
 if (mounted) {
 ScaffoldMessenger.of(context).showSnackBar(
 SnackBar(content: Text("Claim error: $e")),
