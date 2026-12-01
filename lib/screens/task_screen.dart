@@ -343,17 +343,26 @@ class _TaskScreenState extends State<TaskScreen>
     if (uploadedUrl.isEmpty) return;
 
     if (!mounted) return;
-    final Map<String, dynamic>? profileDetails =
+    final Map<String, dynamic>? setupResult =
         await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => _HostProfileSetupDialog(
+      builder: (ctx) => _HostProfileAndPinSetupDialog(
         existingData: userData,
         facePhotoUrl: uploadedUrl,
       ),
     );
+    if (setupResult == null) return;
 
     final String cycleKey = _getDailyResetCycleKey();
+    final String fullName = (setupResult['name'] ?? '').toString().trim();
+    final String gender = (setupResult['gender'] ?? '').toString().trim();
+    final String country =
+        (setupResult['country'] ?? 'Ethiopia').toString().trim();
+    final String bio = (setupResult['bio'] ?? '').toString().trim();
+    final String pin = (setupResult['paymentPin'] ?? '').toString().trim();
+    final int? age = setupResult['age'] as int?;
+
     final Map<String, dynamic> faceUpdate = {
       'isFaceVerified': true,
       'faceLivenessPassed': true,
@@ -365,31 +374,18 @@ class _TaskScreenState extends State<TaskScreen>
       ],
       'facePhotoUrl': uploadedUrl,
       'faceVerifiedAt': FieldValue.serverTimestamp(),
+      'profileCompletedAfterFace': true,
     };
-
-    if (profileDetails != null) {
-      final String fullName = (profileDetails['name'] ?? '').toString().trim();
-      final String gender = (profileDetails['gender'] ?? '').toString().trim();
-      final String country =
-          (profileDetails['country'] ?? 'Ethiopia').toString().trim();
-      final String bio = (profileDetails['bio'] ?? '').toString().trim();
-      final int? age = profileDetails['age'] as int?;
-
-      if (fullName.isNotEmpty) {
-        faceUpdate['name'] = fullName;
-        faceUpdate['displayName'] = fullName;
-      }
-      if (gender.isNotEmpty) {
-        faceUpdate['gender'] = gender;
-      }
-      if (country.isNotEmpty) {
-        faceUpdate['country'] = country;
-      }
-      faceUpdate['bio'] = bio;
-      if (age != null && age > 0) {
-        faceUpdate['age'] = age;
-      }
-      faceUpdate['profileCompletedAfterFace'] = true;
+    if (fullName.isNotEmpty) {
+      faceUpdate['name'] = fullName;
+      faceUpdate['displayName'] = fullName;
+    }
+    if (gender.isNotEmpty) faceUpdate['gender'] = gender;
+    if (country.isNotEmpty) faceUpdate['country'] = country;
+    faceUpdate['bio'] = bio;
+    if (age != null && age > 0) faceUpdate['age'] = age;
+    if (RegExp(r'^\d{6}$').hasMatch(pin)) {
+      faceUpdate['paymentPin'] = pin;
     }
 
     final String currentAvatar =
@@ -1776,25 +1772,166 @@ class _TaskScreenState extends State<TaskScreen>
   }
 }
 
-class _HostProfileSetupDialog extends StatefulWidget {
+class _SpeakingVoiceDoll extends StatefulWidget {
+  final bool isSpeaking;
+  final String spokenText;
+
+  const _SpeakingVoiceDoll({
+    required this.isSpeaking,
+    required this.spokenText,
+  });
+
+  @override
+  State<_SpeakingVoiceDoll> createState() => _SpeakingVoiceDollState();
+}
+
+class _SpeakingVoiceDollState extends State<_SpeakingVoiceDoll>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bounceCtrl;
+  late final Animation<double> _bounceAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _bounceCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    _bounceAnim = Tween<double>(begin: 0.94, end: 1.08).animate(
+      CurvedAnimation(parent: _bounceCtrl, curve: Curves.easeInOut),
+    );
+    if (widget.isSpeaking) {
+      _bounceCtrl.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpeakingVoiceDoll oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isSpeaking && !_bounceCtrl.isAnimating) {
+      _bounceCtrl.repeat(reverse: true);
+    } else if (!widget.isSpeaking && _bounceCtrl.isAnimating) {
+      _bounceCtrl.stop();
+      _bounceCtrl.value = 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _bounceCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool active = widget.isSpeaking;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: active ? const Color(0xFFFFFBEB) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: active ? const Color(0xFFFACC15) : const Color(0xFFE2D6C5),
+          width: active ? 1.8 : 1.0,
+        ),
+      ),
+      child: Row(
+        children: [
+          ScaleTransition(
+            scale: active ? _bounceAnim : const AlwaysStoppedAnimation(1.0),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active
+                    ? const Color(0xFFFEF08A)
+                    : const Color(0xFFEFE6DE),
+                border: Border.all(
+                  color: active
+                      ? const Color(0xFF107C41)
+                      : const Color(0xFF3E2723),
+                  width: 2,
+                ),
+              ),
+              child: const Center(
+                child: Text("🧸", style: TextStyle(fontSize: 22)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      active ? Icons.graphic_eq_rounded : Icons.hearing_rounded,
+                      size: 14,
+                      color: active
+                          ? const Color(0xFF107C41)
+                          : const Color(0xFF5C564D),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      active ? "Voice Guide Speaking..." : "Voice Guide Ready",
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: active
+                            ? const Color(0xFF107C41)
+                            : const Color(0xFF3E2723),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  widget.spokenText.isEmpty
+                      ? "Follow the voice guide step by step."
+                      : widget.spokenText,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF1A1A1A),
+                    height: 1.25,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HostProfileAndPinSetupDialog extends StatefulWidget {
   final Map existingData;
   final String facePhotoUrl;
 
-  const _HostProfileSetupDialog({
+  const _HostProfileAndPinSetupDialog({
     required this.existingData,
     required this.facePhotoUrl,
   });
 
   @override
-  State<_HostProfileSetupDialog> createState() => _HostProfileSetupDialogState();
+  State<_HostProfileAndPinSetupDialog> createState() =>
+      _HostProfileAndPinSetupDialogState();
 }
 
-class _HostProfileSetupDialogState extends State<_HostProfileSetupDialog> {
+class _HostProfileAndPinSetupDialogState
+    extends State<_HostProfileAndPinSetupDialog> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _ageCtrl;
   late final TextEditingController _countryCtrl;
   late final TextEditingController _bioCtrl;
+  late final TextEditingController _pinCtrl;
+  late final TextEditingController _confirmPinCtrl;
   String _selectedGender = "Female";
+  int _step = 0; // 0 = Profile Setup, 1 = 6-Digit Security Password + Submit
 
   @override
   void initState() {
@@ -1809,12 +1946,17 @@ class _HostProfileSetupDialogState extends State<_HostProfileSetupDialog> {
     final String initBio = (widget.existingData['bio'] ?? '').toString();
     final String initGender =
         (widget.existingData['gender'] ?? 'Female').toString();
+    final String initPin =
+        (widget.existingData['paymentPin'] ?? '').toString().trim();
 
     _nameCtrl = TextEditingController(text: initName);
     _ageCtrl = TextEditingController(text: initAge == '0' ? '' : initAge);
     _countryCtrl = TextEditingController(
         text: initCountry.isEmpty ? 'Ethiopia' : initCountry);
     _bioCtrl = TextEditingController(text: initBio);
+    _pinCtrl = TextEditingController(text: initPin.length == 6 ? initPin : '');
+    _confirmPinCtrl =
+        TextEditingController(text: initPin.length == 6 ? initPin : '');
     if (initGender == 'Male' || initGender == 'Female') {
       _selectedGender = initGender;
     }
@@ -1826,10 +1968,12 @@ class _HostProfileSetupDialogState extends State<_HostProfileSetupDialog> {
     _ageCtrl.dispose();
     _countryCtrl.dispose();
     _bioCtrl.dispose();
+    _pinCtrl.dispose();
+    _confirmPinCtrl.dispose();
     super.dispose();
   }
 
-  void _submitProfile() {
+  void _goToPinStep() {
     final String name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1837,15 +1981,38 @@ class _HostProfileSetupDialogState extends State<_HostProfileSetupDialog> {
       );
       return;
     }
+    setState(() => _step = 1);
+  }
+
+  void _submitAll() {
+    final String pin = _pinCtrl.text.trim();
+    final String confirmPin = _confirmPinCtrl.text.trim();
+
+    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text("Please enter a 6-digit number password (0-9).")),
+      );
+      return;
+    }
+    if (pin != confirmPin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text("Both 6-digit passwords must match.")),
+      );
+      return;
+    }
+
     final int? parsedAge = int.tryParse(_ageCtrl.text.trim());
     Navigator.pop(context, <String, dynamic>{
-      'name': name,
+      'name': _nameCtrl.text.trim(),
       'gender': _selectedGender,
       'age': parsedAge,
       'country': _countryCtrl.text.trim().isEmpty
           ? 'Ethiopia'
           : _countryCtrl.text.trim(),
       'bio': _bioCtrl.text.trim(),
+      'paymentPin': pin,
     });
   }
 
@@ -1866,119 +2033,182 @@ class _HostProfileSetupDialogState extends State<_HostProfileSetupDialog> {
     return AlertDialog(
       backgroundColor: const Color(0xFFFAF7F2),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      title: const Text(
-        "Complete Host Profile",
-        style: TextStyle(
+      title: Text(
+        _step == 0 ? "1. Complete Host Profile" : "2. Set 6-Digit Security PIN",
+        style: const TextStyle(
           color: Color(0xFF1A1A1A),
           fontSize: 16.5,
           fontWeight: FontWeight.bold,
         ),
       ),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: 36,
-              backgroundColor: const Color(0xFFEFE6DE),
-              backgroundImage: photoProv,
-              child: photoProv == null
-                  ? const Icon(Icons.person,
-                      color: Color(0xFF3E2723), size: 36)
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _nameCtrl,
-              decoration: InputDecoration(
-                labelText: "Display Name *",
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    value: _selectedGender,
+        child: _step == 0
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 34,
+                    backgroundColor: const Color(0xFFEFE6DE),
+                    backgroundImage: photoProv,
+                    child: photoProv == null
+                        ? const Icon(Icons.person,
+                            color: Color(0xFF3E2723), size: 34)
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _nameCtrl,
                     decoration: InputDecoration(
-                      labelText: "Gender",
+                      labelText: "Display Name *",
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12)),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: "Female", child: Text("Female")),
-                      DropdownMenuItem(value: "Male", child: Text("Male")),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedGender = val);
-                      }
-                    },
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _ageCtrl,
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: _selectedGender,
+                          decoration: InputDecoration(
+                            labelText: "Gender",
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: "Female", child: Text("Female")),
+                            DropdownMenuItem(
+                                value: "Male", child: Text("Male")),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _selectedGender = val);
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _ageCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: "Age",
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _countryCtrl,
+                    decoration: InputDecoration(
+                      labelText: "Country / City",
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _bioCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: "Host Bio / Introduction",
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    "Enter a 6-digit number password. It stays synced with Settings and protects your payouts.",
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pinCtrl,
+                    obscureText: true,
+                    maxLength: 6,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
-                      labelText: "Age",
+                      labelText: "6-Digit Password *",
+                      counterText: "",
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12)),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _countryCtrl,
-              decoration: InputDecoration(
-                labelText: "Country / City",
-                filled: true,
-                fillColor: Colors.white,
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _confirmPinCtrl,
+                    obscureText: true,
+                    maxLength: 6,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: "Confirm 6-Digit Password *",
+                      counterText: "",
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _bioCtrl,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: "Host Bio / Introduction",
-                filled: true,
-                fillColor: Colors.white,
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
-        ),
       ),
-      actions: [
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF107C41),
-            foregroundColor: Colors.white,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          onPressed: _submitProfile,
-          child: const Text(
-            "Save & Unlock",
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
-      ],
+      actions: _step == 0
+          ? [
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF4A3528),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _goToPinStep,
+                child: const Text(
+                  "Next: 6-Digit PIN",
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ]
+          : [
+              TextButton(
+                onPressed: () => setState(() => _step = 0),
+                child: const Text("Back",
+                    style: TextStyle(color: Colors.black54)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF107C41),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _submitAll,
+                child: const Text(
+                  "Submit",
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
     );
   }
 }
@@ -2001,6 +2231,7 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
   bool _isProcessingFrame = false;
   bool _isUploading = false;
   bool _faceInCircle = false;
+  bool _isDollSpeaking = false;
   String _lastSpokenPrompt = "";
 
   int _alignedStableFrames = 0;
@@ -2045,9 +2276,20 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
     if (!force && _lastSpokenPrompt == command) return;
     _lastSpokenPrompt = command;
     try {
+      _tts.setStartHandler(() {
+        if (mounted) setState(() => _isDollSpeaking = true);
+      });
+      _tts.setCompletionHandler(() {
+        if (mounted) setState(() => _isDollSpeaking = false);
+      });
+      _tts.setCancelHandler(() {
+        if (mounted) setState(() => _isDollSpeaking = false);
+      });
       await _tts.stop();
       await _tts.speak(command);
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _isDollSpeaking = false);
+    }
   }
 
   Future<void> _disposeCameraAndDetector() async {
@@ -2508,6 +2750,11 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _SpeakingVoiceDoll(
+            isSpeaking: _isDollSpeaking,
+            spokenText: _lastSpokenPrompt,
+          ),
+          const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
