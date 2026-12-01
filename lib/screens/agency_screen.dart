@@ -81,12 +81,12 @@ class _AgencyScreenState extends State<AgencyScreen> {
   static const Color kOrangeCardStart = Color(0xFFF39C12);
   static const Color kOrangeCardEnd = Color(0xFFE67E22);
 
-  final List _tiers = const [
-    {'min': 0, 'max': 2000000, 'rate': 0.04, 'nextRate': 0.08},
-    {'min': 2000000, 'max': 5000000, 'rate': 0.08, 'nextRate': 0.12},
-    {'min': 5000000, 'max': 15000000, 'rate': 0.12, 'nextRate': 0.15},
-    {'min': 15000000, 'max': 50000000, 'rate': 0.15, 'nextRate': 0.20},
-    {'min': 50000000, 'max': 100000000, 'rate': 0.20, 'nextRate': 0.25},
+  final List<Map<String, dynamic>> _tiers = const [
+    {'grade': 'D', 'min': 0, 'max': 2000000, 'rate': 0.04, 'nextRate': 0.08, 'color': Color(0xFF2563EB)},
+    {'grade': 'C', 'min': 2000000, 'max': 5000000, 'rate': 0.08, 'nextRate': 0.12, 'color': Color(0xFF78350F)},
+    {'grade': 'B', 'min': 5000000, 'max': 15000000, 'rate': 0.12, 'nextRate': 0.15, 'color': Color(0xFF16A34A)},
+    {'grade': 'A', 'min': 15000000, 'max': 50000000, 'rate': 0.15, 'nextRate': 0.20, 'color': Color(0xFFDC2626)},
+    {'grade': 'S', 'min': 50000000, 'max': 100000000, 'rate': 0.20, 'nextRate': 0.25, 'color': Color(0xFFD97706)},
   ];
 
   @override
@@ -3083,6 +3083,8 @@ Widget _buildAgencyDashboardScaffold({
   }) {
     final int combinedPoints = totalHostPoints + totalSubHostPoints;
     final tier = _getTierForPoints(combinedPoints);
+    final String agencyGrade = (tier['grade'] ?? 'D').toString();
+    final Color gradeColor = (tier['color'] as Color?) ?? const Color(0xFF2563EB);
     final int tierMin = (tier['min'] as num).toInt();
     final int tierMax = (tier['max'] as num).toInt();
     final double rate = (tier['rate'] as num).toDouble();
@@ -3222,15 +3224,40 @@ Widget _buildAgencyDashboardScaffold({
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        agencyName,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: kTextDark,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              agencyName,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: kTextDark,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: gradeColor,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              "AGENT · $agencyGrade",
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       GestureDetector(
