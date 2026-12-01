@@ -398,13 +398,9 @@ setState(() {
       }
 
       final receiverDoc = query.docs.first;
-      if (receiverDoc.id == user.uid) {
-        _showToast("You cannot transfer coins to your own account.");
-        setState(() {
-          _isProcessing = false;
-        });
-        return;
-      }
+      final bool isSelfTransfer = receiverDoc.id == user.uid ||
+          targetInput == sellerNumericId ||
+          targetInput == user.uid;
 
       final Map receiverMap = _toMap(receiverDoc.data());
       final int? targetNumId =
@@ -444,22 +440,31 @@ final receiverRef = receiverDoc.reference;
         final int newTotalSold = prevSold + amountInput;
         final String newLevel = _resolveSellerLevel(newTotalSold, maxRecharge);
 
-        transaction.update(sellerRef, {
-          'sellerCoins': _d(FieldValue.increment(-amountInput)),
-          'totalCoinsSold': _d(newTotalSold),
-          'sellerLevel': _d(newLevel),
-        });
-
-        // If transferring to another Coin Seller (Coinseller mode), add to their sellerCoins stock;
-        // if transferring to a regular User, add to their personal wallet `coins`.
-        if (_salesMethodIndex == 1) {
-          transaction.update(receiverRef, {
-            'sellerCoins': _d(FieldValue.increment(amountInput)),
+        if (isSelfTransfer) {
+          transaction.update(sellerRef, {
+            'sellerCoins': _d(FieldValue.increment(-amountInput)),
+            'coins': _d(FieldValue.increment(amountInput)),
+            'totalCoinsSold': _d(newTotalSold),
+            'sellerLevel': _d(newLevel),
           });
         } else {
-          transaction.update(receiverRef, {
-            'coins': _d(FieldValue.increment(amountInput)),
+          transaction.update(sellerRef, {
+            'sellerCoins': _d(FieldValue.increment(-amountInput)),
+            'totalCoinsSold': _d(newTotalSold),
+            'sellerLevel': _d(newLevel),
           });
+
+          // If transferring to another Coin Seller (Coinseller mode), add to their sellerCoins stock;
+          // if transferring to a regular User, add to their personal wallet `coins`.
+          if (_salesMethodIndex == 1) {
+            transaction.update(receiverRef, {
+              'sellerCoins': _d(FieldValue.increment(amountInput)),
+            });
+          } else {
+            transaction.update(receiverRef, {
+              'coins': _d(FieldValue.increment(amountInput)),
+            });
+          }
         }
 
         final logRef =
@@ -1536,10 +1541,28 @@ Container(
             ],
           ),
           const SizedBox(height: 14),
-          const Text(
-            "Receiver User ID",
-            style: TextStyle(
-                color: textBlack, fontSize: 13, fontWeight: FontWeight.bold),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                "Receiver User ID",
+                style: TextStyle(
+                    color: textBlack, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              GestureDetector(
+                onTap: () {
+                  _receiverIdController.text = sellerNumericId;
+                  _verifyReceiver();
+                },
+                child: const Text(
+                  "My ID ($sellerNumericId)",
+                  style: TextStyle(
+                      color: primaryTeal,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Container(
