@@ -13,9 +13,8 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../services/room_session_manager.dart';
-import 'room_screen.dart';
-
-const String _taskRoomChannel = "habesha_vip_room";
+import '../services/user_id_service.dart';
+import 'voice_room_screen.dart';
 
 class TaskScreen extends StatefulWidget {
   const TaskScreen({super.key});
@@ -281,51 +280,351 @@ class _TaskScreenState extends State<TaskScreen>
     };
   }
 
-  Future<void> _navigateToMainRoom(int currentCoins) async {
+  Future<void> _enterSpecificVoiceRoom({
+    required String targetRoomId,
+    required String targetRoomTitle,
+    required String targetHostName,
+    required Map userData,
+    bool isOwnRoom = false,
+  }) async {
+    final user = _user;
+    if (user == null) return;
+
     final mgr = RoomSessionManager.instance;
-    if (mgr.hasActiveRoom) {
+    if (mgr.hasActiveRoom && mgr.roomId == targetRoomId) {
       mgr.expandRoom();
       if (mounted && Navigator.canPop(context)) {
         Navigator.pop(context);
       }
       return;
     }
+    if (mgr.hasActiveRoom) {
+      await mgr.closeMinimizedRoom();
+    }
 
-    String mainRoomTitle = "Habesha VIP Party";
-    int mainSeatCount = 12;
+    String myName = (userData['name'] ??
+            userData['nickname'] ??
+            user.displayName ??
+            'Host')
+        .toString()
+        .trim();
+    if (myName.isEmpty) myName = 'Host';
+
+    final int dbNumId = (userData['numericId'] as num?)?.toInt() ?? 0;
+    final int permanentNumericId = dbNumId > 0
+        ? dbNumId
+        : await UserIdService.getOrCreatePermanentId(
+            user.uid,
+            defaultName: myName,
+          );
 
     try {
-      final roomDoc = await FirebaseFirestore.instance
-          .collection('rooms')
-          .doc(_taskRoomChannel)
-          .get();
-      if (roomDoc.exists && roomDoc.data() != null) {
-        final rData = roomDoc.data()!;
-        final String fetchedTitle =
-            (rData['roomName'] ?? rData['title'] ?? '').toString().trim();
-        if (fetchedTitle.isNotEmpty) {
-          mainRoomTitle = fetchedTitle;
-        }
-        if (rData['seats'] is List) {
-          final int len = (rData['seats'] as List).length;
-          if (len >= 8) {
-            mainSeatCount = len;
-          }
-        }
+      final Map<String, dynamic> roomUpdates = {
+        'isLive': true,
+        'isClosed': false,
+        'onlineCount': FieldValue.increment(1),
+        'onlineUsers.${user.uid}': {
+          'uid': user.uid,
+          'name': myName,
+          'numericId': permanentNumericId,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      };
+      if (isOwnRoom) {
+        roomUpdates['roomTitle'] = targetRoomTitle;
+        roomUpdates['hostUid'] = user.uid;
+        roomUpdates['hostName'] = myName;
+        roomUpdates['hostNumericId'] = permanentNumericId;
       }
+      await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(targetRoomId)
+          .set(roomUpdates, SetOptions(merge: true));
     } catch (_) {}
 
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => RoomScreen(
-          roomTitle: mainRoomTitle,
-          initialCoins: currentCoins,
-          seatCount: mainSeatCount,
-          onCoinUpdate: (newCoins) {},
+        builder: (_) => VoiceRoomScreen(
+          roomTitle: targetRoomTitle,
+          roomId: targetRoomId,
+          hostName: targetHostName,
+          userNumericId: permanentNumericId,
+          userUid: user.uid,
+          userName: myName,
         ),
       ),
+    );
+  }
+
+  Future<void> _navigateToMyOwnRoom(Map userData) async {
+    final user = _user;
+    if (user == null) return;
+
+    String myName = (userData['name'] ??
+            userData['nickname'] ??
+            user.displayName ??
+            'Host')
+        .toString()
+        .trim();
+    if (myName.isEmpty) myName = 'Host';
+
+    final String myRoomId = 'room_${user.uid}';
+    String myRoomTitle = "$myName's Lounge";
+
+    try {
+      final existing = await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(myRoomId)
+          .get();
+      if (existing.exists && existing.data() != null) {
+        final rTitle = (existing.data()!['roomTitle'] ??
+                existing.data()!['title'] ??
+                '')
+            .toString()
+            .trim();
+        if (rTitle.isNotEmpty) {
+          myRoomTitle = rTitle;
+        }
+      }
+    } catch (_) {}
+
+    await _enterSpecificVoiceRoom(
+      targetRoomId: myRoomId,
+      targetRoomTitle: myRoomTitle,
+      targetHostName: myName,
+      userData: userData,
+      isOwnRoom: true,
+    );
+  }
+
+  Future<void> _openPartyRoomPickerForCrown(Map userData) async {
+    final user = _user;
+    if (user == null) return;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return Container(
+          height: MediaQuery.of(context).size.height * 0.62,
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+          decoration: const BoxDecoration(
+            color: Color(0xFFFAF7F2),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Row(
+                children: [
+                  Icon(Icons.workspace_premium,
+                      color: Color(0xFFD49B42), size: 22),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      "Select a Live Party Room for Crown Seat",
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF1A1A1A),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                "Choose one of the active party rooms below and take a Crown Seat (👑):",
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('rooms')
+                      .limit(50)
+                      .snapshots(),
+                  builder: (context, snap) {
+                    if (!snap.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                            color: Color(0xFFD49B42)),
+                      );
+                    }
+
+                    final List<Map<String, dynamic>> liveParties = [];
+                    for (final doc in snap.data!.docs) {
+                      final d = doc.data() as Map<String, dynamic>? ?? {};
+                      if (d['isClosed'] == true) continue;
+
+                      int onlinePeople = 0;
+                      if (d['activeSeats'] is Map) {
+                        (d['activeSeats'] as Map).forEach((_, v) {
+                          if (v != null && v.toString().trim().isNotEmpty) {
+                            onlinePeople++;
+                          }
+                        });
+                      }
+                      if (d['onlineUsers'] is Map) {
+                        final int uLen = (d['onlineUsers'] as Map).length;
+                        if (uLen > onlinePeople) onlinePeople = uLen;
+                      } else if (d['onlineUsers'] is List) {
+                        final int uLen = (d['onlineUsers'] as List).length;
+                        if (uLen > onlinePeople) onlinePeople = uLen;
+                      }
+                      final int oc = (d['onlineCount'] as num?)?.toInt() ?? 0;
+                      if (oc > onlinePeople) onlinePeople = oc;
+
+                      if (d['isLive'] == true || onlinePeople > 0) {
+                        final String hName =
+                            (d['hostName'] ?? 'Host').toString().trim();
+                        final String rTitle =
+                            (d['roomTitle'] ?? d['title'] ?? "$hName's Lounge")
+                                .toString()
+                                .trim();
+                        liveParties.add({
+                          'roomId': doc.id,
+                          'roomTitle':
+                              rTitle.isNotEmpty ? rTitle : "Party Lounge",
+                          'hostName': hName.isNotEmpty ? hName : "Host",
+                          'online': onlinePeople > 0 ? onlinePeople : 1,
+                        });
+                      }
+                    }
+
+                    if (liveParties.isEmpty) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.party_mode_outlined,
+                                size: 42, color: Colors.black38),
+                            const SizedBox(height: 8),
+                            const Text(
+                              "No other live party rooms right now.",
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.black54,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF4A3528),
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _navigateToMyOwnRoom(userData);
+                              },
+                              icon: const Icon(Icons.mic, size: 18),
+                              label: const Text("Open My Own Room"),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    return ListView.separated(
+                      itemCount: liveParties.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, idx) {
+                        final party = liveParties[idx];
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border:
+                                Border.all(color: const Color(0xFFE2D6C5)),
+                          ),
+                          child: ListTile(
+                            leading: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF3E2723),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(Icons.graphic_eq_rounded,
+                                  color: Color(0xFFFACC15), size: 24),
+                            ),
+                            title: Text(
+                              party['roomTitle'].toString(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                                color: Color(0xFF1A1A1A),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              "Host: ${party['hostName']} • ${party['online']} Online",
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.black54,
+                              ),
+                            ),
+                            trailing: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF107C41),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                elevation: 0,
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _enterSpecificVoiceRoom(
+                                  targetRoomId: party['roomId'].toString(),
+                                  targetRoomTitle:
+                                      party['roomTitle'].toString(),
+                                  targetHostName:
+                                      party['hostName'].toString(),
+                                  userData: userData,
+                                  isOwnRoom: party['roomId'].toString() ==
+                                      'room_${user.uid}',
+                                );
+                              },
+                              child: const Text(
+                                "Enter",
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -591,10 +890,10 @@ class _TaskScreenState extends State<TaskScreen>
   }
 
   Widget _buildTopRightTimerBadge({
+    required Map userData,
     required int totalTodaySeconds,
     required bool isLiveOnMicNow,
     required bool isStarterPeriod,
-    required int userCoins,
   }) {
     final String liveClockStr = _formatDurationHms(totalTodaySeconds);
     final bool isCounting = isLiveOnMicNow;
@@ -613,7 +912,7 @@ class _TaskScreenState extends State<TaskScreen>
       child: GestureDetector(
         onTap: () {
           if (!isCounting) {
-            _navigateToMainRoom(userCoins);
+            _navigateToMyOwnRoom(userData);
           }
         },
         child: Container(
@@ -906,10 +1205,10 @@ class _TaskScreenState extends State<TaskScreen>
                 ),
                 actions: [
                   _buildTopRightTimerBadge(
+                    userData: userData,
                     totalTodaySeconds: totalTodaySeconds,
                     isLiveOnMicNow: isLiveOnMicNow,
                     isStarterPeriod: isStarterPeriod,
-                    userCoins: userCoins,
                   ),
                 ],
               ),
@@ -968,6 +1267,7 @@ class _TaskScreenState extends State<TaskScreen>
                           claimedKeys: claimedKeys,
                         ),
                         _buildDailyTab(
+                          userData: userData,
                           userCoins: userCoins,
                           cycleKey: cycleKey,
                           isNewDay: isNewDay,
@@ -1266,10 +1566,11 @@ class _TaskScreenState extends State<TaskScreen>
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       children: [
-        _buildFaceVerificationBanner(
-          userData: userData,
-          isFaceVerified: isFaceVerified,
-        ),
+        if (!isFaceVerified)
+          _buildFaceVerificationBanner(
+            userData: userData,
+            isFaceVerified: isFaceVerified,
+          ),
         if (isStarterPeriod) ...[
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1302,7 +1603,7 @@ class _TaskScreenState extends State<TaskScreen>
             isVerified: isFaceVerified,
             isCompleted: isActivityDone,
             isClaimed: isFixed7DayClaimed,
-            onGo: () => _navigateToMainRoom(userCoins),
+            onGo: () => _navigateToMyOwnRoom(userData),
             onClaim: () => _claimReward(
               claimKey: fixed7DayKey,
               rewardAmount: 8000,
@@ -1321,7 +1622,7 @@ class _TaskScreenState extends State<TaskScreen>
             isVerified: isFaceVerified,
             isCompleted: isActivityDone,
             isClaimed: isActivityTierClaimed,
-            onGo: () => _navigateToMainRoom(userCoins),
+            onGo: () => _navigateToMyOwnRoom(userData),
             onClaim: () => _claimReward(
               claimKey: activityTierKey,
               rewardAmount: currentActivityReward,
@@ -1361,7 +1662,7 @@ class _TaskScreenState extends State<TaskScreen>
             isVerified: isFaceVerified,
             isCompleted: isActivityDone,
             isClaimed: isActivityTierClaimed,
-            onGo: () => _navigateToMainRoom(userCoins),
+            onGo: () => _navigateToMyOwnRoom(userData),
             onClaim: () => _claimReward(
               claimKey: activityTierKey,
               rewardAmount: currentActivityReward,
@@ -1459,7 +1760,7 @@ class _TaskScreenState extends State<TaskScreen>
           isVerified: isFaceVerified,
           isCompleted: isCrownDone,
           isClaimed: isCrownClaimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _openPartyRoomPickerForCrown(userData),
           onClaim: () => _claimReward(
             claimKey: crownKey,
             rewardAmount: 1000,
@@ -1473,6 +1774,7 @@ class _TaskScreenState extends State<TaskScreen>
   }
 
   Widget _buildDailyTab({
+    required Map userData,
     required int userCoins,
     required String cycleKey,
     required bool isNewDay,
@@ -1529,10 +1831,11 @@ class _TaskScreenState extends State<TaskScreen>
           subtitle:
               "Progress: ${giftSentProgress.clamp(0, 100000)} / 100,000 Coins • 24h Renewal",
           rewardText: "5000 Pts",
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: gift100kDone,
           isClaimed: gift100kClaimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _navigateToMyOwnRoom(userData),
           onClaim: () => _claimReward(
             claimKey: gift100kKey,
             rewardAmount: 5000,
@@ -1547,10 +1850,11 @@ class _TaskScreenState extends State<TaskScreen>
           subtitle:
               "Progress: ${giftSentProgress.clamp(0, 500000)} / 500,000 Coins • 24h Renewal",
           rewardText: "10000 Pts",
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: gift500kDone,
           isClaimed: gift500kClaimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _navigateToMyOwnRoom(userData),
           onClaim: () => _claimReward(
             claimKey: gift500kKey,
             rewardAmount: 10000,
@@ -1566,10 +1870,11 @@ class _TaskScreenState extends State<TaskScreen>
               "Progress: ${teenPattiPlays.clamp(0, 1)} / 1 Game • 24h Renewal",
           rewardText: "100 Coins",
           isCoinReward: true,
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: teenPattiDone,
           isClaimed: teenPattiClaimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _navigateToMyOwnRoom(userData),
           onClaim: () => _claimReward(
             claimKey: teenPattiKey,
             rewardAmount: 100,
@@ -1586,10 +1891,11 @@ class _TaskScreenState extends State<TaskScreen>
               "Progress: ${dragonPlays.clamp(0, 1)} / 1 Game • 24h Renewal",
           rewardText: "200 Coins",
           isCoinReward: true,
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: dragonDone,
           isClaimed: dragonClaimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _navigateToMyOwnRoom(userData),
           onClaim: () => _claimReward(
             claimKey: dragonKey,
             rewardAmount: 200,
@@ -1618,7 +1924,7 @@ class _TaskScreenState extends State<TaskScreen>
           isVerified: true,
           isCompleted: stayDone,
           isClaimed: stayClaimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _navigateToMyOwnRoom(userData),
           onClaim: () => _claimReward(
             claimKey: stayKey,
             rewardAmount: 200,
@@ -1635,7 +1941,7 @@ class _TaskScreenState extends State<TaskScreen>
           isVerified: true,
           isCompleted: gift500Done,
           isClaimed: gift500Claimed,
-          onGo: () => _navigateToMainRoom(userCoins),
+          onGo: () => _navigateToMyOwnRoom(userData),
           onClaim: () => _claimReward(
             claimKey: gift500Key,
             rewardAmount: 300,
@@ -1672,6 +1978,7 @@ class _TaskScreenState extends State<TaskScreen>
     required String subtitle,
     required String rewardText,
     bool isCoinReward = false,
+    bool claimOnlyMode = false,
     required bool isVerified,
     required bool isCompleted,
     required bool isClaimed,
@@ -1679,21 +1986,30 @@ class _TaskScreenState extends State<TaskScreen>
     required VoidCallback onClaim,
   }) {
     Color btnBg = const Color(0xFF4A3528);
+    Color btnFg = Colors.white;
     String btnLabel = "Go";
     VoidCallback? btnAction = onGo;
 
     if (isClaimed) {
-      btnBg = Colors.black26;
+      btnBg = const Color(0xFFE5E7EB);
+      btnFg = Colors.black38;
       btnLabel = "Claimed";
       btnAction = null;
     } else if (!isVerified) {
-      btnBg = Colors.black26;
+      btnBg = const Color(0xFFE5E7EB);
+      btnFg = Colors.black38;
       btnLabel = "Locked";
       btnAction = null;
     } else if (isCompleted) {
       btnBg = const Color(0xFF107C41);
+      btnFg = Colors.white;
       btnLabel = "Claim";
       btnAction = onClaim;
+    } else if (claimOnlyMode) {
+      btnBg = const Color(0xFFE8E2DA);
+      btnFg = Colors.black38;
+      btnLabel = "Claim";
+      btnAction = null;
     }
 
     return Container(
@@ -1753,7 +2069,9 @@ class _TaskScreenState extends State<TaskScreen>
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: btnBg,
-              foregroundColor: Colors.white,
+              foregroundColor: btnFg,
+              disabledBackgroundColor: btnBg,
+              disabledForegroundColor: btnFg,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18)),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
