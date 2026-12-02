@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:video_player/video_player.dart';
 import 'wallet_screen.dart';
 import 'vip_screen.dart';
+import 'level_screen.dart';
 import '../widgets/lucky_wheel_dialog.dart';
 import '../widgets/teen_patti_dialog.dart';
 import '../widgets/room_control_sheets.dart';
@@ -163,6 +164,47 @@ class GiftComboData {
     required this.giftIcon,
     required this.comboCount,
   });
+}
+
+String _gradeFromAgencyPointsRoom(int pts) {
+  if (pts >= 50000000) return 'S';
+  if (pts >= 15000000) return 'A';
+  if (pts >= 5000000) return 'B';
+  if (pts >= 2000000) return 'C';
+  return 'D';
+}
+
+String _resolveRoomUserAgencyGrade(Map<String, dynamic> data) {
+  if (data['combinedAgencyPoints'] != null) {
+    final int syncedPts = (data['combinedAgencyPoints'] as num).toInt();
+    return _gradeFromAgencyPointsRoom(syncedPts);
+  }
+  final String explicit = (data['agencyLevel'] ??
+          data['agentLevel'] ??
+          data['rankLevel'] ??
+          '')
+      .toString()
+      .trim()
+      .toUpperCase();
+  if (explicit.isNotEmpty) {
+    final String firstChar = explicit.substring(0, 1);
+    if (['S', 'A', 'B', 'C', 'D'].contains(firstChar)) {
+      return firstChar;
+    }
+  }
+  final int pts = ((data['totalHostPoints'] ??
+              data['agencyPoints'] ??
+              0) as num)
+      .toInt();
+  return _gradeFromAgencyPointsRoom(pts);
+}
+
+Color _resolveRoomUserAgencyColor(String grade) {
+  if (grade == 'S') return const Color(0xFFD97706); // Gold
+  if (grade == 'A') return const Color(0xFFDC2626); // Red
+  if (grade == 'B') return const Color(0xFF16A34A); // Green
+  if (grade == 'C') return const Color(0xFF78350F); // Brown
+  return const Color(0xFF2563EB); // D -> Blue
 }
 
 class RoomScreen extends StatefulWidget {
@@ -1113,15 +1155,31 @@ class _RoomScreenState extends State<RoomScreen>
                     (uData['numericId'] ?? '100083').toString();
                 final String country =
                     (uData['country'] ?? 'Ethiopia').toString();
-                final int wealthLvl =
-                    (uData['wealthLevel'] as num?)?.toInt() ?? 1;
-                final int charmLvl =
-                    (uData['charmLevel'] as num?)?.toInt() ?? 1;
+                final int wealthExpVal =
+                    (uData['wealthExp'] as num?)?.toInt() ?? 0;
+                final int wealthLvl = (LevelThresholdHelper.calculateWealth(
+                        wealthExpVal)['level'] as int)
+                    .clamp(1, 99);
+
+                int charmExpVal = (uData['charmExp'] as num?)?.toInt() ?? 0;
+                final int recGiftVal =
+                    (uData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+                if (recGiftVal > charmExpVal) charmExpVal = recGiftVal;
+                final int charmLvl = (LevelThresholdHelper.calculateCharm(
+                        charmExpVal)['level'] as int)
+                    .clamp(1, 99);
+
+                final int chatLvl =
+                    (uData['chatLevel'] as num?)?.toInt() ?? 0;
                 final int vipLvl = (uData['vipLevel'] as num?)?.toInt() ?? 0;
                 final int frameLvl =
                     (uData['activeVipFrameLevel'] as num?)?.toInt() ?? vipLvl;
                 final bool isAgency = uData['isAgent'] == true ||
-                    (uData['agencyId'] ?? '').toString().isNotEmpty;
+                    (uData['role'] ?? '').toString().toLowerCase() == 'agent' ||
+                    (uData['agencyId'] ?? '').toString().trim().isNotEmpty;
+                final String agencyGrade = _resolveRoomUserAgencyGrade(uData);
+                final Color agencyBadgeColor =
+                    _resolveRoomUserAgencyColor(agencyGrade);
                 final int friendsCnt =
                     (uData['friendsCount'] as num?)?.toInt() ?? 0;
                 final int followingCnt =
@@ -1235,47 +1293,120 @@ class _RoomScreenState extends State<RoomScreen>
                           ),
                         ],
                       ),
-                      if (isAgency || vipLvl > 0) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            if (isAgency)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF2563EB),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Text(
-                                  "AGENCY",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (vipLvl > 0)
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 3),
+                                  horizontal: 9, vertical: 3),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF14B8A6),
+                                color: const Color(0xFFD97706),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
-                                "Wealth Lv.$wealthLvl",
+                                "VIP$vipLvl",
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 10,
+                                  fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                      ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF14B8A6),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.shield,
+                                    color: Colors.white, size: 11),
+                                const SizedBox(width: 3),
+                                Text(
+                                  "Wealth Lv.$wealthLvl",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF22C55E),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.arrow_upward,
+                                    color: Colors.white, size: 11),
+                                const SizedBox(width: 3),
+                                Text(
+                                  "Charm Lv.$charmLvl",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF9333EA),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.auto_awesome,
+                                    color: Colors.white, size: 11),
+                                const SizedBox(width: 3),
+                                Text(
+                                  "Chat Lv.$chatLvl",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isAgency)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: agencyBadgeColor,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                "AGENT · $agencyGrade",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 16),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1601,6 +1732,14 @@ class _RoomScreenState extends State<RoomScreen>
       final String storedDate =
           (data['lastMicDate'] ?? data['micDateKey'] ?? '').toString();
 
+      final int prevCharm = (data['charmExp'] as num?)?.toInt() ?? 0;
+      final int prevRec = (data['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+      final int baseCharm = prevRec > prevCharm ? prevRec : prevCharm;
+      final int nextCharmExp = baseCharm + pointsPerRecipient;
+      final int nextCharmLvl = (LevelThresholdHelper.calculateCharm(
+              nextCharmExp)['level'] as int)
+          .clamp(1, 99);
+
       if (storedDate != cycleKey) {
         tx.set(
             userRef,
@@ -1613,6 +1752,7 @@ class _RoomScreenState extends State<RoomScreen>
               'todayPoints': pointsPerRecipient,
               'todayGiftCoins': totalCoinsGift,
               'charmExp': FieldValue.increment(pointsPerRecipient),
+              'charmLevel': nextCharmLvl,
               'todayTaskPoints': pointsPerRecipient,
               'weekTaskPoints': FieldValue.increment(pointsPerRecipient),
             },
@@ -1627,6 +1767,7 @@ class _RoomScreenState extends State<RoomScreen>
               'todayPoints': FieldValue.increment(pointsPerRecipient),
               'todayGiftCoins': FieldValue.increment(totalCoinsGift),
               'charmExp': FieldValue.increment(pointsPerRecipient),
+              'charmLevel': nextCharmLvl,
               'todayTaskPoints': FieldValue.increment(pointsPerRecipient),
               'weekTaskPoints': FieldValue.increment(pointsPerRecipient),
             },
@@ -1743,6 +1884,12 @@ class _RoomScreenState extends State<RoomScreen>
         final String storedDate =
             (data['lastMicDate'] ?? data['micDateKey'] ?? '').toString();
 
+        final int prevWealth = (data['wealthExp'] as num?)?.toInt() ?? 0;
+        final int nextWealthExp = prevWealth + totalCost;
+        final int nextWealthLvl = (LevelThresholdHelper.calculateWealth(
+                nextWealthExp)['level'] as int)
+            .clamp(1, 99);
+
         if (storedDate != cycleKey) {
           tx.set(
               senderRef,
@@ -1751,6 +1898,7 @@ class _RoomScreenState extends State<RoomScreen>
                 'micDateKey': cycleKey,
                 'coins': FieldValue.increment(-totalCost),
                 'wealthExp': FieldValue.increment(totalCost),
+                'wealthLevel': nextWealthLvl,
                 'todayGiftSentCoins': totalCost,
                 'dailyGiftSent': totalCost,
                 'todayGiftCoins': totalCost,
@@ -1762,6 +1910,7 @@ class _RoomScreenState extends State<RoomScreen>
               {
                 'coins': FieldValue.increment(-totalCost),
                 'wealthExp': FieldValue.increment(totalCost),
+                'wealthLevel': nextWealthLvl,
                 'todayGiftSentCoins': FieldValue.increment(totalCost),
                 'dailyGiftSent': FieldValue.increment(totalCost),
                 'todayGiftCoins': FieldValue.increment(totalCost),
