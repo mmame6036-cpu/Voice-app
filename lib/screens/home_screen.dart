@@ -26,17 +26,23 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _selectedTopTab = 1;
+  int _selectedTopTab = 1; // 0 = Follow, 1 = Party
   bool _isSearching = false;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  final Set<String> _followedRoomIds = {'room_dessie_vip'};
 
-  List<Map<String, dynamic>> _liveRooms = [];
+  final Set<String> _followedRoomIds = {};
+  final Set<String> _followedHostUids = {};
+
+  List<Map<String, dynamic>> _allCloudRooms = [];
+  List<Map<String, dynamic>> _followedUserProfiles = [];
   List<Map<String, dynamic>> _matchedUsers = [];
   bool _isSearchingDb = false;
+
   StreamSubscription? _roomsSub;
+  StreamSubscription? _userFollowSub;
+  StreamSubscription? _followingSub;
   Timer? _searchDebounce;
 
   static const Color kTopTurquoise = Color(0xFF00BFA5);
@@ -48,72 +54,238 @@ class _HomeScreenState extends State<HomeScreen> {
   static const Color kGoldSoft = Color(0xFFE5B84B);
   static const Color kMintGlow = Color(0xFF26E6C8);
 
-  final List<Map<String, dynamic>> _defaultRooms = [
-    {
-      "id": "room_dessie_vip",
-      "title": "Dessie VIP Chill 🎧",
-      "host": "Amina",
-      "hostUid": "",
-      "hostNumericId": 100001,
-      "members": 92,
-    },
-  ];
-
   @override
   void initState() {
     super.initState();
     _listenLiveRooms();
+    _listenFollowedUsersAndRooms();
+  }
+
+  void _listenFollowedUsersAndRooms() {
+    final String myUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (myUid.isEmpty) return;
+
+    // 1. Listen to `users/{myUid}` for `followedRooms` and `followingUids`
+    _userFollowSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(myUid)
+        .snapshots()
+        .listen((snap) {
+      if (!mounted || !snap.exists) return;
+      final data = snap.data() ?? {};
+      final List rawRooms =
+          data['followedRooms'] is List ? data['followedRooms'] as List : [];
+      final List rawUids =
+          data['followingUids'] is List ? data['followingUids'] as List : [];
+
+      setState(() {
+        _followedRoomIds
+          ..clear()
+          ..addAll(rawRooms.map((e) => e.toString()));
+        _followedHostUids
+          ..clear()
+          ..addAll(rawUids.map((e) => e.toString()));
+      });
+      _refreshFollowedUserProfiles();
+    }, onError: (_) {});
+
+    // 2. Also listen to `users/{myUid}/following` subcollection if used
+    _followingSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(myUid)
+        .collection('following')
+        .snapshots()
+        .listen((snap) {
+      if (!mounted) return;
+      bool changed = false;
+      for (final doc in snap.docs) {
+        if (_followedHostUids.add(doc.id)) {
+          changed = true;
+        }
+        _followedRoomIds.add('room_${doc.id}');
+      }
+      if (changed) {
+        setState(() {});
+        _refreshFollowedUserProfiles();
+      }
+    }, onError: (_) {});
+  }
+
+  Future<void> _refreshFollowedUserProfiles() async {
+    if (_followedHostUids.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _followedUserProfiles = [];
+        });
+      }
+      return;
+    }
+    try {
+      final db = FirebaseFirestore.instance;
+      final List<Map<String, dynamic>> profiles = [];
+      for (final targetUid in _followedHostUids.take(25)) {
+        final uDoc = await db.collection('users').doc(targetUid).get();
+        if (uDoc.exists && uDoc.data() != null) {
+          final d = uDoc.data()!;
+          profiles.add({
+            'uid': targetUid,
+            'name': (d['name'] ?? d['nickname'] ?? 'User').toString(),
+            'numericId': (d['numericId'] as num?)?.toInt() ?? 0,
+            'avatarUrl': (d['avatarUrl'] ?? d['photoURL'] ?? '').toString(),
+            'roomId': 'room_$targetUid',
+            'isOnline': d['isOnline'] == true || d['isOnMic'] == true,
+          });
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _followedUserProfiles = profiles;
+        });
+      }
+    } catch (_) {}
   }
 
   void _listenLiveRooms() {
     _roomsSub = FirebaseFirestore.instance
         .collection('rooms')
-        .limit(50)
+        .limit(80)
         .snapshots()
         .listen((snap) {
       if (!mounted) return;
       final List<Map<String, dynamic>> loaded = [];
-      final Set<String> seenIds = {};
 
       for (final doc in snap.docs) {
         final d = doc.data();
         final String rId = doc.id;
-        seenIds.add(rId);
 
+        // Calculate real active people currently inside the room
         final Map activeSeats =
             d['activeSeats'] is Map ? d['activeSeats'] as Map : {};
-        final int seatedCount = activeSeats.length;
+        int seatedCount = 0;
+        activeSeats.forEach((_, v) {
+          if (v != null && v.toString().trim().isNotEmpty) {
+            seatedCount++;
+          }
+        });
+        if (d['seats'] is List) {
+          int listSeated = 0;
+          for (final s in (d['seats'] as List)) {
+            if (s != null && s.toString().trim().isNotEmpty) {
+              listSeated++;
+            }
+          }
+          if (listSeated > seatedCount) seatedCount = listSeated;
+        }
+
+        final List onlineUsers =
+            d['onlineUsers'] is List ? d['onlineUsers'] as List : [];
+        final List participants =
+            d['participants'] is List ? d['participants'] as List : [];
+        final int onlineCount = (d['onlineCount'] as num?)?.toInt() ?? 0;
         final int baseMembers = (d['members'] as num?)?.toInt() ?? 0;
-        final int displayMembers =
-            seatedCount > 0 ? seatedCount : (baseMembers > 0 ? baseMembers : 1);
+
+        int realOnlinePeople = seatedCount;
+        if (onlineUsers.length > realOnlinePeople) {
+          realOnlinePeople = onlineUsers.length;
+        }
+        if (participants.length > realOnlinePeople) {
+          realOnlinePeople = participants.length;
+        }
+        if (onlineCount > realOnlinePeople) {
+          realOnlinePeople = onlineCount;
+        }
+        if (d['isLive'] == true && baseMembers > realOnlinePeople) {
+          realOnlinePeople = baseMembers;
+        }
+
+        final bool isRoomLive =
+            (d['isLive'] == true || realOnlinePeople > 0) &&
+                d['isClosed'] != true;
+
+        final String rawHost = (d['hostName'] ?? '').toString().trim();
+        final String rawTitle =
+            (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
 
         loaded.add({
           "id": rId,
-          "title": (d['roomTitle'] ?? d['title'] ?? "Party Lounge").toString(),
-          "host": (d['hostName'] ?? "Host").toString(),
-          "hostUid": (d['hostUid'] ?? "").toString(),
+          "title": rawTitle.isNotEmpty
+              ? rawTitle
+              : (rawHost.isNotEmpty ? "$rawHost's Lounge" : "Party Lounge"),
+          "host": rawHost.isNotEmpty ? rawHost : "Host",
+          "hostUid": (d['hostUid'] ?? "").toString().trim(),
           "hostNumericId": (d['hostNumericId'] as num?)?.toInt() ??
               (d['numericId'] as num?)?.toInt() ??
               0,
-          "members": displayMembers,
+          "members": realOnlinePeople,
+          "isLive": isRoomLive,
         });
       }
 
-      for (final def in _defaultRooms) {
-        if (!seenIds.contains(def["id"])) {
-          loaded.add(Map<String, dynamic>.from(def));
-        }
-      }
-
       setState(() {
-        _liveRooms = loaded;
+        _allCloudRooms = loaded;
       });
     }, onError: (_) {});
+  }
+
+  Future<void> _toggleFollowRoomAndHost(Map<String, dynamic> item) async {
+    final String myUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final String roomId = item["id"].toString();
+    final String hostUid = (item["hostUid"] ?? '').toString().trim();
+    final bool currentlyFollowed = _followedRoomIds.contains(roomId) ||
+        (hostUid.isNotEmpty && _followedHostUids.contains(hostUid));
+
+    setState(() {
+      if (currentlyFollowed) {
+        _followedRoomIds.remove(roomId);
+        if (hostUid.isNotEmpty) _followedHostUids.remove(hostUid);
+      } else {
+        _followedRoomIds.add(roomId);
+        if (hostUid.isNotEmpty) _followedHostUids.add(hostUid);
+      }
+    });
+
+    if (myUid.isEmpty) return;
+    final db = FirebaseFirestore.instance;
+    try {
+      await db.collection('users').doc(myUid).set({
+        'followedRooms': currentlyFollowed
+            ? FieldValue.arrayRemove([roomId])
+            : FieldValue.arrayUnion([roomId]),
+        if (hostUid.isNotEmpty && hostUid != myUid)
+          'followingUids': currentlyFollowed
+              ? FieldValue.arrayRemove([hostUid])
+              : FieldValue.arrayUnion([hostUid]),
+        if (hostUid.isNotEmpty && hostUid != myUid)
+          'followingCount': FieldValue.increment(currentlyFollowed ? -1 : 1),
+      }, SetOptions(merge: true));
+
+      if (hostUid.isNotEmpty && hostUid != myUid) {
+        await db.collection('users').doc(hostUid).set({
+          'followedCount': FieldValue.increment(currentlyFollowed ? -1 : 1),
+        }, SetOptions(merge: true));
+
+        final followDoc = db
+            .collection('users')
+            .doc(myUid)
+            .collection('following')
+            .doc(hostUid);
+        if (currentlyFollowed) {
+          await followDoc.delete();
+        } else {
+          await followDoc.set({
+            'uid': hostUid,
+            'followedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _roomsSub?.cancel();
+    _userFollowSub?.cancel();
+    _followingSub?.cancel();
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -161,7 +333,6 @@ class _HomeScreenState extends State<HomeScreen> {
         final List<Map<String, dynamic>> foundUsers = [];
         final Set<String> seenUids = {};
 
-        // 1. Direct numericId lookup in `users` collection (e.g. 100086)
         final int? numericQuery = int.tryParse(trimmed);
         if (numericQuery != null) {
           final numSnap = await db
@@ -184,7 +355,6 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         }
 
-        // 2. Also scan recent users by partial numericId or name
         final usersSnap = await db.collection('users').limit(80).get();
         final String qLower = trimmed.toLowerCase();
         for (final doc in usersSnap.docs) {
@@ -201,40 +371,6 @@ class _HomeScreenState extends State<HomeScreen> {
               'numericId': nId,
               'avatarUrl': (d['avatarUrl'] ?? d['photoURL'] ?? '').toString(),
               'roomId': 'room_${doc.id}',
-            });
-          }
-        }
-
-        // Ensure any live room owned by a matched user is also surfaced in _liveRooms
-        if (foundUsers.isNotEmpty) {
-          final List<Map<String, dynamic>> updatedRooms = List.from(_liveRooms);
-          for (final u in foundUsers) {
-            final String targetRoomId = u['roomId'].toString();
-            final int idx =
-                updatedRooms.indexWhere((r) => r['id'] == targetRoomId);
-            if (idx != -1) {
-              updatedRooms[idx]['hostNumericId'] = u['numericId'];
-            } else {
-              final rDoc = await db.collection('rooms').doc(targetRoomId).get();
-              if (rDoc.exists && rDoc.data() != null) {
-                final rd = rDoc.data()!;
-                updatedRooms.add({
-                  "id": targetRoomId,
-                  "title": (rd['roomTitle'] ??
-                          rd['title'] ??
-                          "${u['name']}'s Lounge")
-                      .toString(),
-                  "host": u['name'].toString(),
-                  "hostUid": u['uid'].toString(),
-                  "hostNumericId": u['numericId'],
-                  "members": 1,
-                });
-              }
-            }
-          }
-          if (mounted) {
-            setState(() {
-              _liveRooms = updatedRooms;
             });
           }
         }
@@ -286,7 +422,22 @@ class _HomeScreenState extends State<HomeScreen> {
       final user = FirebaseAuth.instance.currentUser;
       final hostUid =
           user?.uid ?? 'guest_host_${DateTime.now().millisecondsSinceEpoch}';
-      final hostName = user?.displayName ?? 'Host';
+
+      String hostName = user?.displayName ?? '';
+      if (user != null) {
+        final uDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        if (uDoc.exists && uDoc.data() != null) {
+          final ud = uDoc.data()!;
+          final String dbName =
+              (ud['name'] ?? ud['nickname'] ?? '').toString().trim();
+          if (dbName.isNotEmpty) hostName = dbName;
+        }
+      }
+      if (hostName.isEmpty) hostName = 'Host';
+
       final roomId = 'room_$hostUid';
       final roomTitle = "$hostName's Lounge";
 
@@ -305,9 +456,14 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
 
       await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
+        'roomTitle': roomTitle,
         'hostNumericId': permanentNumericId,
         'hostUid': hostUid,
         'hostName': hostName,
+        'isLive': true,
+        'isClosed': false,
+        'onlineCount': FieldValue.increment(1),
+        'onlineUsers': FieldValue.arrayUnion([hostUid]),
       }, SetOptions(merge: true)).catchError((_) {});
 
       if (mounted) {
@@ -349,12 +505,37 @@ class _HomeScreenState extends State<HomeScreen> {
       final user = FirebaseAuth.instance.currentUser;
       final myUid =
           user?.uid ?? 'guest_${DateTime.now().millisecondsSinceEpoch}';
-      final myName = user?.displayName ?? 'User';
+
+      String myName = user?.displayName ?? '';
+      if (user != null) {
+        final uDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        if (uDoc.exists && uDoc.data() != null) {
+          final ud = uDoc.data()!;
+          final String dbName =
+              (ud['name'] ?? ud['nickname'] ?? '').toString().trim();
+          if (dbName.isNotEmpty) myName = dbName;
+        }
+      }
+      if (myName.isEmpty) myName = 'User';
 
       final permanentNumericId = await UserIdService.getOrCreatePermanentId(
         myUid,
         defaultName: myName,
       );
+
+      final String targetRoomId = roomItem["id"].toString();
+      await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(targetRoomId)
+          .set({
+        'isLive': true,
+        'isClosed': false,
+        'onlineCount': FieldValue.increment(1),
+        'onlineUsers': FieldValue.arrayUnion([myUid]),
+      }, SetOptions(merge: true)).catchError((_) {});
 
       if (mounted) {
         Navigator.pop(context);
@@ -363,7 +544,7 @@ class _HomeScreenState extends State<HomeScreen> {
           MaterialPageRoute(
             builder: (context) => VoiceRoomScreen(
               roomTitle: roomItem["title"].toString(),
-              roomId: roomItem["id"].toString(),
+              roomId: targetRoomId,
               hostName: roomItem["host"].toString(),
               userNumericId: permanentNumericId,
               userUid: myUid,
@@ -383,7 +564,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showRankSheet() {
-    final listSource = _liveRooms.isNotEmpty ? _liveRooms : _defaultRooms;
+    final activeOnlineRooms = _allCloudRooms
+        .where((r) => r['isLive'] == true && (r['members'] as int) > 0)
+        .toList();
     showModalBottomSheet(
       context: context,
       backgroundColor: kCardDeep,
@@ -404,7 +587,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: kGoldBright, size: 22),
                   SizedBox(width: 8),
                   Text(
-                    "Top Active Rooms",
+                    "Top Live Parties",
                     style: TextStyle(
                       color: kGoldBright,
                       fontSize: 17,
@@ -414,46 +597,57 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              ...listSource.take(8).map((r) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: kCardDark,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: kGoldSoft.withOpacity(0.45),
-                      width: 1,
+              if (activeOnlineRooms.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      "No active online rooms right now.",
+                      style: TextStyle(color: Colors.white70),
                     ),
                   ),
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFF14100A),
-                      child: Icon(Icons.mic, color: kGoldBright, size: 18),
-                    ),
-                    title: Text(
-                      r["title"].toString(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13.5,
+                )
+              else
+                ...activeOnlineRooms.take(8).map((r) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: kCardDark,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: kGoldSoft.withOpacity(0.45),
+                        width: 1,
                       ),
                     ),
-                    subtitle: Text(
-                      "Host: ${r["host"]} • ${r["members"]} online",
-                      style: const TextStyle(
-                        color: Color(0xFFB8E6DF),
-                        fontSize: 11.5,
+                    child: ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFF14100A),
+                        child: Icon(Icons.mic, color: kGoldBright, size: 18),
                       ),
+                      title: Text(
+                        r["title"].toString(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        "Host: ${r["host"]} • ${r["members"]} online",
+                        style: const TextStyle(
+                          color: Color(0xFFB8E6DF),
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                          color: kGoldBright, size: 14),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _joinExistingRoom(r);
+                      },
                     ),
-                    trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                        color: kGoldBright, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _joinExistingRoom(r);
-                    },
-                  ),
-                );
-              }),
+                  );
+                }),
             ],
           ),
         );
@@ -464,12 +658,47 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final String q = _searchQuery.trim().toLowerCase();
-    final List<Map<String, dynamic>> baseRooms =
-        _liveRooms.isNotEmpty ? _liveRooms : _defaultRooms;
     final Set<String> matchedOwnerUids =
         _matchedUsers.map((u) => u['uid'].toString()).toSet();
 
-    final visibleRooms = baseRooms.where((r) {
+    // Only rooms where someone is genuinely online right now
+    final List<Map<String, dynamic>> onlineOnlyRooms = _allCloudRooms
+        .where((r) => r['isLive'] == true && (r['members'] as int) > 0)
+        .toList();
+
+    // Build Follow list: rooms of followed hosts/rooms (prioritizing live ones, plus followed rooms)
+    final List<Map<String, dynamic>> followedRoomsList = [];
+    final Set<String> addedFollowRoomIds = {};
+
+    for (final r in _allCloudRooms) {
+      final String rId = r['id'].toString();
+      final String hUid = (r['hostUid'] ?? '').toString();
+      if (_followedRoomIds.contains(rId) ||
+          (hUid.isNotEmpty && _followedHostUids.contains(hUid))) {
+        addedFollowRoomIds.add(rId);
+        followedRoomsList.add(r);
+      }
+    }
+    for (final prof in _followedUserProfiles) {
+      final String rId = prof['roomId'].toString();
+      if (!addedFollowRoomIds.contains(rId)) {
+        addedFollowRoomIds.add(rId);
+        followedRoomsList.add({
+          'id': rId,
+          'title': "${prof['name']}'s Lounge",
+          'host': prof['name'].toString(),
+          'hostUid': prof['uid'].toString(),
+          'hostNumericId': prof['numericId'],
+          'members': prof['isOnline'] == true ? 1 : 0,
+          'isLive': prof['isOnline'] == true,
+        });
+      }
+    }
+
+    final List<Map<String, dynamic>> sourceList =
+        _selectedTopTab == 0 ? followedRoomsList : onlineOnlyRooms;
+
+    final visibleRooms = sourceList.where((r) {
       if (q.isNotEmpty) {
         final title = r["title"].toString().toLowerCase();
         final host = r["host"].toString().toLowerCase();
@@ -484,9 +713,6 @@ class _HomeScreenState extends State<HomeScreen> {
           return true;
         }
         return false;
-      }
-      if (_selectedTopTab == 0) {
-        return _followedRoomIds.contains(r["id"]);
       }
       return true;
     }).toList();
@@ -638,7 +864,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-                // Functional Live Search Bar (Searches Rooms & User Numeric IDs)
+                // Live Search Bar
                 if (_isSearching)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -653,13 +879,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       cursorColor: kGoldBright,
                       decoration: InputDecoration(
-                        hintText: "Search by User ID (e.g. 100086), host, or room...",
+                        hintText:
+                            "Search by User ID (e.g. 100086), host, or room...",
                         hintStyle: const TextStyle(
                           color: Colors.white60,
                           fontSize: 13,
                         ),
-                        prefixIcon:
-                            const Icon(Icons.search_rounded, color: kGoldBright),
+                        prefixIcon: const Icon(Icons.search_rounded,
+                            color: kGoldBright),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.cancel_rounded,
@@ -694,7 +921,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 90),
                     children: [
-                      // Matched Users by ID / Name section when searching
                       if (q.isNotEmpty &&
                           (_isSearchingDb || _matchedUsers.isNotEmpty)) ...[
                         Row(
@@ -856,7 +1082,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   Border.all(color: kMintGlow.withOpacity(0.5)),
                             ),
                             child: Text(
-                              "${visibleRooms.length} Live",
+                              _selectedTopTab == 0
+                                  ? "${visibleRooms.length} Followed"
+                                  : "${visibleRooms.length} Online",
                               style: const TextStyle(
                                 color: kMintGlow,
                                 fontSize: 11.5,
@@ -878,16 +1106,23 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           child: Column(
                             children: [
-                              const Icon(Icons.search_off_rounded,
-                                  color: kGoldBright, size: 38),
+                              Icon(
+                                _selectedTopTab == 0
+                                    ? Icons.favorite_border_rounded
+                                    : Icons.mic_off_rounded,
+                                color: kGoldBright,
+                                size: 38,
+                              ),
                               const SizedBox(height: 8),
                               Text(
                                 q.isNotEmpty
                                     ? "No user or room matched \"$_searchQuery\""
-                                    : "No followed rooms yet.",
+                                    : (_selectedTopTab == 0
+                                        ? "You haven't followed anyone yet.\nFollow hosts inside a room or tap ♥ on a party!"
+                                        : "No one is currently online in a party.\nTap the gold mic button below to start your own party!"),
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 14,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 textAlign: TextAlign.center,
@@ -907,12 +1142,18 @@ class _HomeScreenState extends State<HomeScreen> {
                             final roomId = item["id"].toString();
                             final roomTitle = item["title"].toString();
                             final roomHost = item["host"].toString();
+                            final String hostUid =
+                                (item["hostUid"] ?? '').toString().trim();
                             final int hostNumId =
                                 (item["hostNumericId"] as num?)?.toInt() ?? 0;
                             final roomMembers =
                                 (item["members"] as num).toInt();
+                            final bool isLiveNow = item["isLive"] == true &&
+                                roomMembers > 0;
                             final isFollowed =
-                                _followedRoomIds.contains(roomId);
+                                _followedRoomIds.contains(roomId) ||
+                                    (hostUid.isNotEmpty &&
+                                        _followedHostUids.contains(hostUid));
 
                             return GestureDetector(
                               onTap: () => _joinExistingRoom(item),
@@ -976,19 +1217,27 @@ class _HomeScreenState extends State<HomeScreen> {
                                                         horizontal: 6,
                                                         vertical: 1.5),
                                                 decoration: BoxDecoration(
-                                                  color: kMintGlow
+                                                  color: (isLiveNow
+                                                          ? kMintGlow
+                                                          : Colors.white38)
                                                       .withOpacity(0.18),
                                                   borderRadius:
                                                       BorderRadius.circular(6),
                                                   border: Border.all(
-                                                      color: kMintGlow
+                                                      color: (isLiveNow
+                                                              ? kMintGlow
+                                                              : Colors.white54)
                                                           .withOpacity(0.6),
                                                       width: 0.8),
                                                 ),
-                                                child: const Text(
-                                                  "LIVE",
+                                                child: Text(
+                                                  isLiveNow
+                                                      ? "LIVE"
+                                                      : "FOLLOWED",
                                                   style: TextStyle(
-                                                    color: kMintGlow,
+                                                    color: isLiveNow
+                                                        ? kMintGlow
+                                                        : Colors.white70,
                                                     fontSize: 9.5,
                                                     fontWeight: FontWeight.w900,
                                                   ),
@@ -1032,15 +1281,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                           CrossAxisAlignment.end,
                                       children: [
                                         GestureDetector(
-                                          onTap: () {
-                                            setState(() {
-                                              if (isFollowed) {
-                                                _followedRoomIds.remove(roomId);
-                                              } else {
-                                                _followedRoomIds.add(roomId);
-                                              }
-                                            });
-                                          },
+                                          onTap: () =>
+                                              _toggleFollowRoomAndHost(item),
                                           child: Icon(
                                             isFollowed
                                                 ? Icons.favorite
