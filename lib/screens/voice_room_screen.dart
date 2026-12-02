@@ -3555,7 +3555,7 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     }
     _keepAliveTimer?.cancel();
     _micMinutesTimer?.cancel();
-    _winnerMarqueeTimer?.cancel();
+    _transientMarqueeTimer?.cancel();
     _pkTickerTimer?.cancel();
     _luckyWinToastTimer?.cancel();
     _walletSubscription?.cancel();
