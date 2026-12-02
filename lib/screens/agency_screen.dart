@@ -3083,6 +3083,7 @@ for (final sDoc in allChildDocs) {
         await db.collection('agencies').doc(agencyId).set({
           'agencyGrade': _d(agencyGrade),
           'combinedAgencyPoints': _d(combinedPoints),
+          'totalHostPoints': _d(combinedPoints),
         }, SetOptions(merge: true));
         if (uid.isNotEmpty) {
           await db.collection('users').doc(uid).set({
