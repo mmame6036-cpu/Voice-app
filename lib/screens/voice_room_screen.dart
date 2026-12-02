@@ -19,6 +19,7 @@ import '../widgets/teen_patti_dialog.dart';
 import '../widgets/lucky_wheel_dialog.dart';
 import 'messages_screen.dart';
 import 'vip_screen.dart';
+import 'level_screen.dart';
 import '../main.dart';
 
 class RoomChatMessage {
@@ -55,6 +56,48 @@ class CenterFlyingGift {
     required this.controller,
     required this.flightAnimation,
   });
+}
+
+String _vrGradeFromPoints(int pts) {
+  if (pts >= 50000000) return 'S';
+  if (pts >= 15000000) return 'A';
+  if (pts >= 5000000) return 'B';
+  if (pts >= 2000000) return 'C';
+  return 'D';
+}
+
+String _vrResolveAgencyGrade(Map<String, dynamic> data, {int? liveAgencyPts}) {
+  if (liveAgencyPts != null) {
+    return _vrGradeFromPoints(liveAgencyPts);
+  }
+  if (data['combinedAgencyPoints'] != null) {
+    final int syncedPts = (data['combinedAgencyPoints'] as num).toInt();
+    return _vrGradeFromPoints(syncedPts);
+  }
+  final String explicit = (data['agencyLevel'] ??
+          data['agentLevel'] ??
+          data['rankLevel'] ??
+          '')
+      .toString()
+      .trim()
+      .toUpperCase();
+  if (explicit.isNotEmpty) {
+    final String firstChar = explicit.substring(0, 1);
+    if (['S', 'A', 'B', 'C', 'D'].contains(firstChar)) {
+      return firstChar;
+    }
+  }
+  final int pts =
+      ((data['totalHostPoints'] ?? data['agencyPoints'] ?? 0) as num).toInt();
+  return _vrGradeFromPoints(pts);
+}
+
+Color _vrResolveAgencyColor(String grade) {
+  if (grade == 'S') return const Color(0xFFD97706); // Gold
+  if (grade == 'A') return const Color(0xFFDC2626); // Red
+  if (grade == 'B') return const Color(0xFF16A34A); // Green
+  if (grade == 'C') return const Color(0xFF78350F); // Brown
+  return const Color(0xFF2563EB); // D -> Blue
 }
 
 class VoiceRoomScreen extends StatefulWidget {
@@ -110,6 +153,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   String _liveRoomTitle = "";
   String _roomHostUid = "";
   String _roomAnnouncement = "";
+  String _hostProfileBio = "";
   String _equippedFrame = "default";
   int _myVipLevel = 0;
   String _myDisplayName = "";
@@ -158,7 +202,15 @@ Map<String, dynamic>? _activeRedPacket;
   int _myCoins = 0;
   int _myPoints = 0;
   int _myWealthExp = 0;
-  int get _myLevel => (_myWealthExp ~/ 1000) + 1;
+  int get _myLevel =>
+      (LevelThresholdHelper.calculateWealth(_myWealthExp)['level'] as int)
+          .clamp(1, 99);
+
+  String get _effectiveAnnouncement {
+    if (_roomAnnouncement.trim().isNotEmpty) return _roomAnnouncement.trim();
+    if (_hostProfileBio.trim().isNotEmpty) return _hostProfileBio.trim();
+    return "Welcome to $_liveRoomTitle! Respect everyone, have fun, and enjoy the party 🎧";
+  }
 
   StreamSubscription? _walletSubscription;
   StreamSubscription? _roomLiveSubscription;
@@ -190,14 +242,8 @@ Map<String, dynamic>? _activeRedPacket;
   late AnimationController _entryMarqueeController;
   late Animation<Offset> _entryMarqueeAnimation;
 
-  final List<String> _winnerMarqueeItems = [
-    "🏆 Amina won 100x in Lucky Gift!",
-    "🎉 Kedir won 50x in Prism Diamond!",
-    "🔥 Yonas won 80x in Lucky Gift!",
-    "💎 Selam won 500x Mega Jackpot!",
-  ];
-  int _winnerMarqueeIndex = 0;
-  Timer? _winnerMarqueeTimer;
+  String? _transientMarqueeBanner;
+  Timer? _transientMarqueeTimer;
 
   int _chatFilterIndex = 0;
 
@@ -387,7 +433,10 @@ String _toGiftImageAsset(String path) {
       }
     });
 
-    _startWinnerMarqueeRotation();
+    if (!_resumedFromMinimize) {
+      _clearMyPreviousSeatOnFreshEnter();
+    }
+    _fetchHostProfileAnnouncement();
     _startPkCountdownTicker();
     _initWalletAndProfileSync();
     _initRoomLiveSync();
@@ -473,26 +522,81 @@ try {
     _micMinutesTimer = null;
   }
 
-  void _startWinnerMarqueeRotation() {
-    _winnerMarqueeTimer?.cancel();
-    _winnerMarqueeTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (mounted && _winnerMarqueeItems.isNotEmpty) {
-        setState(() {
-          _winnerMarqueeIndex =
-              (_winnerMarqueeIndex + 1) % _winnerMarqueeItems.length;
+  Future<void> _clearMyPreviousSeatOnFreshEnter() async {
+    final String uid = _resolvedUid;
+    if (uid.isEmpty) return;
+    try {
+      final roomRef =
+          FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
+      final snap = await roomRef.get();
+      if (!snap.exists || snap.data() == null) return;
+      final data = snap.data()!;
+      if (data['activeSeats'] is Map) {
+        final Map<String, dynamic> removals = {};
+        (data['activeSeats'] as Map).forEach((k, v) {
+          if (v is Map && (v['uid'] ?? '').toString() == uid) {
+            removals['activeSeats.$k'] = FieldValue.delete();
+            removals['seatGifts.$k'] = 0;
+          }
         });
+        if (removals.isNotEmpty) {
+          await roomRef.update(removals);
+        }
       }
-    });
+    } catch (_) {}
+  }
+
+  Future<void> _fetchHostProfileAnnouncement() async {
+    String targetHostUid = _roomHostUid;
+    if (targetHostUid.isEmpty && widget.roomId.startsWith('room_')) {
+      targetHostUid = widget.roomId.substring(5);
+    }
+    if (targetHostUid.isEmpty || targetHostUid.startsWith('guest_')) return;
+
+    try {
+      final uSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(targetHostUid)
+          .get();
+      if (!uSnap.exists || uSnap.data() == null || !mounted) return;
+      final d = uSnap.data()!;
+      final String bioText = (d['roomAnnouncement'] ??
+              d['announcement'] ??
+              d['bio'] ??
+              '')
+          .toString()
+          .trim();
+      if (bioText.isNotEmpty) {
+        setState(() {
+          _hostProfileBio = bioText;
+        });
+        if (_isRoomOwner && _roomAnnouncement.isEmpty) {
+          FirebaseFirestore.instance
+              .collection('rooms')
+              .doc(widget.roomId)
+              .set({'announcement': bioText}, SetOptions(merge: true))
+              .catchError((_) {});
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _startWinnerMarqueeRotation() {
+    // Top banner defaults to full Announcement; transient events auto-clear after 4s.
   }
 
   void _pushWinnerToMarquee(String text) {
     if (!mounted) return;
+    _transientMarqueeTimer?.cancel();
     setState(() {
-      _winnerMarqueeItems.insert(0, text);
-      if (_winnerMarqueeItems.length > 15) {
-        _winnerMarqueeItems.removeLast();
+      _transientMarqueeBanner = text;
+    });
+    _transientMarqueeTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) {
+        setState(() {
+          _transientMarqueeBanner = null;
+        });
       }
-      _winnerMarqueeIndex = 0;
     });
   }
 
@@ -520,7 +624,9 @@ try {
       }
     } catch (_) {}
 
-    final int calcLv = (joinWealth ~/ 1000) + 1;
+    final int calcLv =
+        (LevelThresholdHelper.calculateWealth(joinWealth)['level'] as int)
+            .clamp(1, 99);
     final String lvTag = "Lv.$calcLv";
     _triggerEntryNotice(joinName, levelTag: lvTag);
 
@@ -553,6 +659,7 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
       _entryBannerLevel = levelTag;
       _entryBannerText = "$name Joined";
     });
+    _pushWinnerToMarquee("👋 [$levelTag] $name entered the room!");
     _entryMarqueeController.reset();
     _entryMarqueeController.forward();
   }
@@ -588,6 +695,7 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
 
   void _postGiftToChat(String senderName, String giftDisplayText, String icon) {
     final String msgText = "🎉 $senderName sent $giftDisplayText! $icon";
+    _pushWinnerToMarquee(msgText);
     _addChatMessage(RoomChatMessage(
       id: "${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(999)}",
       sender: "System",
@@ -691,6 +799,17 @@ void _initWalletAndProfileSync() {
           }
           if (profileAvatar.isNotEmpty) {
             _myAvatarUrl = profileAvatar;
+          }
+          if (_isRoomOwner) {
+            final String pBio = (data['roomAnnouncement'] ??
+                    data['announcement'] ??
+                    data['bio'] ??
+                    '')
+                .toString()
+                .trim();
+            if (pBio.isNotEmpty) {
+              _hostProfileBio = pBio;
+            }
           }
           final frame = (data['equippedFrame'] ?? 'default').toString();
           final int rawVip = (data['vipLevel'] as num?)?.toInt() ?? 0;
@@ -1061,6 +1180,7 @@ if (snapshot.exists && snapshot.data() != null) {
         final Map<String, String> bestKeyForUid = {};
         final Map<String, int> bestTsForUid = {};
 
+        final int checkNowMs = DateTime.now().millisecondsSinceEpoch;
         if (data['activeSeats'] is Map) {
           final raw = data['activeSeats'] as Map;
           raw.forEach((key, value) {
@@ -1069,7 +1189,21 @@ if (snapshot.exists && snapshot.data() != null) {
               final String uid = (value['uid'] ?? '').toString();
               final int upd = (value['updatedAt'] as num?)?.toInt() ?? 0;
               if (uid.isNotEmpty) {
-                // If this is my own UID and I explicitly chose _mySeatIndex, prioritize _mySeatIndex
+                // If I have NOT explicitly tapped a seat in this session, remove my stale seat
+                if (uid == _resolvedUid && !_userExplicitlySeated) {
+                  duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
+                  duplicateCleanup['seatGifts.$kStr'] = 0;
+                  return;
+                }
+                // Expire ghost seats from users who disconnected > 35 seconds ago
+                if (uid != _resolvedUid &&
+                    upd > 0 &&
+                    (checkNowMs - upd) > 35000) {
+                  duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
+                  duplicateCleanup['seatGifts.$kStr'] = 0;
+                  return;
+                }
+
                 if (uid == _resolvedUid &&
                     _userExplicitlySeated &&
                     _mySeatIndex != null) {
@@ -1095,7 +1229,7 @@ if (snapshot.exists && snapshot.data() != null) {
             if (value is Map) {
               final String kStr = key.toString();
               final String uid = (value['uid'] ?? '').toString();
-              if (uid.isNotEmpty) {
+              if (uid.isNotEmpty && bestKeyForUid.containsKey(uid)) {
                 if (bestKeyForUid[uid] == kStr) {
                   activeMap[kStr] = value;
                 } else {
@@ -1955,55 +2089,129 @@ userNumericId: activeNumId,
     final String initialAvatar =
         isMe && _myAvatarUrl.isNotEmpty ? _myAvatarUrl : _seatAvatars[seatIndex];
 
-    showModalBottomSheet(
+    bool isFollowingTarget = false;
+    bool followInitialized = false;
 
-context: context,
+    showModalBottomSheet(
+      context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) {
-        return FutureBuilder<DocumentSnapshot>(
-          future: occupierUid.isNotEmpty
-              ? FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(occupierUid)
-                  .get()
-              : null,
-          builder: (context, snapshot) {
-            Map<String, dynamic> userData = {};
-            if (snapshot.hasData &&
-                snapshot.data != null &&
-                snapshot.data!.exists &&
-                snapshot.data!.data() is Map) {
-              userData =
-                  Map<String, dynamic>.from(snapshot.data!.data() as Map);
-            }
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return FutureBuilder<List<dynamic>>(
+              future: occupierUid.isNotEmpty
+                  ? Future.wait([
+                      FirebaseFirestore.instance
+                          .collection('users')
+                          .doc(occupierUid)
+                          .get(),
+                      FirebaseFirestore.instance
+                          .collection('agencies')
+                          .where('ownerUid', isEqualTo: occupierUid)
+                          .limit(1)
+                          .get(),
+                      if (!_resolvedUid.startsWith('guest_'))
+                        FirebaseFirestore.instance
+                            .collection('users')
+                            .doc(_resolvedUid)
+                            .get()
+                      else
+                        Future.value(null),
+                    ])
+                  : null,
+              builder: (context, snapshot) {
+                Map<String, dynamic> userData = {};
+                int? liveAgencyCombinedPts;
+                bool ownsAgencyDoc = false;
 
-            final String resolvedProfileName =
-                (userData['name'] ?? userData['nickname'] ?? occupierName)
-                    .toString();
-            final String resolvedAvatarUrl =
-                (userData['avatarUrl'] ?? userData['photoURL'] ?? initialAvatar)
-                    .toString();
-            final ImageProvider? profileAvatarProvider =
-                _resolveAvatarProvider(resolvedAvatarUrl);
+                if (snapshot.hasData && snapshot.data != null) {
+                  final list = snapshot.data!;
+                  if (list.isNotEmpty &&
+                      list[0] is DocumentSnapshot &&
+                      (list[0] as DocumentSnapshot).exists &&
+                      (list[0] as DocumentSnapshot).data() is Map) {
+                    userData = Map<String, dynamic>.from(
+                        (list[0] as DocumentSnapshot).data() as Map);
+                  }
+                  if (list.length > 1 && list[1] is QuerySnapshot) {
+                    final agDocs = (list[1] as QuerySnapshot).docs;
+                    if (agDocs.isNotEmpty) {
+                      ownsAgencyDoc = true;
+                      final agMap = agDocs.first.data() as Map<String, dynamic>;
+                      if (agMap['combinedAgencyPoints'] != null) {
+                        liveAgencyCombinedPts =
+                            (agMap['combinedAgencyPoints'] as num).toInt();
+                      } else if (agMap['totalHostPoints'] != null) {
+                        liveAgencyCombinedPts =
+                            (agMap['totalHostPoints'] as num).toInt();
+                      }
+                    }
+                  }
+                  if (!followInitialized &&
+                      list.length > 2 &&
+                      list[2] is DocumentSnapshot &&
+                      (list[2] as DocumentSnapshot).exists) {
+                    final myMap =
+                        (list[2] as DocumentSnapshot).data() as Map? ?? {};
+                    final List fUids = myMap['followingUids'] is List
+                        ? myMap['followingUids'] as List
+                        : [];
+                    if (fUids.contains(occupierUid)) {
+                      isFollowingTarget = true;
+                    }
+                    followInitialized = true;
+                  }
+                }
 
-            final int wealthExp =
-                (userData['wealthExp'] as num?)?.toInt() ?? 0;
-            final int userLevel = (userData['level'] as num?)?.toInt() ??
-                ((wealthExp ~/ 1000) + 1);
-            final int vipLevel = (userData['vipLevel'] as num?)?.toInt() ?? 0;
-            final int frameLevel =
-                (userData['activeVipFrameLevel'] as num?)?.toInt() ?? vipLevel;
-            final bool isAgency = userData['isAgent'] == true ||
-                (userData['agencyId'] ?? '').toString().trim().isNotEmpty;
-            final String flag = (userData['flag'] ?? '🇪🇹').toString();
-            final int dbNumId =
-                (userData['numericId'] as num?)?.toInt() ?? occupierNumId;
-            final String displayUid = dbNumId > 0
-                ? "$dbNumId"
-                : (occupierUid.length > 8
-                    ? occupierUid.substring(0, 8)
-                    : occupierUid);
+                final String resolvedProfileName =
+                    (userData['name'] ?? userData['nickname'] ?? occupierName)
+                        .toString();
+                final String resolvedAvatarUrl = (userData['avatarUrl'] ??
+                        userData['photoURL'] ??
+                        initialAvatar)
+                    .toString();
+                final ImageProvider? profileAvatarProvider =
+                    _resolveAvatarProvider(resolvedAvatarUrl);
+
+                final int wealthExp =
+                    (userData['wealthExp'] as num?)?.toInt() ?? 0;
+                final int wealthLvl = (LevelThresholdHelper.calculateWealth(
+                        wealthExp)['level'] as int)
+                    .clamp(1, 99);
+
+                int charmExp = (userData['charmExp'] as num?)?.toInt() ?? 0;
+                final int recPts =
+                    (userData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+                if (recPts > charmExp) charmExp = recPts;
+                final int charmLvl = (LevelThresholdHelper.calculateCharm(
+                        charmExp)['level'] as int)
+                    .clamp(1, 99);
+
+                final int vipLevel =
+                    (userData['vipLevel'] as num?)?.toInt() ?? 0;
+                final int frameLevel =
+                    (userData['activeVipFrameLevel'] as num?)?.toInt() ??
+                        vipLevel;
+                final bool isAgency = ownsAgencyDoc ||
+                    userData['isAgent'] == true ||
+                    (userData['role'] ?? '').toString().toLowerCase() ==
+                        'agent' ||
+                    (userData['agencyId'] ?? '').toString().trim().isNotEmpty;
+                final String agencyGrade = _vrResolveAgencyGrade(
+                  userData,
+                  liveAgencyPts: liveAgencyCombinedPts,
+                );
+                final Color agencyBadgeColor =
+                    _vrResolveAgencyColor(agencyGrade);
+                final String flag = (userData['flag'] ?? '🇪🇹').toString();
+                final int dbNumId =
+                    (userData['numericId'] as num?)?.toInt() ?? occupierNumId;
+                final String displayUid = dbNumId > 0
+                    ? "$dbNumId"
+                    : (occupierUid.length > 8
+                        ? occupierUid.substring(0, 8)
+                        : occupierUid);
 
             return Padding(
               padding: const EdgeInsets.only(top: 44),
@@ -2053,35 +2261,81 @@ context: context,
 ],
                         ),
                         const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 6,
+                          runSpacing: 6,
                           children: [
+                            // Wealth Level & Charm Level side-by-side (ጎን ለጎን)
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 2.5),
+                                  horizontal: 9, vertical: 3),
                               decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    Color(0xFF2979FF),
-                                    Color(0xFF00B0FF)
-                                  ],
-                                ),
+                                color: const Color(0xFF14B8A6),
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: Text(
-                                "Lv.$userLevel",
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.shield,
+                                      color: Colors.white, size: 11),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    "Wealth Lv.$wealthLvl",
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            if (isSeatHost) ...[
-                              const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEC4899),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.favorite,
+                                      color: Colors.white, size: 11),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    "Charm Lv.$charmLvl",
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (isAgency)
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 9, vertical: 2.5),
+                                    horizontal: 9, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: agencyBadgeColor,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  "AGENT · $agencyGrade",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            if (isSeatHost)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 3),
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(
                                     colors: [kGoldBlackTop, kGoldBlackBottom],
@@ -2099,11 +2353,9 @@ context: context,
                                   ),
                                 ),
                               ),
-                            ],
-                            const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 2.5),
+                                  horizontal: 9, vertical: 3),
                               decoration: BoxDecoration(
                                 color: kGlassCard,
                                 borderRadius: BorderRadius.circular(10),
@@ -2119,25 +2371,6 @@ context: context,
                                 ),
                               ),
                             ),
-                            if (isAgency) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2.5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF2563EB),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Text(
-                                  "AGENCY",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -2427,54 +2660,95 @@ shape: RoundedRectangleBorder(
                               const SizedBox(width: 6),
                               SizedBox(
                                 height: 46,
-                                child: OutlinedButton(
+                                child: OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
+                                    backgroundColor: isFollowingTarget
+                                        ? kMintLive.withOpacity(0.18)
+                                        : Colors.transparent,
                                     foregroundColor: kMintLive,
                                     side: const BorderSide(
-                                        color: kMintLive, width: 1.2),
+                                        color: kMintLive, width: 1.3),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10),
+                                        horizontal: 11),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(24),
                                     ),
                                   ),
+                                  icon: Icon(
+                                    isFollowingTarget
+                                        ? Icons.check_rounded
+                                        : Icons.add_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    isFollowingTarget ? "Following" : "Follow",
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
                                   onPressed: () async {
-                                    await FirebaseFirestore.instance
+                                    final bool nextState = !isFollowingTarget;
+                                    setSheetState(() {
+                                      isFollowingTarget = nextState;
+                                    });
+                                    final db = FirebaseFirestore.instance;
+                                    await db
                                         .collection('users')
                                         .doc(occupierUid)
                                         .set({
-                                      'followedCount':
-                                          FieldValue.increment(1),
+                                      'followedCount': FieldValue.increment(
+                                          nextState ? 1 : -1),
                                     }, SetOptions(merge: true)).catchError(
                                             (_) {});
                                     if (!_resolvedUid.startsWith('guest_')) {
-                                      await FirebaseFirestore.instance
+                                      await db
                                           .collection('users')
                                           .doc(_resolvedUid)
                                           .set({
-                                        'followingCount':
-                                            FieldValue.increment(1),
+                                        'followingCount': FieldValue.increment(
+                                            nextState ? 1 : -1),
+                                        'followingUids': nextState
+                                            ? FieldValue.arrayUnion(
+                                                [occupierUid])
+                                            : FieldValue.arrayRemove(
+                                                [occupierUid]),
+                                        'followedRooms': nextState
+                                            ? FieldValue.arrayUnion(
+                                                ['room_$occupierUid'])
+                                            : FieldValue.arrayRemove(
+                                                ['room_$occupierUid']),
                                       }, SetOptions(merge: true)).catchError(
                                               (_) {});
+                                      final fDoc = db
+                                          .collection('users')
+                                          .doc(_resolvedUid)
+                                          .collection('following')
+                                          .doc(occupierUid);
+                                      if (nextState) {
+                                        await fDoc
+                                            .set({
+                                              'uid': occupierUid,
+                                              'followedAt': FieldValue
+                                                  .serverTimestamp(),
+                                            })
+                                            .catchError((_) {});
+                                      } else {
+                                        await fDoc.delete().catchError((_) {});
+                                      }
                                     }
                                     if (mounted) {
                                       ScaffoldMessenger.of(this.context)
                                           .showSnackBar(
                                         SnackBar(
-                                          content: Text(
-                                              "Followed $resolvedProfileName!"),
+                                          content: Text(nextState
+                                              ? "Followed $resolvedProfileName!"
+                                              : "Unfollowed $resolvedProfileName"),
                                           duration: const Duration(seconds: 1),
                                         ),
                                       );
                                     }
                                   },
-                                  child: const Text(
-                                    "+ Follow",
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -2605,6 +2879,8 @@ shape: RoundedRectangleBorder(
                   ),
                 ],
               ),
+            );
+              },
             );
           },
         );
@@ -3248,6 +3524,17 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     removeSeats.forEach((k, v) {
       cleanupUpdates['activeSeats.$k'] = v;
     });
+    for (int i = 0; i < 30; i++) {
+      if (removeSeats.containsKey('$i')) {
+        cleanupUpdates['seatGifts.$i'] = 0;
+      }
+    }
+    final bool anyOtherUserOnline = _roomMembersList.any(
+        (m) => (m['uid'] ?? '').toString() != _resolvedUid);
+    if (!anyOtherUserOnline) {
+      cleanupUpdates['isLive'] = false;
+      cleanupUpdates['onlineCount'] = 0;
+    }
     roomRef.update(cleanupUpdates).catchError((_) {
       if (removeSeats.isNotEmpty) {
         roomRef
@@ -3641,9 +3928,11 @@ const SizedBox(width: 2),
   }
 
   Widget _buildTopLuckyWinnerMarquee() {
-    final String activeWinnerText = _winnerMarqueeItems.isNotEmpty
-        ? _winnerMarqueeItems[_winnerMarqueeIndex % _winnerMarqueeItems.length]
-        : "🏆 Win up to 500x in Lucky Gifts!";
+    final bool hasTransient = _transientMarqueeBanner != null &&
+        _transientMarqueeBanner!.trim().isNotEmpty;
+    final String activeBannerText = hasTransient
+        ? _transientMarqueeBanner!
+        : "Announcement: $_effectiveAnnouncement";
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
@@ -3686,10 +3975,10 @@ const SizedBox(width: 2),
                 );
               },
               child: Align(
-                key: ValueKey<String>(activeWinnerText),
+                key: ValueKey<String>(activeBannerText),
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  activeWinnerText,
+                  activeBannerText,
                   style: const TextStyle(
                     color: Color(0xFFFFF3C4),
                     fontSize: 11.5,
@@ -4366,9 +4655,7 @@ dynamic _buildSeatedUsersList() {
       return true;
     }).toList();
 
-    final String announcementBody = _roomAnnouncement.isNotEmpty
-        ? _roomAnnouncement
-        : "Welcome to $_liveRoomTitle! Respect everyone, have fun, and enjoy the party 🎧";
+    final String announcementBody = _effectiveAnnouncement;
 
     return PopScope(
       canPop: false,
