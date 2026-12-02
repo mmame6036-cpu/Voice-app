@@ -612,6 +612,25 @@ class _ProfileScreenState extends State {
     );
   }
 
+  String _lastSyncedLevelsKey = "";
+
+  void _syncLevelsIfNeeded(String uid, int wealthLvl, int charmLvl, int storedWealth, int storedCharm) {
+    if (uid.isEmpty) return;
+    if (wealthLvl == storedWealth && charmLvl == storedCharm) return;
+    final String key = "${uid}_${wealthLvl}_$charmLvl";
+    if (_lastSyncedLevelsKey == key) return;
+    _lastSyncedLevelsKey = key;
+
+    Future.microtask(() async {
+      try {
+        await FirebaseFirestore.instance.collection('users').doc(uid).set({
+          'wealthLevel': _d(wealthLvl),
+          'charmLevel': _d(charmLvl),
+        }, SetOptions(merge: true));
+      } catch (_) {}
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     String uid = "";
@@ -697,25 +716,24 @@ class _ProfileScreenState extends State {
 
               final int wealthExp =
                   (userData['wealthExp'] as num?)?.toInt() ?? 0;
-              final int rawWealthLvl =
-                  (userData['wealthLevel'] as num?)?.toInt() ?? 0;
-              final int computedWealthLvl =
-                  wealthExp > 0 ? ((wealthExp ~/ 250000) + 1).clamp(1, 99) : 0;
-              final int wealthLevel = rawWealthLvl > 0
-                  ? rawWealthLvl.clamp(1, 99)
-                  : computedWealthLvl;
+              final int wealthLevel = (LevelThresholdHelper.calculateWealth(
+                      wealthExp)['level'] as int)
+                  .clamp(1, 99);
 
               int charmExp = (userData['charmExp'] as num?)?.toInt() ?? 0;
               final int recPts =
                   (userData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
               if (recPts > charmExp) charmExp = recPts;
-              final int rawCharmLvl =
+              final int charmLevel = (LevelThresholdHelper.calculateCharm(
+                      charmExp)['level'] as int)
+                  .clamp(1, 99);
+              final int storedWealthLvl =
+                  (userData['wealthLevel'] as num?)?.toInt() ?? 0;
+              final int storedCharmLvl =
                   (userData['charmLevel'] as num?)?.toInt() ?? 0;
-              final int computedCharmLvl =
-                  charmExp > 0 ? ((charmExp ~/ 100000) + 1).clamp(1, 99) : 0;
-              final int charmLevel = rawCharmLvl > 0
-                  ? rawCharmLvl.clamp(1, 99)
-                  : computedCharmLvl;
+              _syncLevelsIfNeeded(
+                  uid, wealthLevel, charmLevel, storedWealthLvl, storedCharmLvl);
+
               final int chatLevel =
                   (userData['chatLevel'] as num?)?.toInt() ?? 0;
               final int vipLevel =
