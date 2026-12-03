@@ -221,20 +221,21 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
     return "$y-$m-$d";
   }
 
-  Future<void> _playLuckyCoinSound() async {
-    try {
-      final AudioPlayer player = AudioPlayer();
-      await player.setPlayerMode(PlayerMode.mediaPlayer);
-      await player.setVolume(1.0);
+  void _playLuckyCoinSound() {
+    Future.microtask(() async {
       try {
-        await player.play(AssetSource('sounds/Five_win.mp3'));
-      } catch (_) {
-        await player.play(AssetSource('sounds/five_win.mp3'));
-      }
-      player.onPlayerComplete.listen((_) {
-        player.dispose();
-      });
-    } catch (_) {}
+        final AudioPlayer player = AudioPlayer();
+        await player.setVolume(1.0);
+        try {
+          await player.play(AssetSource('sounds/Five_win.mp3'));
+        } catch (_) {
+          await player.play(AssetSource('sounds/five_win.mp3'));
+        }
+        player.onPlayerComplete.listen((_) {
+          player.dispose();
+        });
+      } catch (_) {}
+    });
   }
 
   void _toggleSelectAll() {
@@ -327,8 +328,9 @@ Future<void> _sendGift() async {
       return;
     }
 
+    if (_isSending) return;
+    _isSending = true;
     HapticFeedback.lightImpact();
-    setState(() => _isSending = true);
 
     try {
       int wonCoins = 0;
@@ -485,9 +487,8 @@ Future<void> _sendGift() async {
         'createdAt': FieldValue.serverTimestamp(),
       }).catchError((_) {});
 
-final updatedBalance = _coins + netDeduction;
-      setState(() => _coins = updatedBalance);
-      widget.onCoinsUpdated?.call(_coins);
+      final updatedBalance = _coins + netDeduction;
+      widget.onCoinsUpdated?.call(updatedBalance);
 
       if (mounted) {
         Navigator.pop(
@@ -504,14 +505,11 @@ final updatedBalance = _coins + netDeduction;
         );
       }
     } catch (e) {
+      _isSending = false;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Failed: $e")),
         );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isSending = false);
       }
     }
   }
