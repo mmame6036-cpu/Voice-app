@@ -23,6 +23,7 @@ import 'coin_seller_screen.dart';
 import 'support_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/lucky_island_dialog.dart';
+import '../services/user_id_service.dart';
 
 bool _gte(num a, num b) {
   return a.compareTo(b).sign != -1;
@@ -120,6 +121,8 @@ class _ProfileScreenState extends State {
   int? _agencyCombinedPoints;
   StreamSubscription? _agencyDocSub;
   String _subscribedAgencyUid = "";
+  int _resolvedPermanentId = 0;
+  bool _isEnsuringPermanentId = false;
 
   @override
   void dispose() {
@@ -131,6 +134,28 @@ class _ProfileScreenState extends State {
   void initState() {
     super.initState();
     _coins = _w.currentCoins;
+    _ensurePermanentNumericId();
+  }
+
+  Future<void> _ensurePermanentNumericId({String? fallbackName}) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.uid.isEmpty) return;
+    if (_resolvedPermanentId > 0 || _isEnsuringPermanentId) return;
+    _isEnsuringPermanentId = true;
+    try {
+      final int permId = await UserIdService.getOrCreatePermanentId(
+        user.uid,
+        defaultName: fallbackName ?? user.displayName,
+      );
+      if (mounted && permId > 0) {
+        setState(() {
+          _resolvedPermanentId = permId;
+        });
+      }
+    } catch (_) {
+    } finally {
+      _isEnsuringPermanentId = false;
+    }
   }
 
   void _updateCoins(int newAmount) {
@@ -681,16 +706,19 @@ class _ProfileScreenState extends State {
               final String country =
                   (userData['country'] ?? 'Ethiopia 🇪🇹').toString();
 
-              final int numericId =
+              int numericId =
                   (userData['numericId'] as num?)?.toInt() ?? 0;
-              String displayId = "000000";
-              if (numericId != 0) {
-                displayId = numericId.toString();
-              } else if (_gte(uid.length, 6)) {
-                displayId = uid.substring(0, 6).toUpperCase();
-              } else if (uid.isNotEmpty) {
-                displayId = uid;
+              if (numericId > 0 && _resolvedPermanentId != numericId) {
+                _resolvedPermanentId = numericId;
+              } else if (numericId <= 0) {
+                if (_resolvedPermanentId > 0) {
+                  numericId = _resolvedPermanentId;
+                } else if (uid.isNotEmpty) {
+                  _ensurePermanentNumericId(fallbackName: displayName);
+                }
               }
+              final String displayId =
+                  numericId > 0 ? numericId.toString() : "Loading...";
 
               _verifyAgencyOwnershipFromDb(uid, numericId);
               _syncAgencyCombinedPoints(
