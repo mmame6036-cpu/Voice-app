@@ -123,7 +123,7 @@ class VoiceRoomScreen extends StatefulWidget {
 }
 
 class _VoiceRoomScreenState extends State<VoiceRoomScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const Color kRoomBgTop = Color(0xFF0A1628);
   static const Color kRoomBgMid = Color(0xFF0E2938);
   static const Color kRoomBgBottom = Color(0xFF060E18);
@@ -371,6 +371,7 @@ String _toGiftImageAsset(String path) {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _liveRoomTitle = widget.roomTitle;
     _myDisplayName = widget.userName;
     _sessionStartMs = DateTime.now().millisecondsSinceEpoch;
@@ -1066,18 +1067,61 @@ if (remCount == 1) {
     }, SetOptions(merge: true)).catchError((_) {});
   }
 
+  final Map<int, int> _seatLastUpdatedMs = {};
+
+  void _purgeExpiredSeatsLocallyAndCloud() {
+    if (_hasCleanedUp || !mounted) return;
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final Map<String, dynamic> expiredCleanup = {};
+    bool changed = false;
+
+    for (int i = 0; i < 30; i++) {
+      if (_seats[i] != null && _seatUids[i] != _resolvedUid) {
+        final int lastSeen = _seatLastUpdatedMs[i] ?? 0;
+        if (lastSeen > 0 && (nowMs - lastSeen) > 5000) {
+          _seats[i] = null;
+          _seatUids[i] = null;
+          _seatNumericIds[i] = 0;
+          _seatGifts[i] = 0;
+          _seatMutes[i] = false;
+          _seatFrames[i] = 'default';
+          _seatVipLevels[i] = 0;
+          _seatAvatars[i] = '';
+          _speakingSeatIndices.remove(i);
+          _seatLastUpdatedMs.remove(i);
+          expiredCleanup['activeSeats.$i'] = FieldValue.delete();
+          expiredCleanup['seatGifts.$i'] = 0;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      setState(() {});
+      if (expiredCleanup.isNotEmpty) {
+        FirebaseFirestore.instance
+            .collection('rooms')
+            .doc(widget.roomId)
+            .update(expiredCleanup)
+            .catchError((_) {});
+      }
+    }
+  }
+
   void _startSeatHeartbeat() {
     _syncMyRoomPresence();
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_hasCleanedUp) return;
       if (_isMinimizing) return;
       if (!mounted) return;
 
+      _purgeExpiredSeatsLocallyAndCloud();
       _syncMyRoomPresence();
 
       if (_mySeatIndex != null) {
         final idx = _mySeatIndex!;
+        _seatLastUpdatedMs[idx] = DateTime.now().millisecondsSinceEpoch;
         FirebaseFirestore.instance
             .collection('rooms')
             .doc(widget.roomId)
@@ -1205,9 +1249,16 @@ if (snapshot.exists && snapshot.data() != null) {
               final String uid = (value['uid'] ?? '').toString();
               final int upd = (value['updatedAt'] as num?)?.toInt() ?? 0;
               if (uid.isNotEmpty) {
-                // 24/7 Permanent Seats: NO time limit / NO timestamp expiration!
                 // Only clear my own leftover seat if I entered fresh and have NOT tapped a seat yet.
                 if (uid == _resolvedUid && !_userExplicitlySeated) {
+                  duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
+                  duplicateCleanup['seatGifts.$kStr'] = 0;
+                  return;
+                }
+                // Strict 5-second ghost-seat removal: if user left/closed app (> 5s without heartbeat), evict immediately!
+                if (uid != _resolvedUid &&
+                    upd > 0 &&
+                    (checkNowMs - upd) > 5000) {
                   duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
                   duplicateCleanup['seatGifts.$kStr'] = 0;
                   return;
@@ -1260,7 +1311,7 @@ if (snapshot.exists && snapshot.data() != null) {
             if (v is Map) {
               final String uKey = (v['uid'] ?? k).toString();
               final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
-              if (uKey.isNotEmpty && (nowMs - upd) < 45000) {
+              if (uKey.isNotEmpty && (nowMs - upd) < 6000) {
                 membersByUid[uKey] = Map<String, dynamic>.from(v);
               }
             }
@@ -1332,6 +1383,8 @@ if (snapshot.exists && snapshot.data() != null) {
               final frame = (entry['frame'] ?? 'default').toString();
               final int entryVip = (entry['vipLevel'] as num?)?.toInt() ?? 0;
               final avatar = (entry['avatar'] ?? '').toString();
+              final int entryUpd = (entry['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+              _seatLastUpdatedMs[i] = entryUpd;
               _seats[i] = uid == _resolvedUid ? _effectiveUserName : name;
 
 _seatUids[i] = uid;
@@ -1557,6 +1610,25 @@ _seatUids[i] = uid;
 
       _agoraService.onStreamMessageCallback = (senderAgoraUid, payload) {
         if (!mounted) return;
+        if (payload['type'] == 'seat_leave') {
+          final int sIdx = (payload['seatIndex'] as num?)?.toInt() ?? -1;
+          final String lUid = (payload['uid'] ?? '').toString();
+          if (sIdx >= 0 && sIdx < 30 && _seatUids[sIdx] == lUid && lUid != _resolvedUid) {
+            setState(() {
+              _seats[sIdx] = null;
+              _seatUids[sIdx] = null;
+              _seatNumericIds[sIdx] = 0;
+              _seatGifts[sIdx] = 0;
+              _seatMutes[sIdx] = false;
+              _seatFrames[sIdx] = 'default';
+              _seatVipLevels[sIdx] = 0;
+              _seatAvatars[sIdx] = '';
+              _speakingSeatIndices.remove(sIdx);
+              _seatLastUpdatedMs.remove(sIdx);
+            });
+          }
+          return;
+        }
         if (payload['type'] != 'gift') return;
         final String burstId = (payload['burstId'] ?? '').toString();
         final String bSender = (payload['senderId'] ?? '').toString();
@@ -1577,7 +1649,39 @@ _seatUids[i] = uid;
           if (mounted) setState(() {});
         },
         onUserOffline: (uid) {
-          if (mounted) setState(() {});
+          if (!mounted) return;
+          final Map<String, dynamic> offlineUpdates = {};
+          setState(() {
+            for (int i = 0; i < 30; i++) {
+              if (_seats[i] != null &&
+                  _seatNumericIds[i] == uid &&
+                  _seatUids[i] != _resolvedUid) {
+                final String? offUid = _seatUids[i];
+                _seats[i] = null;
+                _seatUids[i] = null;
+                _seatNumericIds[i] = 0;
+                _seatGifts[i] = 0;
+                _seatMutes[i] = false;
+                _seatFrames[i] = 'default';
+                _seatVipLevels[i] = 0;
+                _seatAvatars[i] = '';
+                _speakingSeatIndices.remove(i);
+                _seatLastUpdatedMs.remove(i);
+                offlineUpdates['activeSeats.$i'] = FieldValue.delete();
+                offlineUpdates['seatGifts.$i'] = 0;
+                if (offUid != null && offUid.isNotEmpty) {
+                  offlineUpdates['onlineUsers.$offUid'] = FieldValue.delete();
+                }
+              }
+            }
+          });
+          if (offlineUpdates.isNotEmpty) {
+            FirebaseFirestore.instance
+                .collection('rooms')
+                .doc(widget.roomId)
+                .update(offlineUpdates)
+                .catchError((_) {});
+          }
         },
         onVolumeChanged: (speakers) {
           if (!mounted) return;
@@ -1824,6 +1928,12 @@ Offset startPos =
 
     _setScreenWakeLock(false);
     _stopMicMinutesTracking();
+
+    unawaited(_agoraService.sendInstantRoomEvent({
+      'type': 'seat_leave',
+      'seatIndex': index,
+      'uid': _resolvedUid,
+    }));
 
     roomRef.update({
       'activeSeats.$index': FieldValue.delete(),
@@ -3626,7 +3736,15 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached && !_hasCleanedUp) {
+      _cleanupAndLeave();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     appOnlineNotifier.removeListener(_onNetworkStateChanged);
     _agoraService.removeListener(_onAgoraChanged);
     if (!_isMinimizing) {
