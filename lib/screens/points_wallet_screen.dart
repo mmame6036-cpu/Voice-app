@@ -25,7 +25,7 @@ class _PointsWalletScreenState extends State<PointsWalletScreen>
   bool _usesLegacyDiamonds = false;
 
   static const int pointsPerUsd = 10000;
-  static const double etbPerUsd = 135.0;
+  static const double etbPerUsd = 180.0;
 
   static const Color shiroBg = Color(0xFFF7F4EB);
   static const Color cardColor = Color(0xFFEFE9DA);
