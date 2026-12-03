@@ -1067,61 +1067,18 @@ if (remCount == 1) {
     }, SetOptions(merge: true)).catchError((_) {});
   }
 
-  final Map<int, int> _seatLastUpdatedMs = {};
-
-  void _purgeExpiredSeatsLocallyAndCloud() {
-    if (_hasCleanedUp || !mounted) return;
-    final int nowMs = DateTime.now().millisecondsSinceEpoch;
-    final Map<String, dynamic> expiredCleanup = {};
-    bool changed = false;
-
-    for (int i = 0; i < 30; i++) {
-      if (_seats[i] != null && _seatUids[i] != _resolvedUid) {
-        final int lastSeen = _seatLastUpdatedMs[i] ?? 0;
-        if (lastSeen > 0 && (nowMs - lastSeen) > 5000) {
-          _seats[i] = null;
-          _seatUids[i] = null;
-          _seatNumericIds[i] = 0;
-          _seatGifts[i] = 0;
-          _seatMutes[i] = false;
-          _seatFrames[i] = 'default';
-          _seatVipLevels[i] = 0;
-          _seatAvatars[i] = '';
-          _speakingSeatIndices.remove(i);
-          _seatLastUpdatedMs.remove(i);
-          expiredCleanup['activeSeats.$i'] = FieldValue.delete();
-          expiredCleanup['seatGifts.$i'] = 0;
-          changed = true;
-        }
-      }
-    }
-
-    if (changed) {
-      setState(() {});
-      if (expiredCleanup.isNotEmpty) {
-        FirebaseFirestore.instance
-            .collection('rooms')
-            .doc(widget.roomId)
-            .update(expiredCleanup)
-            .catchError((_) {});
-      }
-    }
-  }
-
   void _startSeatHeartbeat() {
     _syncMyRoomPresence();
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (_hasCleanedUp) return;
       if (_isMinimizing) return;
       if (!mounted) return;
 
-      _purgeExpiredSeatsLocallyAndCloud();
       _syncMyRoomPresence();
 
       if (_mySeatIndex != null) {
         final idx = _mySeatIndex!;
-        _seatLastUpdatedMs[idx] = DateTime.now().millisecondsSinceEpoch;
         FirebaseFirestore.instance
             .collection('rooms')
             .doc(widget.roomId)
@@ -1249,16 +1206,9 @@ if (snapshot.exists && snapshot.data() != null) {
               final String uid = (value['uid'] ?? '').toString();
               final int upd = (value['updatedAt'] as num?)?.toInt() ?? 0;
               if (uid.isNotEmpty) {
+                // 24/7 Permanent Seats: NO time limit / NO timestamp expiration!
                 // Only clear my own leftover seat if I entered fresh and have NOT tapped a seat yet.
                 if (uid == _resolvedUid && !_userExplicitlySeated) {
-                  duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
-                  duplicateCleanup['seatGifts.$kStr'] = 0;
-                  return;
-                }
-                // Strict 5-second ghost-seat removal: if user left/closed app (> 5s without heartbeat), evict immediately!
-                if (uid != _resolvedUid &&
-                    upd > 0 &&
-                    (checkNowMs - upd) > 5000) {
                   duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
                   duplicateCleanup['seatGifts.$kStr'] = 0;
                   return;
@@ -1311,7 +1261,7 @@ if (snapshot.exists && snapshot.data() != null) {
             if (v is Map) {
               final String uKey = (v['uid'] ?? k).toString();
               final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
-              if (uKey.isNotEmpty && (nowMs - upd) < 6000) {
+              if (uKey.isNotEmpty && (nowMs - upd) < 45000) {
                 membersByUid[uKey] = Map<String, dynamic>.from(v);
               }
             }
@@ -1383,8 +1333,6 @@ if (snapshot.exists && snapshot.data() != null) {
               final frame = (entry['frame'] ?? 'default').toString();
               final int entryVip = (entry['vipLevel'] as num?)?.toInt() ?? 0;
               final avatar = (entry['avatar'] ?? '').toString();
-              final int entryUpd = (entry['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
-              _seatLastUpdatedMs[i] = entryUpd;
               _seats[i] = uid == _resolvedUid ? _effectiveUserName : name;
 
 _seatUids[i] = uid;
@@ -1624,7 +1572,6 @@ _seatUids[i] = uid;
               _seatVipLevels[sIdx] = 0;
               _seatAvatars[sIdx] = '';
               _speakingSeatIndices.remove(sIdx);
-              _seatLastUpdatedMs.remove(sIdx);
             });
           }
           return;
@@ -1666,7 +1613,6 @@ _seatUids[i] = uid;
                 _seatVipLevels[i] = 0;
                 _seatAvatars[i] = '';
                 _speakingSeatIndices.remove(i);
-                _seatLastUpdatedMs.remove(i);
                 offlineUpdates['activeSeats.$i'] = FieldValue.delete();
                 offlineUpdates['seatGifts.$i'] = 0;
                 if (offUid != null && offUid.isNotEmpty) {
