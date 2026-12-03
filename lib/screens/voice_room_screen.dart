@@ -1555,6 +1555,22 @@ _seatUids[i] = uid;
 
       await Permission.microphone.request();
 
+      _agoraService.onStreamMessageCallback = (senderAgoraUid, payload) {
+        if (!mounted) return;
+        if (payload['type'] != 'gift') return;
+        final String burstId = (payload['burstId'] ?? '').toString();
+        final String bSender = (payload['senderId'] ?? '').toString();
+        if (bSender == _resolvedUid) return;
+        if (burstId.isNotEmpty) {
+          if (_processedEventIds.contains(burstId) || burstId == _lastHandledBurstId) {
+            return;
+          }
+          _lastHandledBurstId = burstId;
+          _processedEventIds.add(burstId);
+        }
+        _handleIncomingGiftPayload(payload);
+      };
+
       await _agoraService.initEngine(
         onUserJoined: (uid) {
           _ensureSpeakerLoud();
@@ -3510,24 +3526,31 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     _lastHandledBurstId = instantBurstId;
     _processedEventIds.add(instantBurstId);
 
+    final Map<String, dynamic> instantPayload = {
+      'type': 'gift',
+      'burstId': instantBurstId,
+      'senderId': _resolvedUid,
+      'senderName': _effectiveUserName,
+      'giftId': giftId,
+      'giftName': name,
+      'giftIcon': icon,
+      'imageAsset': asset,
+      'thumbAsset': imageAsset,
+      'multiplier': isLucky ? (luckyMultiplier > 0 ? luckyMultiplier : _comboCount) : 1,
+      'seats': broadcastSeats,
+      'totalCost': cost * broadcastCount,
+      'isLucky': isLucky,
+      'wonCoins': wonCoins,
+      'luckyMultiplier': luckyMultiplier,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    // 1. Sub-100ms simultaneous delivery via Agora Audio Channel Data Stream
+    unawaited(_agoraService.sendInstantRoomEvent(instantPayload));
+
+    // 2. Fallback / late-joiner sync via Firestore room document
     FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).set({
-      'lastGiftBurst': {
-        'burstId': instantBurstId,
-        'senderId': _resolvedUid,
-        'senderName': _effectiveUserName,
-        'giftId': giftId,
-        'giftName': name,
-        'giftIcon': icon,
-        'imageAsset': asset,
-        'thumbAsset': imageAsset,
-        'multiplier': isLucky ? (luckyMultiplier > 0 ? luckyMultiplier : _comboCount) : 1,
-        'seats': broadcastSeats,
-        'totalCost': cost * broadcastCount,
-        'isLucky': isLucky,
-        'wonCoins': wonCoins,
-        'luckyMultiplier': luckyMultiplier,
-        'ts': DateTime.now().millisecondsSinceEpoch,
-      },
+      'lastGiftBurst': instantPayload,
     }, SetOptions(merge: true)).catchError((_) {});
 
     if (isLucky) {
