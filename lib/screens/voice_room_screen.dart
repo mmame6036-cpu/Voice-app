@@ -1786,6 +1786,10 @@ Offset startPos =
     );
 
     setState(() {
+      if (_activeFlyingGifts.length >= 10) {
+        final oldest = _activeFlyingGifts.removeAt(0);
+        oldest.controller.dispose();
+      }
       _activeFlyingGifts.add(giftItem);
     });
 
@@ -3259,11 +3263,13 @@ if (_mySeatIndex != null) {
       }
     }
 
-    _postGiftToChat(
-      _effectiveUserName,
-      "$giftNameStr (x$nextCombo)",
-      giftIconStr,
-    );
+    if (nextCombo == 1 || nextCombo % 5 == 0) {
+      _postGiftToChat(
+        _effectiveUserName,
+        "$giftNameStr (x$nextCombo)",
+        giftIconStr,
+      );
+    }
 
     final int netChange = -totalSpend + wonCoins;
     FirebaseFirestore.instance.collection('users').doc(_resolvedUid).set({
