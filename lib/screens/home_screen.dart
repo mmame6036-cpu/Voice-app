@@ -177,16 +177,30 @@ class _HomeScreenState extends State<HomeScreen> {
           if (listSeated > seatedCount) seatedCount = listSeated;
         }
 
-        final List onlineUsers =
-            d['onlineUsers'] is List ? d['onlineUsers'] as List : [];
+        final int nowMs = DateTime.now().millisecondsSinceEpoch;
+        int activeOnlineUsersCount = 0;
+        if (d['onlineUsers'] is Map) {
+          (d['onlineUsers'] as Map).forEach((_, v) {
+            if (v is Map) {
+              final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
+              if (upd == 0 || (nowMs - upd) < 45000) {
+                activeOnlineUsersCount++;
+              }
+            } else if (v != null) {
+              activeOnlineUsersCount++;
+            }
+          });
+        } else if (d['onlineUsers'] is List) {
+          activeOnlineUsersCount = (d['onlineUsers'] as List).length;
+        }
         final List participants =
             d['participants'] is List ? d['participants'] as List : [];
         final int onlineCount = (d['onlineCount'] as num?)?.toInt() ?? 0;
         final int baseMembers = (d['members'] as num?)?.toInt() ?? 0;
 
         int realOnlinePeople = seatedCount;
-        if (onlineUsers.length > realOnlinePeople) {
-          realOnlinePeople = onlineUsers.length;
+        if (activeOnlineUsersCount > realOnlinePeople) {
+          realOnlinePeople = activeOnlineUsersCount;
         }
         if (participants.length > realOnlinePeople) {
           realOnlinePeople = participants.length;
@@ -463,7 +477,15 @@ class _HomeScreenState extends State<HomeScreen> {
         'isLive': true,
         'isClosed': false,
         'onlineCount': FieldValue.increment(1),
-        'onlineUsers': FieldValue.arrayUnion([hostUid]),
+        'onlineUsers': {
+          hostUid: {
+            'uid': hostUid,
+            'name': hostName,
+            'numericId': permanentNumericId,
+            'seatIndex': -1,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          }
+        },
       }, SetOptions(merge: true)).catchError((_) {});
 
       if (mounted) {
@@ -534,7 +556,15 @@ class _HomeScreenState extends State<HomeScreen> {
         'isLive': true,
         'isClosed': false,
         'onlineCount': FieldValue.increment(1),
-        'onlineUsers': FieldValue.arrayUnion([myUid]),
+        'onlineUsers': {
+          myUid: {
+            'uid': myUid,
+            'name': myName,
+            'numericId': permanentNumericId,
+            'seatIndex': -1,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          }
+        },
       }, SetOptions(merge: true)).catchError((_) {});
 
       if (mounted) {
