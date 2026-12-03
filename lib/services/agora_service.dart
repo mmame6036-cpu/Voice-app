@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -37,10 +38,12 @@ class AgoraService extends ChangeNotifier {
   int get currentSeatCount => _currentSeatCount;
   String get lastError => _lastError;
 
+  int? _dataStreamId;
   Function(int uid)? onUserJoinedCallback;
   Function(int uid)? onUserOfflineCallback;
   Function(List speakers)? onVolumeChangedCallback;
   Function(String errorMessage)? onErrorCallback;
+  Function(int senderUid, Map<String, dynamic> payload)? onStreamMessageCallback;
 
   void _reportError(String msg) {
     _lastError = msg;
@@ -92,13 +95,38 @@ class AgoraService extends ChangeNotifier {
       RtcEngineEventHandler(
         onJoinChannelSuccess: (RtcConnection connection, int elapsed) async {
           _isChannelJoined = true;
+          try {
+            _dataStreamId = await _engine?.createDataStream(
+              const DataStreamConfig(ordered: false, syncWithAudio: false),
+            );
+          } catch (_) {}
           await _engine?.setDefaultAudioRouteToSpeakerphone(true);
           await _engine?.setEnableSpeakerphone(true);
           await _applyRoleAndAudio(_desiredSpeaker);
           notifyListeners();
         },
+        onStreamMessage: (
+          RtcConnection connection,
+          int remoteUid,
+          int streamId,
+          Uint8List data,
+          int length,
+          int sentTs,
+        ) {
+          try {
+            final String decoded = utf8.decode(data);
+            final parsed = jsonDecode(decoded);
+            if (parsed is Map) {
+              onStreamMessageCallback?.call(
+                remoteUid,
+                Map<String, dynamic>.from(parsed),
+              );
+            }
+          } catch (_) {}
+        },
         onLeaveChannel: (RtcConnection connection, RtcStats stats) {
           _isChannelJoined = false;
+          _dataStreamId = null;
           notifyListeners();
         },
         onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
@@ -356,12 +384,32 @@ await _engine!.setDefaultAudioRouteToSpeakerphone(true);
     await _engine!.muteLocalAudioStream(isMuted);
   }
 
+  Future<void> sendInstantRoomEvent(Map<String, dynamic> payload) async {
+    if (_engine == null || !_isChannelJoined) return;
+    try {
+      int? streamId = _dataStreamId;
+      if (streamId == null) {
+        streamId = await _engine!.createDataStream(
+          const DataStreamConfig(ordered: false, syncWithAudio: false),
+        );
+        _dataStreamId = streamId;
+      }
+      final Uint8List bytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+      await _engine!.sendStreamMessage(
+        streamId: streamId,
+        data: bytes,
+        length: bytes.length,
+      );
+    } catch (_) {}
+  }
+
   Future<void> leaveRoom() async {
     _isInRoom = false;
     _isChannelJoined = false;
     _isJoining = false;
     _isMinimized = false;
     _desiredSpeaker = false;
+    _dataStreamId = null;
     _currentChannelId = "";
     _currentRoomTitle = "";
     notifyListeners();
