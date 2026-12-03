@@ -223,6 +223,7 @@ Map<String, dynamic>? _activeRedPacket;
 
   final Set<String> _processedEventIds = {};
   final Set<String> _processedChatIds = {};
+  String _lastHandledBurstId = "";
   late final int _sessionStartMs;
 
   final List<CenterFlyingGift> _activeFlyingGifts = [];
@@ -1068,7 +1069,7 @@ if (remCount == 1) {
   void _startSeatHeartbeat() {
     _syncMyRoomPresence();
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (_hasCleanedUp) return;
       if (_isMinimizing) return;
       if (!mounted) return;
@@ -1147,7 +1148,22 @@ if (snapshot.exists && snapshot.data() != null) {
           });
         }
 
-        await _syncMusicPlayback(music);
+        unawaited(_syncMusicPlayback(music));
+
+        if (data['lastGiftBurst'] is Map) {
+          final burst = Map<String, dynamic>.from(data['lastGiftBurst'] as Map);
+          final String burstId = (burst['burstId'] ?? '').toString();
+          final String bSender = (burst['senderId'] ?? '').toString();
+          final int bTs = (burst['ts'] as num?)?.toInt() ?? 0;
+          if (burstId.isNotEmpty &&
+              burstId != _lastHandledBurstId &&
+              bSender != _resolvedUid &&
+              bTs >= (_sessionStartMs - 60000)) {
+            _lastHandledBurstId = burstId;
+            _processedEventIds.add(burstId);
+            _handleIncomingGiftPayload(burst);
+          }
+        }
 
         if (data['lastSeatRemoval'] is Map) {
           final rem = data['lastSeatRemoval'] as Map;
@@ -1189,16 +1205,9 @@ if (snapshot.exists && snapshot.data() != null) {
               final String uid = (value['uid'] ?? '').toString();
               final int upd = (value['updatedAt'] as num?)?.toInt() ?? 0;
               if (uid.isNotEmpty) {
-                // If I have NOT explicitly tapped a seat in this session, remove my stale seat
+                // 24/7 Permanent Seats: NO time limit / NO timestamp expiration!
+                // Only clear my own leftover seat if I entered fresh and have NOT tapped a seat yet.
                 if (uid == _resolvedUid && !_userExplicitlySeated) {
-                  duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
-                  duplicateCleanup['seatGifts.$kStr'] = 0;
-                  return;
-                }
-                // Expire ghost seats from users who disconnected > 35 seconds ago
-                if (uid != _resolvedUid &&
-                    upd > 0 &&
-                    (checkNowMs - upd) > 35000) {
                   duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
                   duplicateCleanup['seatGifts.$kStr'] = 0;
                   return;
@@ -1439,66 +1448,75 @@ _seatUids[i] = uid;
 
         final d = doc.data();
         if (d['type'] != 'gift') continue;
+        final String burstRef = (d['burstId'] ?? doc.id).toString();
+        if (_processedEventIds.contains(burstRef)) continue;
+        _processedEventIds.add(burstRef);
+
         final Timestamp? createdTs = d['createdAt'] as Timestamp?;
         if (createdTs != null &&
-            createdTs.millisecondsSinceEpoch < _sessionStartMs - 3000) {
+            createdTs.millisecondsSinceEpoch < _sessionStartMs - 60000) {
           continue;
         }
 
         final String senderId = (d['senderId'] ?? '').toString();
         if (senderId == _resolvedUid) continue;
 
-        final String giftName = (d['giftName'] ?? 'Gift').toString();
-        final String giftIcon = (d['giftIcon'] ?? '🎁').toString();
-        final String asset = (d['imageAsset'] ?? '').toString();
+        _handleIncomingGiftPayload(d);
+      }
+    });
+  }
 
-final String thumb =
-            (d['thumbAsset'] ?? _toGiftImageAsset(asset)).toString();
-        final bool isLucky = d['isLucky'] == true;
-        final int mult = (d['multiplier'] as num?)?.toInt() ?? 1;
-        final int totalCost = (d['totalCost'] as num?)?.toInt() ?? 0;
-        final int wonCoins = (d['wonCoins'] as num?)?.toInt() ?? 0;
-        final int luckyMult = (d['luckyMultiplier'] as num?)?.toInt() ?? 0;
-        final List seats = (d['seats'] as List?) ?? [];
-        final int perSeatCost =
-            seats.isNotEmpty ? (totalCost ~/ seats.length) : totalCost;
+  void _handleIncomingGiftPayload(Map<String, dynamic> d) {
+    final String giftName = (d['giftName'] ?? 'Gift').toString();
+    final String giftIcon = (d['giftIcon'] ?? '🎁').toString();
+    final String asset = (d['imageAsset'] ?? '').toString();
+    final String thumb =
+        (d['thumbAsset'] ?? _toGiftImageAsset(asset)).toString();
+    final bool isLucky = d['isLucky'] == true;
+    final int mult = (d['multiplier'] as num?)?.toInt() ?? 1;
+    final int totalCost = (d['totalCost'] as num?)?.toInt() ?? 0;
+    final int wonCoins = (d['wonCoins'] as num?)?.toInt() ?? 0;
+    final int luckyMult = (d['luckyMultiplier'] as num?)?.toInt() ?? 0;
+    final String senderName = (d['senderName'] ?? 'VIP').toString();
+    final List seats = (d['seats'] as List?) ?? [];
+    final int perSeatCost =
+        seats.isNotEmpty ? (totalCost ~/ seats.length) : totalCost;
 
-        if (wonCoins >= kMinWinSoundThreshold) {
-          final String multLabel = luckyMult > 0 ? "${luckyMult}x" : "Lucky";
-          _pushWinnerToMarquee(
-              "🏆 VIP won $multLabel ($wonCoins Coins) in $giftName!");
-        }
+    if (wonCoins >= kMinWinSoundThreshold) {
+      final String multLabel = luckyMult > 0 ? "${luckyMult}x" : "Lucky";
+      _pushWinnerToMarquee(
+          "🏆 $senderName won $multLabel ($wonCoins Coins) in $giftName!");
+    }
 
-        _ensureSpeakerLoud();
+    _ensureSpeakerLoud();
 
-        if (!isLucky) {
-          _fullscreenAnimStreamController.add(
-            FullscreenGiftEvent(
-              giftId: (d['giftId'] ?? '').toString(),
-              giftName: "$giftName x$mult",
-              asset: asset,
-              giftIcon: giftIcon,
-              senderName: "VIP",
-            ),
+    if (!isLucky) {
+      _fullscreenAnimStreamController.add(
+        FullscreenGiftEvent(
+          giftId: (d['giftId'] ?? '').toString(),
+          giftName: "$giftName x$mult",
+          asset: asset,
+          giftIcon: giftIcon,
+          senderName: senderName,
+        ),
+      );
+    }
+
+    if (!mounted) return;
+    setState(() {
+      for (final s in seats) {
+        final idx = (s as num).toInt();
+        if (idx >= 0 && idx < 30) {
+          if (_seats[idx] != null) {
+            _seatGifts[idx] += perSeatCost;
+          }
+          _triggerCenterGiftAnimation(
+            thumb,
+            idx,
+            icon: giftIcon,
+            fromCenter: isLucky,
           );
         }
-
-        setState(() {
-          for (final s in seats) {
-            final idx = (s as num).toInt();
-            if (idx >= 0 && idx < 30) {
-              if (_seats[idx] != null) {
-                _seatGifts[idx] += perSeatCost;
-              }
-              _triggerCenterGiftAnimation(
-                thumb,
-                idx,
-                icon: giftIcon,
-                fromCenter: isLucky,
-              );
-            }
-          }
-        });
       }
     });
   }
@@ -3479,6 +3497,38 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
         }
       }
     });
+
+    final List<int> broadcastSeats = isAll
+        ? <int>[
+            for (int i = 0; i < _totalSeats; i++)
+              if (_seats[i] != null) i
+          ]
+        : targetSeats;
+    final int broadcastCount = max(1, broadcastSeats.length);
+    final String instantBurstId =
+        "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
+    _lastHandledBurstId = instantBurstId;
+    _processedEventIds.add(instantBurstId);
+
+    FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).set({
+      'lastGiftBurst': {
+        'burstId': instantBurstId,
+        'senderId': _resolvedUid,
+        'senderName': _effectiveUserName,
+        'giftId': giftId,
+        'giftName': name,
+        'giftIcon': icon,
+        'imageAsset': asset,
+        'thumbAsset': imageAsset,
+        'multiplier': isLucky ? (luckyMultiplier > 0 ? luckyMultiplier : _comboCount) : 1,
+        'seats': broadcastSeats,
+        'totalCost': cost * broadcastCount,
+        'isLucky': isLucky,
+        'wonCoins': wonCoins,
+        'luckyMultiplier': luckyMultiplier,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      },
+    }, SetOptions(merge: true)).catchError((_) {});
 
     if (isLucky) {
       _lastSentGiftConfig = {
