@@ -164,7 +164,7 @@ GiftItem(id: "svga27", name: "Gold Supercar", icon: "🏎️", price: 20000, ima
 
 GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, imageAsset: "assets/images/svga24.jpg", animationAsset: "assets/svga/svga24.mp4", category: GiftCategory.intimacy),
     GiftItem(id: "svga25", name: "Starry Proposal", icon: "🌠", price: 65000, imageAsset: "assets/images/svga25.jpg", animationAsset: "assets/svga/svga25.mp4", category: GiftCategory.intimacy),
-    GiftItem(id: "svfa26", name: "Royal Wedding", icon: "👰", price: 80000, imageAsset: "assets/images/svfa26.jpg", animationAsset: "assets/svga/svfa26.mp4", category: GiftCategory.intimacy),
+    GiftItem(id: "svga26", name: "Royal Wedding", icon: "👰", price: 80000, imageAsset: "assets/images/svga26.jpg", animationAsset: "assets/svga/svga26.mp4", category: GiftCategory.intimacy),
   ];
 
   List<GiftItem> get _currentCategoryGifts {
@@ -211,6 +211,14 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
       return NetworkImage(url);
     }
     return null;
+  }
+
+  String _getDailyResetCycleKey() {
+    final cycleNow = DateTime.now().toUtc().add(const Duration(hours: 6));
+    final String y = cycleNow.year.toString();
+    final String m = cycleNow.month.toString().padLeft(2, '0');
+    final String d = cycleNow.day.toString().padLeft(2, '0');
+    return "$y-$m-$d";
   }
 
   Future<void> _playLuckyCoinSound() async {
@@ -345,10 +353,45 @@ Future<void> _sendGift() async {
 
       final netDeduction = -totalCost + wonCoins;
 
-      senderRef.set({
-        'coins': FieldValue.increment(netDeduction),
-        'wealthExp': FieldValue.increment(totalCost),
-      }, SetOptions(merge: true)).catchError((_) {});
+      final String cycleKey = _getDailyResetCycleKey();
+      FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(senderRef);
+        final data = snap.data() ?? <String, dynamic>{};
+        final String storedDate =
+            (data['lastMicDate'] ?? data['micDateKey'] ?? '').toString();
+        if (storedDate != cycleKey) {
+          tx.set(
+            senderRef,
+            {
+              'lastMicDate': cycleKey,
+              'micDateKey': cycleKey,
+              'coins': FieldValue.increment(netDeduction),
+              'wealthExp': FieldValue.increment(totalCost),
+              'todayGiftSentCoins': totalCost,
+              'dailyGiftSent': totalCost,
+            },
+            SetOptions(merge: true),
+          );
+        } else {
+          tx.set(
+            senderRef,
+            {
+              'coins': FieldValue.increment(netDeduction),
+              'wealthExp': FieldValue.increment(totalCost),
+              'todayGiftSentCoins': FieldValue.increment(totalCost),
+              'dailyGiftSent': FieldValue.increment(totalCost),
+            },
+            SetOptions(merge: true),
+          );
+        }
+      }).catchError((_) {
+        senderRef.set({
+          'coins': FieldValue.increment(netDeduction),
+          'wealthExp': FieldValue.increment(totalCost),
+          'todayGiftSentCoins': FieldValue.increment(totalCost),
+          'dailyGiftSent': FieldValue.increment(totalCost),
+        }, SetOptions(merge: true)).catchError((_) {});
+      });
 
       final double hostRate = selectedGift.pointRate;
       final int fullSeatCost = selectedGift.price * sendMult;
@@ -389,15 +432,43 @@ Future<void> _sendGift() async {
         }
       }
 
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      final String burstId = "${_currentUser!.uid}_${DateTime.now().microsecondsSinceEpoch}";
+      final String senderDisplayName =
+          (_currentUser!.displayName ?? '').trim().isNotEmpty
+              ? _currentUser!.displayName!.trim()
+              : "VIP";
+
+      final Map<String, dynamic> roomUpdatePayload = {
+        'lastGiftBurst': {
+          'burstId': burstId,
+          'senderId': _currentUser!.uid,
+          'senderName': senderDisplayName,
+          'giftId': selectedGift.id,
+          'giftName': selectedGift.name,
+          'giftIcon': selectedGift.icon,
+          'imageAsset': selectedGift.playAsset,
+          'thumbAsset': selectedGift.imageAsset,
+          'multiplier': sendMult,
+          'seats': _selectedSeatIndices.toList(),
+          'totalCost': totalCost,
+          'isLucky': selectedGift.isLucky,
+          'wonCoins': wonCoins,
+          'luckyMultiplier': maxMultiplier,
+          'ts': nowMs,
+        },
+      };
       if (seatGiftIncrements.isNotEmpty) {
-        roomRef.set({
-          'seatGifts': seatGiftIncrements,
-        }, SetOptions(merge: true)).catchError((_) {});
+        roomUpdatePayload['seatGifts'] = seatGiftIncrements;
       }
+
+      roomRef.set(roomUpdatePayload, SetOptions(merge: true)).catchError((_) {});
 
       roomRef.collection('events').add({
         'type': 'gift',
+        'burstId': burstId,
         'senderId': _currentUser!.uid,
+        'senderName': senderDisplayName,
         'giftId': selectedGift.id,
         'giftName': selectedGift.name,
         'giftIcon': selectedGift.icon,
@@ -410,6 +481,7 @@ Future<void> _sendGift() async {
         'isLucky': selectedGift.isLucky,
         'wonCoins': wonCoins,
         'luckyMultiplier': maxMultiplier,
+        'ts': nowMs,
         'createdAt': FieldValue.serverTimestamp(),
       }).catchError((_) {});
 
