@@ -1358,7 +1358,7 @@ _seatUids[i] = uid;
               _seatFrames[i] = frame;
               _seatVipLevels[i] =
                   uid == _resolvedUid ? _myVipLevel : entryVip;
-              _seatGifts[i] = max(dbGifts, _seatGifts[i]);
+              _seatGifts[i] = dbGifts;
               if (uid == _resolvedUid && _myAvatarUrl.isNotEmpty) {
                 _seatAvatars[i] = _myAvatarUrl;
               } else if (avatar.isNotEmpty) {
@@ -1379,7 +1379,7 @@ _seatUids[i] = uid;
                 _seatFrames[i] = _equippedFrame;
                 _seatVipLevels[i] = _myVipLevel;
                 if (_myAvatarUrl.isNotEmpty) _seatAvatars[i] = _myAvatarUrl;
-                _seatGifts[i] = max(dbGifts, _seatGifts[i]);
+                _seatGifts[i] = dbGifts;
               } else {
                 _seats[i] = null;
                 _seatUids[i] = null;
@@ -1514,6 +1514,7 @@ _seatUids[i] = uid;
           asset: asset,
           giftIcon: giftIcon,
           senderName: senderName,
+          burstId: (d['burstId'] ?? '').toString(),
         ),
       );
     }
@@ -3338,11 +3339,12 @@ if (_mySeatIndex != null) {
       );
     }
 
+    final String comboBurstId =
+        "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
     final int netChange = -totalSpend + wonCoins;
-    FirebaseFirestore.instance.collection('users').doc(_resolvedUid).set({
-      'coins': FieldValue.increment(netChange),
-      'wealthExp': FieldValue.increment(totalSpend),
-    }, SetOptions(merge: true)).catchError((_) {});
+    setState(() {
+      _myCoins += netChange;
+    });
 
     const double rate = 0.04;
     final int ptsPerSeat = max(1, (sendCost * rate).round());
@@ -3352,48 +3354,6 @@ if (_mySeatIndex != null) {
               if (_seats[i] != null) i
           ]
         : targets;
-
-    final Map<String, dynamic> seatGiftIncrements = {};
-    for (final seatIdx in activeTargets) {
-      if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
-        seatGiftIncrements['$seatIdx'] = FieldValue.increment(sendCost);
-        final targetUid = _seatUids[seatIdx] ?? _resolvedUid;
-        FirebaseFirestore.instance.collection('users').doc(targetUid).set({
-          'points': FieldValue.increment(ptsPerSeat),
-          'receivedGiftPoints': FieldValue.increment(ptsPerSeat),
-          'giftIncomeLast7Days': FieldValue.increment(ptsPerSeat),
-          'charmExp': FieldValue.increment(ptsPerSeat),
-        }, SetOptions(merge: true)).catchError((_) {});
-      }
-    }
-
-    if (seatGiftIncrements.isNotEmpty) {
-      FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).set({
-        'seatGifts': seatGiftIncrements,
-      }, SetOptions(merge: true)).catchError((_) {});
-    }
-
-    FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(widget.roomId)
-        .collection('events')
-        .add({
-      'type': 'gift',
-      'senderId': _resolvedUid,
-      'giftId': (config['giftId'] ?? "").toString(),
-
-'giftName': giftNameStr,
-      'giftIcon': giftIconStr,
-      'imageAsset': giftAssetStr,
-      'thumbAsset': giftThumbStr,
-      'multiplier': nextCombo,
-      'seats': activeTargets,
-      'totalCost': totalSpend,
-      'isLucky': true,
-      'wonCoins': wonCoins,
-      'luckyMultiplier': wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
-      'createdAt': FieldValue.serverTimestamp(),
-    }).catchError((_) {});
 
     _executeMultiSeatSend(
       giftId: (config['giftId'] ?? "").toString(),
@@ -3408,7 +3368,69 @@ if (_mySeatIndex != null) {
       isLucky: true,
       wonCoins: wonCoins,
       fromCombo: true,
+      existingBurstId: comboBurstId,
     );
+
+    _startComboTimer();
+
+    Future.microtask(() async {
+      try {
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+        final senderRef = db.collection('users').doc(_resolvedUid);
+        batch.set(
+          senderRef,
+          {
+            'coins': FieldValue.increment(netChange),
+            'wealthExp': FieldValue.increment(totalSpend),
+          },
+          SetOptions(merge: true),
+        );
+
+        final Map<String, dynamic> seatGiftIncrements = {};
+        for (final seatIdx in activeTargets) {
+          if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
+            seatGiftIncrements['$seatIdx'] = FieldValue.increment(sendCost);
+            final targetUid = _seatUids[seatIdx] ?? _resolvedUid;
+            batch.set(
+              db.collection('users').doc(targetUid),
+              {
+                'points': FieldValue.increment(ptsPerSeat),
+                'receivedGiftPoints': FieldValue.increment(ptsPerSeat),
+                'giftIncomeLast7Days': FieldValue.increment(ptsPerSeat),
+                'charmExp': FieldValue.increment(ptsPerSeat),
+              },
+              SetOptions(merge: true),
+            );
+          }
+        }
+
+        final roomRef = db.collection('rooms').doc(widget.roomId);
+        if (seatGiftIncrements.isNotEmpty) {
+          batch.set(roomRef, {'seatGifts': seatGiftIncrements}, SetOptions(merge: true));
+        }
+        batch.set(roomRef.collection('events').doc(comboBurstId), {
+          'type': 'gift',
+          'burstId': comboBurstId,
+          'senderId': _resolvedUid,
+          'senderName': _effectiveUserName,
+          'giftId': (config['giftId'] ?? "").toString(),
+          'giftName': giftNameStr,
+          'giftIcon': giftIconStr,
+          'imageAsset': giftAssetStr,
+          'thumbAsset': giftThumbStr,
+          'multiplier': nextCombo,
+          'seats': activeTargets,
+          'totalCost': totalSpend,
+          'isLucky': true,
+          'wonCoins': wonCoins,
+          'luckyMultiplier': wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        await batch.commit();
+      } catch (_) {}
+    });
+    return;
 
     _startComboTimer();
   }
@@ -3478,6 +3500,10 @@ if (_mySeatIndex != null) {
         result.gift.icon,
       );
 
+      final String sharedBurstId = result.burstId.isNotEmpty
+          ? result.burstId
+          : "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
+
       if (!isLucky) {
         _fullscreenAnimStreamController.add(
           FullscreenGiftEvent(
@@ -3486,6 +3512,7 @@ if (_mySeatIndex != null) {
             asset: playAsset,
             giftIcon: result.gift.icon,
             senderName: _effectiveUserName,
+            burstId: sharedBurstId,
           ),
         );
       }
@@ -3504,6 +3531,7 @@ if (_mySeatIndex != null) {
         wonCoins: result.wonCoins,
         luckyMultiplier: isLucky ? result.multiplier : 0,
         fromCombo: false,
+        existingBurstId: sharedBurstId,
       );
     }
   }
@@ -3522,6 +3550,7 @@ if (_mySeatIndex != null) {
     int wonCoins = 0,
     int luckyMultiplier = 0,
     bool fromCombo = false,
+    String existingBurstId = "",
   }) {
     if (targetSeats.isEmpty && !isAll) return;
     _markGiftActiveTemporarily();
@@ -3594,8 +3623,9 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
           ]
         : targetSeats;
     final int broadcastCount = max(1, broadcastSeats.length);
-    final String instantBurstId =
-        "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
+    final String instantBurstId = existingBurstId.isNotEmpty
+        ? existingBurstId
+        : "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
     _lastHandledBurstId = instantBurstId;
     _processedEventIds.add(instantBurstId);
 
