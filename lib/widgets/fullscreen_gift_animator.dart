@@ -8,6 +8,7 @@ class FullscreenGiftEvent {
   final String asset;
   final String giftIcon;
   final String senderName;
+  final String burstId;
 
   FullscreenGiftEvent({
     required this.giftId,
@@ -15,6 +16,7 @@ class FullscreenGiftEvent {
     required this.asset,
     this.giftIcon = "🎁",
     required this.senderName,
+    this.burstId = "",
   });
 }
 
@@ -33,6 +35,10 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
   Timer? _dismissTimer;
   StreamSubscription? _subscription;
 
+  final List<FullscreenGiftEvent> _queue = [];
+  final Set<String> _seenBurstIds = {};
+  bool _isPlayingNow = false;
+
   int _playToken = 0;
   bool _isVideoReady = false;
   bool _useFallbackVisual = false;
@@ -45,7 +51,20 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
     super.initState();
     _subscription = widget.giftStream.listen((event) {
       if (!mounted) return;
-      _playAnimation(event);
+      if (event.burstId.isNotEmpty) {
+        if (_seenBurstIds.contains(event.burstId)) return;
+        _seenBurstIds.add(event.burstId);
+        if (_seenBurstIds.length > 60) {
+          _seenBurstIds.remove(_seenBurstIds.first);
+        }
+      }
+      if (_isPlayingNow) {
+        if (_queue.length < 4) {
+          _queue.add(event);
+        }
+      } else {
+        _playAnimation(event);
+      }
     });
   }
 
@@ -65,12 +84,14 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
     if (oldCtrl != null) {
       oldCtrl.removeListener(_onVideoProgress);
       try {
+        await oldCtrl.pause();
         await oldCtrl.dispose();
       } catch (_) {}
     }
   }
 
   Future<void> _playAnimation(FullscreenGiftEvent event) async {
+    _isPlayingNow = true;
     _playToken++;
     final int currentToken = _playToken;
 
@@ -88,12 +109,11 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
       _useFallbackVisual = false;
       _fallbackImagePath = _toFallbackImage(assetPath);
       _opacity = 1.0;
-      _scale = 0.55;
+      _scale = 0.65;
     });
 
-    Future.delayed(const Duration(milliseconds: 50), () {
-      if (!mounted) return;
-      if (_playToken != currentToken) return;
+    Future.delayed(const Duration(milliseconds: 40), () {
+      if (!mounted || _playToken != currentToken) return;
       setState(() {
         _scale = 1.0;
       });
@@ -103,13 +123,13 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
       setState(() {
         _useFallbackVisual = true;
       });
-      _dismissTimer = Timer(const Duration(milliseconds: 2200), () {
+      _dismissTimer = Timer(const Duration(milliseconds: 2400), () {
         _finishCurrentGift(currentToken);
       });
       return;
     }
 
-    _dismissTimer = Timer(const Duration(seconds: 10), () {
+    _dismissTimer = Timer(const Duration(seconds: 12), () {
       _finishCurrentGift(currentToken);
     });
 
@@ -121,11 +141,7 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
 
       await ctrl.initialize();
 
-      if (!mounted) {
-        await ctrl.dispose();
-        return;
-      }
-      if (_playToken != currentToken) {
+      if (!mounted || _playToken != currentToken) {
         await ctrl.dispose();
         return;
       }
@@ -134,9 +150,9 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
       ctrl.addListener(_onVideoProgress);
 
       final int durMs = ctrl.value.duration.inMilliseconds;
-      if (durMs > 300) {
+      if (durMs > 400) {
         _dismissTimer?.cancel();
-        _dismissTimer = Timer(Duration(milliseconds: durMs + 250), () {
+        _dismissTimer = Timer(Duration(milliseconds: durMs + 450), () {
           _finishCurrentGift(currentToken);
         });
       }
@@ -144,75 +160,59 @@ class _FullscreenGiftAnimatorState extends State<FullscreenGiftAnimator> {
       await ctrl.setLooping(false);
       await ctrl.setVolume(1.0);
       await ctrl.play();
-      await ctrl.setVolume(1.0);
 
-      if (mounted) {
-        if (_playToken == currentToken) {
-          setState(() {
-
-_isVideoReady = true;
-          });
-        }
+      if (mounted && _playToken == currentToken) {
+        setState(() {
+          _isVideoReady = true;
+        });
       }
     } catch (_) {
-      if (mounted) {
-        if (_playToken == currentToken) {
-          setState(() {
-            _isVideoReady = false;
-            _useFallbackVisual = true;
-          });
-          _dismissTimer?.cancel();
-          _dismissTimer = Timer(const Duration(milliseconds: 2200), () {
-            _finishCurrentGift(currentToken);
-          });
-        }
+      if (mounted && _playToken == currentToken) {
+        setState(() {
+          _isVideoReady = false;
+          _useFallbackVisual = true;
+        });
+        _dismissTimer?.cancel();
+        _dismissTimer = Timer(const Duration(milliseconds: 2400), () {
+          _finishCurrentGift(currentToken);
+        });
       }
     }
   }
 
   void _onVideoProgress() {
     final ctrl = _videoController;
-    if (ctrl == null) return;
-    if (!ctrl.value.isInitialized) return;
-
-    if (ctrl.value.isCompleted) {
-      _finishCurrentGift(_playToken);
-      return;
-    }
+    if (ctrl == null || !ctrl.value.isInitialized) return;
 
     final int totalMs = ctrl.value.duration.inMilliseconds;
     final int posMs = ctrl.value.position.inMilliseconds;
 
-    if (totalMs > 200) {
-      if (posMs >= (totalMs - 300)) {
-        if (!ctrl.value.isPlaying) {
-          _finishCurrentGift(_playToken);
-        }
-      }
+    if (totalMs > 500 && posMs >= (totalMs - 120) && !ctrl.value.isPlaying) {
+      _finishCurrentGift(_playToken);
     }
   }
 
   void _finishCurrentGift(int token) {
-    if (!mounted) return;
-    if (token != _playToken) return;
+    if (!mounted || token != _playToken) return;
 
     _dismissTimer?.cancel();
     setState(() {
       _opacity = 0.0;
     });
 
-    Future.delayed(const Duration(milliseconds: 250), () async {
-      if (!mounted) return;
-      if (token != _playToken) return;
+    Future.delayed(const Duration(milliseconds: 220), () async {
+      if (!mounted || token != _playToken) return;
       await _disposeCurrentVideo();
-      if (mounted) {
-        if (token == _playToken) {
-          setState(() {
-            _currentGift = null;
-            _isVideoReady = false;
-            _useFallbackVisual = false;
-          });
-        }
+      if (!mounted || token != _playToken) return;
+      setState(() {
+        _currentGift = null;
+        _isVideoReady = false;
+        _useFallbackVisual = false;
+        _isPlayingNow = false;
+      });
+      if (_queue.isNotEmpty) {
+        final nextEvent = _queue.removeAt(0);
+        _playAnimation(nextEvent);
       }
     });
   }
@@ -221,6 +221,7 @@ _isVideoReady = true;
   void dispose() {
     _subscription?.cancel();
     _dismissTimer?.cancel();
+    _queue.clear();
     _disposeCurrentVideo();
     super.dispose();
   }
@@ -255,11 +256,9 @@ _isVideoReady = true;
     double videoW = 720;
     double videoH = 1280;
     final ctrl = _videoController;
-    if (ctrl != null) {
-      if (ctrl.value.isInitialized) {
-        if (ctrl.value.size.width > 0) videoW = ctrl.value.size.width;
-        if (ctrl.value.size.height > 0) videoH = ctrl.value.size.height;
-      }
+    if (ctrl != null && ctrl.value.isInitialized) {
+      if (ctrl.value.size.width > 0) videoW = ctrl.value.size.width;
+      if (ctrl.value.size.height > 0) videoH = ctrl.value.size.height;
     }
 
     final String activeIcon = _currentGift!.giftIcon;
@@ -268,7 +267,7 @@ _isVideoReady = true;
       child: IgnorePointer(
         ignoring: true,
         child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 220),
           opacity: _opacity,
           child: Stack(
             children: [
@@ -287,14 +286,13 @@ _isVideoReady = true;
                 Center(
                   child: AnimatedScale(
                     scale: _scale,
-                    duration: const Duration(milliseconds: 380),
+                    duration: const Duration(milliseconds: 350),
                     curve: Curves.easeOutBack,
                     child: _fallbackImagePath.isNotEmpty
                         ? ClipRRect(
                             borderRadius: BorderRadius.circular(24),
                             child: Image.asset(
-
-_fallbackImagePath,
+                              _fallbackImagePath,
                               width: 240,
                               height: 240,
                               fit: BoxFit.contain,
