@@ -419,7 +419,7 @@ String _toGiftImageAsset(String path) {
 
     _entryMarqueeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3400),
+      duration: const Duration(milliseconds: 6200),
     );
     _entryMarqueeAnimation = Tween(
       begin: const Offset(1.3, 0.0),
@@ -590,6 +590,7 @@ try {
   void _pushWinnerToMarquee(String text) {
     if (!mounted) return;
     _transientMarqueeTimer?.cancel();
+    _giftPlayingHideTimer?.cancel();
     setState(() {
       _transientMarqueeBanner = text;
     });
@@ -666,14 +667,31 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
     _entryMarqueeController.forward();
   }
 
-  void _showCompactWinBadge(int wonCoins) {
-    if (wonCoins <= 0) return;
+  bool _isGiftPlayingNow = false;
+  Timer? _giftPlayingHideTimer;
+
+  void _markGiftActiveTemporarily() {
     if (!mounted) return;
+    _giftPlayingHideTimer?.cancel();
+    if (!_isGiftPlayingNow) {
+      setState(() => _isGiftPlayingNow = true);
+    }
+    _giftPlayingHideTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) {
+        setState(() => _isGiftPlayingNow = false);
+      }
+    });
+  }
+
+  void _showCompactWinBadge(int wonCoins, {String winnerName = ""}) {
+    if (wonCoins < 1000) return;
+    if (!mounted) return;
+    final String who = winnerName.isNotEmpty ? winnerName : _effectiveUserName;
     _luckyWinToastTimer?.cancel();
     setState(() {
-      _luckyWinToast = "🎉 +$wonCoins Coins Won!";
+      _luckyWinToast = "🏆 $who WON +$wonCoins COINS!";
     });
-    _luckyWinToastTimer = Timer(const Duration(seconds: 2), () {
+    _luckyWinToastTimer = Timer(const Duration(milliseconds: 2800), () {
       if (mounted) setState(() => _luckyWinToast = null);
     });
   }
@@ -1155,11 +1173,10 @@ if (snapshot.exists && snapshot.data() != null) {
           final burst = Map<String, dynamic>.from(data['lastGiftBurst'] as Map);
           final String burstId = (burst['burstId'] ?? '').toString();
           final String bSender = (burst['senderId'] ?? '').toString();
-          final int bTs = (burst['ts'] as num?)?.toInt() ?? 0;
           if (burstId.isNotEmpty &&
+              !_processedEventIds.contains(burstId) &&
               burstId != _lastHandledBurstId &&
-              bSender != _resolvedUid &&
-              bTs >= (_sessionStartMs - 60000)) {
+              bSender != _resolvedUid) {
             _lastHandledBurstId = burstId;
             _processedEventIds.add(burstId);
             _handleIncomingGiftPayload(burst);
@@ -1453,12 +1470,6 @@ _seatUids[i] = uid;
         if (_processedEventIds.contains(burstRef)) continue;
         _processedEventIds.add(burstRef);
 
-        final Timestamp? createdTs = d['createdAt'] as Timestamp?;
-        if (createdTs != null &&
-            createdTs.millisecondsSinceEpoch < _sessionStartMs - 60000) {
-          continue;
-        }
-
         final String senderId = (d['senderId'] ?? '').toString();
         if (senderId == _resolvedUid) continue;
 
@@ -1483,7 +1494,11 @@ _seatUids[i] = uid;
     final int perSeatCost =
         seats.isNotEmpty ? (totalCost ~/ seats.length) : totalCost;
 
-    if (wonCoins >= kMinWinSoundThreshold) {
+    _markGiftActiveTemporarily();
+
+    if (wonCoins >= 1000) {
+      _playLuckyCoinSound();
+      _showCompactWinBadge(wonCoins, winnerName: senderName);
       final String multLabel = luckyMult > 0 ? "${luckyMult}x" : "Lucky";
       _pushWinnerToMarquee(
           "🏆 $senderName won $multLabel ($wonCoins Coins) in $giftName!");
@@ -3307,16 +3322,12 @@ if (_mySeatIndex != null) {
         (config['imageAsset'] ?? _toGiftImageAsset(giftAssetStr)).toString();
     final String giftNameStr = (config['name'] ?? "Gift").toString();
 
-    if (wonCoins > 0) {
-      if (wonCoins >= 100) {
-        _playLuckyCoinSound();
-      }
-      _showCompactWinBadge(wonCoins);
+    if (wonCoins >= 1000) {
+      _playLuckyCoinSound();
+      _showCompactWinBadge(wonCoins, winnerName: _effectiveUserName);
       final int multX = max(1, wonCoins ~/ max(1, unitPrice));
-      if (multX >= 5 || wonCoins >= 500) {
-        _pushWinnerToMarquee(
-            "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
-      }
+      _pushWinnerToMarquee(
+          "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
     }
 
     if (nextCombo == 1 || nextCombo % 5 == 0) {
@@ -3452,13 +3463,12 @@ if (_mySeatIndex != null) {
       final String playAsset = result.gift.playAsset;
       final String thumbAsset = result.gift.imageAsset;
 
-      if (isLucky && result.wonCoins > 0) {
-        _showCompactWinBadge(result.wonCoins);
+      if (isLucky && result.wonCoins >= 1000) {
+        _playLuckyCoinSound();
+        _showCompactWinBadge(result.wonCoins, winnerName: _effectiveUserName);
         final int multX = max(1, result.wonCoins ~/ max(1, result.gift.price));
-        if (multX >= 5 || result.wonCoins >= 500) {
-          _pushWinnerToMarquee(
-              "🏆 $_effectiveUserName won ${multX}x (${result.wonCoins} Coins)!");
-        }
+        _pushWinnerToMarquee(
+            "🏆 $_effectiveUserName won ${multX}x (${result.wonCoins} Coins)!");
       }
 
       _ensureSpeakerLoud();
@@ -3514,6 +3524,7 @@ if (_mySeatIndex != null) {
     bool fromCombo = false,
   }) {
     if (targetSeats.isEmpty && !isAll) return;
+    _markGiftActiveTemporarily();
 
 _addPkPointsForSeats(targetSeats, isAll, cost);
 
@@ -4071,73 +4082,15 @@ const SizedBox(width: 2),
   }
 
   Widget _buildTopLuckyWinnerMarquee() {
-    final bool hasTransient = _transientMarqueeBanner != null &&
-        _transientMarqueeBanner!.trim().isNotEmpty;
-    final String activeBannerText = hasTransient
-        ? _transientMarqueeBanner!
-        : "Announcement: $_effectiveAnnouncement";
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF38260E),
-            Color(0xFF5C3E14),
-            Color(0xFF2B1D0A),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kGoldBright, width: 1.1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.35),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          const Icon(Icons.campaign_rounded, color: kGoldBright, size: 17),
-          const SizedBox(width: 6),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 450),
-              transitionBuilder: (child, anim) {
-                return FadeTransition(
-                  opacity: anim,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0.15, 0.0),
-                      end: Offset.zero,
-                    ).animate(anim),
-                    child: child,
-                  ),
-                );
-              },
-              child: Align(
-                key: ValueKey<String>(activeBannerText),
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  activeBannerText,
-                  style: const TextStyle(
-                    color: Color(0xFFFFF3C4),
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
           GestureDetector(
             onTap: _showRoomMembersSheet,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
               decoration: BoxDecoration(
                 color: kGlassDark.withOpacity(0.95),
                 borderRadius: BorderRadius.circular(12),
@@ -4147,13 +4100,13 @@ const SizedBox(width: 2),
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.people_alt_rounded,
-                      color: kMintLive, size: 13.5),
+                      color: kMintLive, size: 14),
                   const SizedBox(width: 4),
                   Text(
                     "${max(1, _roomMembersList.length)}",
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -5086,7 +5039,7 @@ final int seatIdx = regularStart +
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(10, 4, 12, 4),
                         child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Column(
                               mainAxisSize: MainAxisSize.min,
@@ -5098,54 +5051,14 @@ final int seatIdx = regularStart +
                             ),
                             const SizedBox(width: 8),
                             Expanded(
+                              flex: 6,
                               child: ListView.builder(
                                 controller: _chatScrollController,
                                 physics: const BouncingScrollPhysics(),
                                 padding: const EdgeInsets.only(bottom: 6),
-                                itemCount: filteredMessages.length + 1,
+                                itemCount: filteredMessages.length,
                                 itemBuilder: (context, index) {
-                                  if (index == 0) {
-                                    return Container(
-                                      margin:
-                                          const EdgeInsets.only(bottom: 4.0),
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10.0, vertical: 6.0),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF1F2B3E)
-                                            .withOpacity(0.92),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: kGoldBright.withOpacity(0.75),
-                                          width: 1.0,
-                                        ),
-                                      ),
-                                      child: RichText(
-                                        text: TextSpan(
-                                          children: [
-                                            const TextSpan(
-
-text: "📢 Announcement: ",
-                                              style: TextStyle(
-                                                color: kGoldBright,
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 11.5,
-                                              ),
-                                            ),
-                                            TextSpan(
-                                              text: announcementBody,
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 11.5,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  }
-
-                                  final item = filteredMessages[index - 1];
+                                  final item = filteredMessages[index];
                                   return Align(
                                     alignment: Alignment.centerLeft,
                                     child: Container(
@@ -5187,8 +5100,7 @@ text: "📢 Announcement: ",
                                                 color: item.isSystem
                                                     ? kGoldBright
                                                     : kMintLive,
-
-fontWeight: FontWeight.w900,
+                                                fontWeight: FontWeight.w900,
                                                 fontSize: 12,
                                               ),
                                             ),
@@ -5210,6 +5122,75 @@ fontWeight: FontWeight.w900,
                                 },
                               ),
                             ),
+                            if (!_isGiftPlayingNow) ...[
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 4,
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 4),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFF1F2B3E),
+                                        Color(0xFF111A28),
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: kGoldBright.withOpacity(0.85),
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.4),
+                                        blurRadius: 8,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(Icons.campaign_rounded,
+                                              color: kGoldBright, size: 15),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            "Announcement",
+                                            style: TextStyle(
+                                              color: kGoldBright,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const Divider(
+                                          height: 8, color: Colors.white12),
+                                      Expanded(
+                                        child: SingleChildScrollView(
+                                          physics:
+                                              const BouncingScrollPhysics(),
+                                          child: Text(
+                                            announcementBody,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 11.5,
+                                              height: 1.3,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -5219,45 +5200,95 @@ fontWeight: FontWeight.w900,
                 ),
                 if (_entryBannerText != null)
                   Positioned(
-                    top: 46,
+                    bottom: 66,
                     left: 0,
                     right: 0,
                     child: IgnorePointer(
                       child: SlideTransition(
                         position: _entryMarqueeAnimation,
                         child: Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 5),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF2979FF), Color(0xFF00B0FF)],
+                          child: Transform(
+                            alignment: Alignment.center,
+                            transform: Matrix4.identity()
+                              ..setEntry(3, 2, 0.0015)
+                              ..rotateX(-0.08),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 18, vertical: 8),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF3E2405),
+                                    Color(0xFF8A560B),
+                                    Color(0xFF2B1803),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                    color: const Color(0xFFFFE57F), width: 1.8),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: kGoldBright.withOpacity(0.55),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                  const BoxShadow(
+                                    color: Colors.black87,
+                                    blurRadius: 6,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
                               ),
-                              borderRadius: BorderRadius.circular(20),
-                              border:
-                                  Border.all(color: Colors.white, width: 1.2),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _entryBannerLevel,
-                                  style: const TextStyle(
-                                    color: kGoldBright,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 11.5,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFFFFD700),
+                                          Color(0xFFFF8F00)
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      _entryBannerLevel,
+                                      style: const TextStyle(
+                                        color: Colors.black,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 11,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _entryBannerText!,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    "✨ $_entryBannerText ✨",
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFE57F),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 14,
+                                      letterSpacing: 0.4,
+                                      shadows: [
+                                        Shadow(
+                                          color: Color(0xFF5D3A00),
+                                          offset: Offset(0, 2.5),
+                                          blurRadius: 1,
+                                        ),
+                                        Shadow(
+                                          color: Colors.black,
+                                          offset: Offset(0, 3.5),
+                                          blurRadius: 4,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -5265,34 +5296,45 @@ fontWeight: FontWeight.w900,
                     ),
                   ),
                 if (_luckyWinToast != null)
-                  Positioned(
-                    top: 86,
-                    left: 0,
-                    right: 0,
+                  Positioned.fill(
                     child: IgnorePointer(
                       child: Center(
                         child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 24),
                           padding: const EdgeInsets.symmetric(
-
-horizontal: 16, vertical: 7),
+                              horizontal: 22, vertical: 14),
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFFFD700), Color(0xFFFF8F00)],
-                            ),
+                            color: Colors.black.withOpacity(0.84),
                             borderRadius: BorderRadius.circular(22),
+                            border: Border.all(
+                                color: const Color(0xFFFF1744), width: 2.2),
                             boxShadow: [
                               BoxShadow(
-                                color: kGoldBright.withOpacity(0.55),
-                                blurRadius: 12,
+                                color: const Color(0xFFFF1744).withOpacity(0.65),
+                                blurRadius: 22,
+                                spreadRadius: 3,
                               ),
                             ],
                           ),
                           child: Text(
                             _luckyWinToast!,
+                            textAlign: TextAlign.center,
                             style: const TextStyle(
-                              color: Colors.black,
+                              color: Color(0xFFFF1744),
                               fontWeight: FontWeight.w900,
-                              fontSize: 13.5,
+                              fontSize: 20,
+                              letterSpacing: 0.6,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                                Shadow(
+                                  color: Color(0xFFFFD700),
+                                  blurRadius: 10,
+                                ),
+                              ],
                             ),
                           ),
                         ),
