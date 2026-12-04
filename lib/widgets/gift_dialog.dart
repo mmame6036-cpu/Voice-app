@@ -42,6 +42,7 @@ class GiftSendResult {
   final int totalCost;
   final int wonCoins;
   final int rawGiftCostPerSeat;
+  final String burstId;
 
   GiftSendResult({
     required this.gift,
@@ -51,6 +52,7 @@ class GiftSendResult {
     required this.totalCost,
     this.wonCoins = 0,
     int? rawGiftCostPerSeat,
+    this.burstId = "",
   }) : rawGiftCostPerSeat = rawGiftCostPerSeat ?? (gift.price * multiplier);
 }
 
@@ -501,6 +503,7 @@ Future<void> _sendGift() async {
             totalCost: totalCost,
             wonCoins: wonCoins,
             rawGiftCostPerSeat: fullSeatCost,
+            burstId: burstId,
           ),
         );
       }
