@@ -162,7 +162,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   final List<String> _seatFrames = List.filled(30, 'default');
   final List<int> _seatVipLevels = List.filled(30, 0);
   final List<String> _seatAvatars = List.filled(30, '');
+  final List<int> _seatActiveEmoji = List.filled(30, 0);
+  final List<Timer?> _seatEmojiTimers = List.filled(30, null);
   final Map<String, ImageProvider> _avatarCache = {};
+  late AnimationController _seatEmojiAnimController;
 
   final GlobalKey _roomStackKey = GlobalKey();
   final GlobalKey _giftDockBtnKey = GlobalKey();
@@ -227,6 +230,8 @@ Map<String, dynamic>? _activeRedPacket;
   bool _initialEventsLoaded = false;
   String _lastHandledBurstId = "";
   bool _initialBurstChecked = false;
+  int _lastHandledEmojiTs = 0;
+  bool _initialEmojiChecked = false;
   late final int _sessionStartMs;
 
   final List<CenterFlyingGift> _activeFlyingGifts = [];
@@ -414,6 +419,11 @@ String _toGiftImageAsset(String path) {
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     )..repeat();
+
+    _seatEmojiAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    )..repeat(reverse: true);
 
     _comboRingController = AnimationController(
       vsync: this,
@@ -1168,6 +1178,23 @@ if (snapshot.exists && snapshot.data() != null) {
 
         unawaited(_syncMusicPlayback(music));
 
+        if (data['lastSeatEmoji'] is Map) {
+          final em = data['lastSeatEmoji'] as Map;
+          final int eSeat = (em['seatIndex'] as num?)?.toInt() ?? -1;
+          final int eNum = (em['emoji'] as num?)?.toInt() ?? 0;
+          final String eUid = (em['uid'] ?? '').toString();
+          final int eTs = (em['ts'] as num?)?.toInt() ?? 0;
+          if (!_initialEmojiChecked) {
+            _initialEmojiChecked = true;
+            _lastHandledEmojiTs = eTs;
+          } else if (eTs > _lastHandledEmojiTs && eUid != _resolvedUid) {
+            _lastHandledEmojiTs = eTs;
+            _triggerSeatEmoji(eSeat, eNum);
+          }
+        } else {
+          _initialEmojiChecked = true;
+        }
+
         if (data['lastGiftBurst'] is Map) {
           final burst = Map<String, dynamic>.from(data['lastGiftBurst'] as Map);
           final String burstId = (burst['burstId'] ?? '').toString();
@@ -1596,6 +1623,17 @@ _seatUids[i] = uid;
 
       _agoraService.onStreamMessageCallback = (senderAgoraUid, payload) {
         if (!mounted) return;
+        if (payload['type'] == 'seat_emoji') {
+          final int eSeat = (payload['seatIndex'] as num?)?.toInt() ?? -1;
+          final int eNum = (payload['emoji'] as num?)?.toInt() ?? 0;
+          final String eUid = (payload['uid'] ?? '').toString();
+          final int eTs = (payload['ts'] as num?)?.toInt() ?? 0;
+          if (eUid != _resolvedUid && eTs > _lastHandledEmojiTs) {
+            _lastHandledEmojiTs = eTs;
+            _triggerSeatEmoji(eSeat, eNum);
+          }
+          return;
+        }
         if (payload['type'] == 'seat_leave') {
           final int sIdx = (payload['seatIndex'] as num?)?.toInt() ?? -1;
           final String lUid = (payload['uid'] ?? '').toString();
@@ -1925,6 +1963,161 @@ Offset startPos =
     }).catchError((_) {});
 
     await _agoraService.switchRole(isSpeaker: false);
+  }
+
+  void _triggerSeatEmoji(int seatIndex, int emojiNumber) {
+    if (!mounted || seatIndex < 0 || seatIndex >= 30) return;
+    if (emojiNumber < 1 || emojiNumber > 25) return;
+    _seatEmojiTimers[seatIndex]?.cancel();
+    setState(() {
+      _seatActiveEmoji[seatIndex] = emojiNumber;
+    });
+    _seatEmojiTimers[seatIndex] = Timer(const Duration(seconds: 4), () {
+      if (mounted) {
+        setState(() {
+          _seatActiveEmoji[seatIndex] = 0;
+        });
+      }
+    });
+  }
+
+  void _sendSeatEmoji(int emojiNumber) {
+    if (_mySeatIndex == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("መጀመሪያ ወንበር ላይ ተቀመጥ (Take a seat first to use emojis)"),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    final int seatIdx = _mySeatIndex!;
+    _triggerSeatEmoji(seatIdx, emojiNumber);
+
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    unawaited(_agoraService.sendInstantRoomEvent({
+      'type': 'seat_emoji',
+      'seatIndex': seatIdx,
+      'emoji': emojiNumber,
+      'uid': _resolvedUid,
+      'ts': nowMs,
+    }));
+
+    FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).set({
+      'lastSeatEmoji': {
+        'seatIndex': seatIdx,
+        'emoji': emojiNumber,
+        'uid': _resolvedUid,
+        'ts': nowMs,
+      },
+    }, SetOptions(merge: true)).catchError((_) {});
+  }
+
+  void _showSeatEmojiPicker() {
+    if (_mySeatIndex == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("መጀመሪያ ወንበር ላይ ተቀመጥ (Take a seat first to use emojis)"),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          height: 310,
+          decoration: const BoxDecoration(
+            color: kGlassDark,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border(
+              top: BorderSide(color: kGoldBright, width: 1.5),
+            ),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Row(
+                  children: [
+                    Text("😊", style: TextStyle(fontSize: 18)),
+                    SizedBox(width: 8),
+                    Text(
+                      "Seat Emojis",
+                      style: TextStyle(
+                        color: kGoldBright,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: GridView.builder(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                  itemCount: 25,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 5,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 1.0,
+                  ),
+                  itemBuilder: (context, idx) {
+                    final int emojiNum = idx + 1;
+                    return GestureDetector(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _sendSeatEmoji(emojiNum);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: kGlassCard,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: kGoldBorder.withOpacity(0.55),
+                            width: 1.0,
+                          ),
+                        ),
+                        child: ClipOval(
+                          child: Image.asset(
+                            "assets/emojis/$emojiNum.jpg",
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Center(
+                              child: Text(
+                                "$emojiNum",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   void _showMiniGamesSheet() {
@@ -3766,6 +3959,10 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     _eventsSubscription?.cancel();
     _chatSubscription?.cancel();
     _redPacketSubscription?.cancel();
+    for (final t in _seatEmojiTimers) {
+      t?.cancel();
+    }
+    _seatEmojiAnimController.dispose();
     _speakingWaveController.dispose();
     _comboRingController.dispose();
     _entryMarqueeController.dispose();
@@ -4044,6 +4241,50 @@ Positioned(
                   );
                 },
               ),
+              if (isOccupied && _seatActiveEmoji[index] > 0)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedBuilder(
+                      animation: _seatEmojiAnimController,
+                      builder: (context, child) {
+                        final double t = _seatEmojiAnimController.value;
+                        final double scale = 0.94 + (0.16 * sin(t * pi));
+                        final double angle = 0.14 * sin(t * 2 * pi);
+                        final double dy = -3.0 * sin(t * pi);
+                        return Transform.translate(
+                          offset: Offset(0, dy),
+                          child: Transform.rotate(
+                            angle: angle,
+                            child: Transform.scale(
+                              scale: scale,
+                              child: child,
+                            ),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: kGoldBright.withOpacity(0.65),
+                              blurRadius: 10,
+                              spreadRadius: 1,
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: Image.asset(
+                            "assets/emojis/${_seatActiveEmoji[index]}.jpg",
+                            width: seatDimension,
+                            height: seatDimension,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (isOccupied)
                 Positioned(
                   bottom: -2,
@@ -4648,6 +4889,17 @@ onTap: () async {
                     ),
 
 ),
+                  GestureDetector(
+                    onTap: _showSeatEmojiPicker,
+                    child: const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Icon(
+                        Icons.emoji_emotions_rounded,
+                        color: kGoldBright,
+                        size: 20,
+                      ),
+                    ),
+                  ),
                   GestureDetector(
                     onTap: _sendMessage,
                     child: const Icon(
