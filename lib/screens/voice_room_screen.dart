@@ -18,7 +18,6 @@ import '../widgets/royal_battle_sheet.dart';
 import '../widgets/teen_patti_dialog.dart';
 import '../widgets/lucky_wheel_dialog.dart';
 import 'messages_screen.dart';
-import 'vip_screen.dart';
 import 'level_screen.dart';
 import '../main.dart';
 
@@ -223,7 +222,10 @@ Map<String, dynamic>? _activeRedPacket;
 
   final Set<String> _processedEventIds = {};
   final Set<String> _processedChatIds = {};
+  bool _initialChatLoaded = false;
+  bool _initialEventsLoaded = false;
   String _lastHandledBurstId = "";
+  bool _initialBurstChecked = false;
   late final int _sessionStartMs;
 
   final List<CenterFlyingGift> _activeFlyingGifts = [];
@@ -581,10 +583,6 @@ try {
         }
       }
     } catch (_) {}
-  }
-
-  void _startWinnerMarqueeRotation() {
-    // Top banner defaults to full Announcement; transient events auto-clear after 4s.
   }
 
   void _pushWinnerToMarquee(String text) {
@@ -1173,7 +1171,13 @@ if (snapshot.exists && snapshot.data() != null) {
           final burst = Map<String, dynamic>.from(data['lastGiftBurst'] as Map);
           final String burstId = (burst['burstId'] ?? '').toString();
           final String bSender = (burst['senderId'] ?? '').toString();
-          if (burstId.isNotEmpty &&
+          if (!_initialBurstChecked) {
+            _initialBurstChecked = true;
+            if (burstId.isNotEmpty) {
+              _lastHandledBurstId = burstId;
+              _processedEventIds.add(burstId);
+            }
+          } else if (burstId.isNotEmpty &&
               !_processedEventIds.contains(burstId) &&
               burstId != _lastHandledBurstId &&
               bSender != _resolvedUid) {
@@ -1181,6 +1185,8 @@ if (snapshot.exists && snapshot.data() != null) {
             _processedEventIds.add(burstId);
             _handleIncomingGiftPayload(burst);
           }
+        } else {
+          _initialBurstChecked = true;
         }
 
         if (data['lastSeatRemoval'] is Map) {
@@ -1429,12 +1435,17 @@ _seatUids[i] = uid;
         .snapshots()
         .listen((snap) {
       if (!mounted) return;
+      if (!_initialChatLoaded) {
+        _initialChatLoaded = true;
+        for (final doc in snap.docs) {
+          _processedChatIds.add(doc.id);
+        }
+        return;
+      }
       for (final doc in snap.docs) {
         if (_processedChatIds.contains(doc.id)) continue;
         _processedChatIds.add(doc.id);
         final d = doc.data();
-        final int ts = (d['ts'] as num?)?.toInt() ?? 0;
-        if (ts < _sessionStartMs - 5000) continue;
         final senderUid = (d['senderUid'] ?? '').toString();
         if (senderUid == _resolvedUid) continue;
 
@@ -1460,13 +1471,25 @@ _seatUids[i] = uid;
         .snapshots()
         .listen((snap) {
       if (!mounted) return;
+      if (!_initialEventsLoaded) {
+        _initialEventsLoaded = true;
+        for (final doc in snap.docs) {
+          _processedEventIds.add(doc.id);
+          final d = doc.data();
+          final String burstRef = (d['burstId'] ?? '').toString();
+          if (burstRef.isNotEmpty) {
+            _processedEventIds.add(burstRef);
+          }
+        }
+        return;
+      }
       for (final doc in snap.docs) {
         if (_processedEventIds.contains(doc.id)) continue;
         _processedEventIds.add(doc.id);
 
         final d = doc.data();
         if (d['type'] != 'gift') continue;
-        final String burstRef = (d['burstId'] ?? doc.id).toString();
+        final String burstRef = (d['burstId'] ?? '').toString();
         if (_processedEventIds.contains(burstRef)) continue;
         _processedEventIds.add(burstRef);
 
@@ -1524,9 +1547,7 @@ _seatUids[i] = uid;
       for (final s in seats) {
         final idx = (s as num).toInt();
         if (idx >= 0 && idx < 30) {
-          if (_seats[idx] != null) {
-            _seatGifts[idx] += perSeatCost;
-          }
+
           _triggerCenterGiftAnimation(
             thumb,
             idx,
@@ -3139,14 +3160,8 @@ if (_mySeatIndex != null) {
     });
 
     try {
-      await (_agoraService as dynamic).muteAllRemoteAudioStreams(!nextState);
-    } catch (_) {
-      try {
-        await (_agoraService as dynamic)
-            .engine
-            ?.muteAllRemoteAudioStreams(!nextState);
-      } catch (_) {}
-    }
+      await _agoraService.engine?.muteAllRemoteAudioStreams(!nextState);
+    } catch (_) {}
 
     try {
       final double targetVol = nextState
@@ -3378,14 +3393,20 @@ if (_mySeatIndex != null) {
         final db = FirebaseFirestore.instance;
         final batch = db.batch();
         final senderRef = db.collection('users').doc(_resolvedUid);
-        batch.set(
-          senderRef,
-          {
-            'coins': FieldValue.increment(netChange),
-            'wealthExp': FieldValue.increment(totalSpend),
-          },
-          SetOptions(merge: true),
-        );
+        await db.runTransaction((tx) async {
+          final snap = await tx.get(senderRef);
+          final int currentDbCoins =
+              (snap.data()?['coins'] as num?)?.toInt() ?? 0;
+          if (currentDbCoins < totalSpend) return;
+          tx.set(
+            senderRef,
+            {
+              'coins': currentDbCoins + netChange,
+              'wealthExp': FieldValue.increment(totalSpend),
+            },
+            SetOptions(merge: true),
+          );
+        });
 
         final Map<String, dynamic> seatGiftIncrements = {};
         for (final seatIdx in activeTargets) {
@@ -3430,9 +3451,6 @@ if (_mySeatIndex != null) {
         await batch.commit();
       } catch (_) {}
     });
-    return;
-
-    _startComboTimer();
   }
 
   void _openGiftSheet({int? preselectSeat}) async {
@@ -3578,7 +3596,7 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
         for (int i = 0; i < _totalSeats; i++) {
           if (_seats[i] != null) {
             anyOccupied = true;
-            _seatGifts[i] += cost;
+
             for (int b = 0; b < burstCount; b++) {
               _triggerCenterGiftAnimation(
                 imageAsset,
@@ -3600,9 +3618,7 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
       } else {
         for (final seatIdx in targetSeats) {
           if (seatIdx >= 0 && seatIdx < 30) {
-            if (_seats[seatIdx] != null) {
-              _seatGifts[seatIdx] += cost;
-            }
+
             for (int b = 0; b < burstCount; b++) {
               _triggerCenterGiftAnimation(
                 imageAsset,
@@ -3726,6 +3742,8 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached && !_hasCleanedUp) {
       _cleanupAndLeave();
+    } else if (state == AppLifecycleState.resumed && !_hasCleanedUp) {
+      _syncMyRoomPresence();
     }
   }
 
