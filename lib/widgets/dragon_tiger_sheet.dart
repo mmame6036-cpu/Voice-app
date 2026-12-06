@@ -93,7 +93,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   static const int kTotalCycleMs =
       kBettingDurationMs + kRevealDurationMs + kSettlementDurationMs;
 
-  final List<int> _chips = const [100, 500, 1000, 5000, 10000, 50000];
+  final List<int> _chips = const [100, 500, 1000, 2000, 5000, 10000, 50000, 100000, 1000000];
   int _selectedChip = 100;
   final Random _rng = Random();
 
@@ -126,12 +126,10 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   int _pendingTie = 0;
   int _pendingTiger = 0;
 
-  int _queuedDragon = 0;
-  int _queuedTie = 0;
-  int _queuedTiger = 0;
-  String _queuedRoundId = "";
-  Timer? _betFlushTimer;
-  bool _isFlushingBet = false;
+  Future<void> _betSerialQueue = Future.value();
+  int _inFlightBatches = 0;
+  int _betSeq = 0;
+  String _recordedTaskRoundId = "";
 
   int _prevBetDragon = 0;
   int _prevBetTie = 0;
@@ -298,9 +296,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     final bool roundChanged = nextRoundId != _roundId;
 
     if (roundChanged) {
-      if (_queuedRoundId.isNotEmpty) {
-        _flushQueuedBets();
-      }
       final int prevTotal =
           _effectiveMyDragon + _effectiveMyTie + _effectiveMyTiger;
       if (prevTotal > 0) {
@@ -320,7 +315,9 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       _pendingDragon = 0;
       _pendingTie = 0;
       _pendingTiger = 0;
-      _pendingCoinsSpend = 0;
+      if (_inFlightBatches == 0) {
+        _pendingCoinsSpend = 0;
+      }
       _dragonCard = null;
       _tigerCard = null;
       _winner = null;
@@ -407,9 +404,12 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   }
 
   int _nearestChipValue(int amount) {
+    if (amount >= 1000000) return 1000000;
+    if (amount >= 100000) return 100000;
     if (amount >= 50000) return 50000;
     if (amount >= 10000) return 10000;
     if (amount >= 5000) return 5000;
+    if (amount >= 2000) return 2000;
     if (amount >= 1000) return 1000;
     if (amount >= 500) return 500;
     return 100;
@@ -577,11 +577,8 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     if (_isSettlingMyBet || _resolvedUid.isEmpty || roundId.isEmpty) return;
     if (_lastSettledRound == roundId) return;
 
-    // Ensure any queued bets for this round are flushed first
-    if (_queuedRoundId == roundId &&
-        (_queuedDragon > 0 || _queuedTie > 0 || _queuedTiger > 0)) {
-      await _flushQueuedBets();
-    }
+    // Wait for all serial bet transactions in flight to finish before settling
+    await _betSerialQueue;
 
     final int totalLocalBet =
         _effectiveMyDragon + _effectiveMyTie + _effectiveMyTiger;
@@ -775,8 +772,17 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     });
   }
 
-  // Zero-Latency Batched Bet Placement:
-  // Players can tap rapidly or bet their ENTIRE balance (All-In) without any transaction collision or bounce-back!
+  String _getDailyResetCycleKey() {
+    final cycleNow = DateTime.now().toUtc().add(const Duration(hours: 6));
+    final String y = cycleNow.year.toString();
+    final String m = cycleNow.month.toString().padLeft(2, '0');
+    final String d = cycleNow.day.toString().padLeft(2, '0');
+    return "$y-$m-$d";
+  }
+
+  // Exact-Amount Serial FIFO Bet Placement:
+  // Every single coin bet (1000, 2000, 3000, 100000, 1000000...) is recorded 100% intact
+  // with zero partial refunds and zero cross-player contention!
   void _placeBet(String side, {int? customAmount}) {
     if (_roundId.isEmpty) {
       _syncToCurrentGlobalRound();
@@ -791,117 +797,138 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       return;
     }
 
+    final int betAmount = customAmount ?? _selectedChip;
+    if (betAmount <= 0) return;
+
     final int avail = _effectiveCoins;
-    if (avail <= 0) {
+    if (avail < betAmount) {
       _showNotice("Insufficient coins balance!");
       return;
     }
 
-    // If user selected a chip larger than remaining coins (e.g. betting their entire balance),
-    // allow betting up to `avail` so they can spend 100% of their coins cleanly!
-    final int requested = customAmount ?? _selectedChip;
-    final int betAmount = requested <= avail ? requested : avail;
-
+    final String targetRound = _roundId;
     HapticFeedback.lightImpact();
     _launchFlyingCoin(side, _nearestChipValue(betAmount));
 
     setState(() {
+      _inFlightBatches += 1;
       _pendingCoinsSpend += betAmount;
       if (side == "dragon") _pendingDragon += betAmount;
       if (side == "tie") _pendingTie += betAmount;
       if (side == "tiger") _pendingTiger += betAmount;
     });
 
-    if (_queuedRoundId.isNotEmpty && _queuedRoundId != _roundId) {
-      _queuedDragon = 0;
-      _queuedTie = 0;
-      _queuedTiger = 0;
+    _betSeq += 1;
+    final String txKey =
+        "${targetRound}_${_resolvedUid}_${_betSeq}_${DateTime.now().microsecondsSinceEpoch}";
+    final bool shouldCountRoundForTask = _recordedTaskRoundId != targetRound;
+    if (shouldCountRoundForTask) {
+      _recordedTaskRoundId = targetRound;
     }
-    _queuedRoundId = _roundId;
-    if (side == "dragon") _queuedDragon += betAmount;
-    if (side == "tie") _queuedTie += betAmount;
-    if (side == "tiger") _queuedTiger += betAmount;
 
-    _betFlushTimer?.cancel();
-    _betFlushTimer = Timer(const Duration(milliseconds: 120), _flushQueuedBets);
-  }
+    _betSerialQueue = _betSerialQueue.then((_) async {
+      try {
+        final db = FirebaseFirestore.instance;
+        final userRef = db.collection('users').doc(_resolvedUid);
+        final roundRef = _globalGameDoc.collection('rounds').doc(targetRound);
+        final betRef = roundRef.collection('bets').doc(_resolvedUid);
+        final String cycleKey = _getDailyResetCycleKey();
 
-  Future<void> _flushQueuedBets() async {
-    if (_isFlushingBet) return;
-    final int dAmt = _queuedDragon;
-    final int tieAmt = _queuedTie;
-    final int tAmt = _queuedTiger;
-    final String targetRound = _queuedRoundId;
-    final int totalAmt = dAmt + tieAmt + tAmt;
+        // 1. Atomic transaction ONLY on user's own documents (zero contention with other players!)
+        await db.runTransaction((tx) async {
+          final userSnap = await tx.get(userRef);
+          final uData = userSnap.data() ?? <String, dynamic>{};
+          final int liveDbCoins = (uData['coins'] as num?)?.toInt() ?? 0;
 
-    if (totalAmt <= 0 || targetRound.isEmpty || _resolvedUid.isEmpty) return;
+          if (liveDbCoins < betAmount) {
+            throw Exception("Insufficient coins balance!");
+          }
 
-    _queuedDragon = 0;
-    _queuedTie = 0;
-    _queuedTiger = 0;
-    _isFlushingBet = true;
+          final betSnap = await tx.get(betRef);
+          final bData = betSnap.data() ?? <String, dynamic>{};
+          final List appliedKeys =
+              bData['appliedBetKeys'] is List ? bData['appliedBetKeys'] as List : [];
+          if (appliedKeys.contains(txKey)) {
+            return;
+          }
 
-    try {
-      final db = FirebaseFirestore.instance;
-      final batch = db.batch();
-      final userRef = db.collection('users').doc(_resolvedUid);
-      final roundRef = _globalGameDoc.collection('rounds').doc(targetRound);
-      final betRef = roundRef.collection('bets').doc(_resolvedUid);
+          final Map<String, dynamic> userUpdates = {
+            'coins': liveDbCoins - betAmount,
+          };
+          if (shouldCountRoundForTask) {
+            final String storedDate =
+                (uData['playedDragonDate'] ?? '').toString();
+            final int prevPlays = storedDate == cycleKey
+                ? ((uData['todayDragonPlays'] as num?)?.toInt() ?? 0)
+                : 0;
+            userUpdates['playedDragonDate'] = cycleKey;
+            userUpdates['todayDragonPlays'] = prevPlays + 1;
+          }
+          tx.set(userRef, userUpdates, SetOptions(merge: true));
 
-      batch.set(
-        userRef,
-        {'coins': FieldValue.increment(-totalAmt)},
-        SetOptions(merge: true),
-      );
-
-      final Map<String, dynamic> potUpdates = {
-        'roundId': targetRound,
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (dAmt > 0) potUpdates['potDragon'] = FieldValue.increment(dAmt);
-      if (tieAmt > 0) potUpdates['potTie'] = FieldValue.increment(tieAmt);
-      if (tAmt > 0) potUpdates['potTiger'] = FieldValue.increment(tAmt);
-      batch.set(roundRef, potUpdates, SetOptions(merge: true));
-
-      final Map<String, dynamic> betUpdates = {
-        'uid': _resolvedUid,
-        'name': _resolvedName,
-        'numericId': _resolvedNumericId,
-        'roomId': widget.roomId,
-        'paid': false,
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (dAmt > 0) betUpdates['dragon'] = FieldValue.increment(dAmt);
-      if (tieAmt > 0) betUpdates['tie'] = FieldValue.increment(tieAmt);
-      if (tAmt > 0) betUpdates['tiger'] = FieldValue.increment(tAmt);
-      batch.set(betRef, betUpdates, SetOptions(merge: true));
-
-      await batch.commit();
-
-      if (mounted) {
-        setState(() {
-          _pendingCoinsSpend = max(0, _pendingCoinsSpend - totalAmt);
-          _pendingDragon = max(0, _pendingDragon - dAmt);
-          _pendingTie = max(0, _pendingTie - tieAmt);
-          _pendingTiger = max(0, _pendingTiger - tAmt);
+          final Map<String, dynamic> betUpdates = {
+            'uid': _resolvedUid,
+            'name': _resolvedName,
+            'numericId': _resolvedNumericId,
+            'roomId': widget.roomId,
+            'appliedBetKeys': FieldValue.arrayUnion([txKey]),
+            'updatedAt': FieldValue.serverTimestamp(),
+          };
+          if (bData['paid'] != true) {
+            betUpdates['paid'] = false;
+          }
+          betUpdates[side] = FieldValue.increment(betAmount);
+          tx.set(betRef, betUpdates, SetOptions(merge: true));
         });
+
+        // 2. Increment public arena pot independently so high traffic never rolls back user's bet
+        roundRef.set({
+          'roundId': targetRound,
+          if (side == "dragon") 'potDragon': FieldValue.increment(betAmount),
+          if (side == "tie") 'potTie': FieldValue.increment(betAmount),
+          if (side == "tiger") 'potTiger': FieldValue.increment(betAmount),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true)).catchError((_) {});
+
+        if (mounted) {
+          setState(() {
+            _inFlightBatches = max(0, _inFlightBatches - 1);
+            _pendingCoinsSpend = max(0, _pendingCoinsSpend - betAmount);
+            if (targetRound == _roundId) {
+              if (side == "dragon") {
+                _pendingDragon = max(0, _pendingDragon - betAmount);
+              }
+              if (side == "tie") {
+                _pendingTie = max(0, _pendingTie - betAmount);
+              }
+              if (side == "tiger") {
+                _pendingTiger = max(0, _pendingTiger - betAmount);
+              }
+            }
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _inFlightBatches = max(0, _inFlightBatches - 1);
+            _pendingCoinsSpend = max(0, _pendingCoinsSpend - betAmount);
+            if (targetRound == _roundId) {
+              if (side == "dragon") {
+                _pendingDragon = max(0, _pendingDragon - betAmount);
+              }
+              if (side == "tie") {
+                _pendingTie = max(0, _pendingTie - betAmount);
+              }
+              if (side == "tiger") {
+                _pendingTiger = max(0, _pendingTiger - betAmount);
+              }
+            }
+          });
+          final msg = e.toString().replaceFirst('Exception: ', '');
+          _showNotice(msg.isNotEmpty ? msg : "Bet failed, please try again.");
+        }
       }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _pendingCoinsSpend = max(0, _pendingCoinsSpend - totalAmt);
-          _pendingDragon = max(0, _pendingDragon - dAmt);
-          _pendingTie = max(0, _pendingTie - tieAmt);
-          _pendingTiger = max(0, _pendingTiger - tAmt);
-        });
-        _showNotice("Network busy, please tap again.");
-      }
-    } finally {
-      _isFlushingBet = false;
-      if (_queuedDragon > 0 || _queuedTie > 0 || _queuedTiger > 0) {
-        _flushQueuedBets();
-      }
-    }
+    });
   }
 
   void _repeatPreviousRound() {
@@ -968,7 +995,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   @override
   void dispose() {
-    _betFlushTimer?.cancel();
     _roundDocSub?.cancel();
     _metaDocSub?.cancel();
     _userSub?.cancel();
@@ -1005,9 +1031,12 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   }
 
   Color _chipColor(int val) {
+    if (val >= 1000000) return const Color(0xFFEF4444);
+    if (val >= 100000) return const Color(0xFFD97706);
     if (val >= 50000) return const Color(0xFFEC4899);
     if (val >= 10000) return const Color(0xFF8B5CF6);
     if (val >= 5000) return const Color(0xFF06B6D4);
+    if (val >= 2000) return const Color(0xFF10B981);
     if (val >= 1000) return const Color(0xFF3B82F6);
     if (val >= 500) return const Color(0xFFF59E0B);
     return const Color(0xFF22C55E);
@@ -1282,14 +1311,17 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   Widget _buildSettlementModal() {
     final int totalMyBet =
         _effectiveMyDragon + _effectiveMyTie + _effectiveMyTiger;
-    String winTitle = "Tie Win";
-    IconData emblem = Icons.balance_rounded;
+    String winTitle = "Drawing Result...";
+    IconData emblem = Icons.hourglass_top_rounded;
     if (_winner == "dragon") {
       winTitle = "Dragon Win";
       emblem = Icons.local_fire_department_rounded;
     } else if (_winner == "tiger") {
       winTitle = "Tiger Win";
       emblem = Icons.bolt_rounded;
+    } else if (_winner == "tie") {
+      winTitle = "Tie Win";
+      emblem = Icons.balance_rounded;
     }
 
     return Container(
@@ -1861,9 +1893,11 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                           ),
                           const SizedBox(width: 4),
                           Expanded(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: _chips.map((chipVal) {
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: _chips.map((chipVal) {
                                 final bool selected = _selectedChip == chipVal;
                                 return Listener(
                                   behavior: HitTestBehavior.opaque,
@@ -1875,6 +1909,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                                   },
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 120),
+                                    margin: const EdgeInsets.symmetric(horizontal: 2.5),
                                     width: selected ? 44 : 38,
                                     height: selected ? 44 : 38,
                                     child: Stack(
@@ -1906,6 +1941,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                                   ),
                                 );
                               }).toList(),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 4),
