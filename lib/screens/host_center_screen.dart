@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/room_session_manager.dart';
 import 'points_wallet_screen.dart';
+import 'task_screen.dart';
 import 'vip_screen.dart';
 
 bool _gt(num a, num b) {
@@ -45,29 +47,47 @@ class _HostCenterScreenState extends State {
   String _ownedAgencyId = "";
   String _ownedAgencyName = "";
   Timer? _clockTicker;
+  int _sessionExtraSeconds = 0;
+  String _trackedDateKey = "";
 
+  // Synchronized 100% with TaskScreen 2-Hour Tiers (L -> S)
   static const List _hostPolicyTiers = [
     {"level": "S", "req": 50000000, "reward": 180000, "maxHours": 2},
-    {"level": "A", "req": 20000000, "reward": 90000, "maxHours": 2},
-    {"level": "B", "req": 10000000, "reward": 75000, "maxHours": 2},
-    {"level": "C", "req": 7000000, "reward": 54000, "maxHours": 2},
-    {"level": "D", "req": 4000000, "reward": 43000, "maxHours": 2},
-    {"level": "E", "req": 2000000, "reward": 27000, "maxHours": 2},
-    {"level": "F", "req": 1200000, "reward": 18000, "maxHours": 2},
-    {"level": "G", "req": 900000, "reward": 13500, "maxHours": 2},
-    {"level": "H", "req": 300000, "reward": 5000, "maxHours": 2},
-    {"level": "I", "req": 150000, "reward": 3000, "maxHours": 2},
-    {"level": "J", "req": 50000, "reward": 1200, "maxHours": 2},
-    {"level": "K", "req": 24000, "reward": 600, "maxHours": 2},
+    {"level": "A", "req": 30000000, "reward": 150000, "maxHours": 2},
+    {"level": "B", "req": 15000000, "reward": 120000, "maxHours": 2},
+    {"level": "C", "req": 7000000, "reward": 90000, "maxHours": 2},
+    {"level": "D", "req": 4000000, "reward": 75000, "maxHours": 2},
+    {"level": "E", "req": 2000000, "reward": 54000, "maxHours": 2},
+    {"level": "F", "req": 1200000, "reward": 43000, "maxHours": 2},
+    {"level": "G", "req": 900000, "reward": 27000, "maxHours": 2},
+    {"level": "H", "req": 300000, "reward": 18000, "maxHours": 2},
+    {"level": "I", "req": 150000, "reward": 10000, "maxHours": 2},
+    {"level": "J", "req": 50000, "reward": 5000, "maxHours": 2},
+    {"level": "K", "req": 24000, "reward": 2500, "maxHours": 2},
     {"level": "L", "req": 0, "reward": 500, "maxHours": 2},
   ];
 
   @override
   void initState() {
     super.initState();
+    _trackedDateKey = _getTodayDateKey();
     _checkOwnedAgency();
     _clockTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
+      if (!mounted) return;
+      final nowKey = _getTodayDateKey();
+      if (_trackedDateKey != nowKey) {
+        setState(() {
+          _trackedDateKey = nowKey;
+          _sessionExtraSeconds = 0;
+        });
+        return;
+      }
+      final mgr = RoomSessionManager.instance;
+      if (mgr.hasActiveRoom && mgr.seatedIndex != null && !mgr.isMuted) {
+        setState(() {
+          _sessionExtraSeconds += 1;
+        });
+      } else {
         setState(() {});
       }
     });
@@ -102,7 +122,7 @@ class _HostCenterScreenState extends State {
     super.dispose();
   }
 
-  // App 24-hour day resets at 9:00 PM EAT (ማታ 3:00) == 18:00 UTC
+  // App 24-hour day resets at 9:00 PM EAT (21:00 EAT == 18:00 UTC)
   DateTime _getAppCycleNow() {
     return DateTime.now().toUtc().add(const Duration(hours: 6));
   }
@@ -133,7 +153,7 @@ class _HostCenterScreenState extends State {
     return "$m.$d - $m.$d";
   }
 
-String _getFormattedTime() {
+  String _getFormattedTime() {
     final now = DateTime.now().toUtc().add(const Duration(hours: 3));
     final String h = now.hour.toString().padLeft(2, '0');
     final String min = now.minute.toString().padLeft(2, '0');
@@ -155,6 +175,13 @@ String _getFormattedTime() {
       }
     }
     return NetworkImage(avatarUrl);
+  }
+
+  bool _isFaceVerified(Map userData) {
+    if (userData['isFaceVerified'] != true) return false;
+    if (userData['faceLivenessPassed'] != true) return false;
+    final String photo = (userData['facePhotoUrl'] ?? '').toString().trim();
+    return photo.isNotEmpty;
   }
 
   Map _calculateTier(int giftIncome7Days) {
@@ -196,109 +223,154 @@ String _getFormattedTime() {
     }
 
     return {
-      "currentReward": 0,
-      "nextReward": 600,
+      "currentReward": 500,
+      "nextReward": 2500,
       "nextReq": 24000,
       "stillNeed": (24000 - giftIncome7Days).clamp(0, 24000),
       "progress": (giftIncome7Days / 24000.0).clamp(0.0, 1.0),
-      "level": "None",
+      "level": "L",
     };
+  }
+
+  void _openTaskCenterForBiometricOrSalary() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const TaskScreen()),
+    );
   }
 
   Future _claimDailyMicReward({
     required int liveMinutesToday,
-    required int currentHourlyIncome,
+    required int currentTwoHourReward,
     required String currentLevel,
-    required String lastClaimDate,
+    required bool isStarterPeriod,
+    required bool alreadyClaimedToday,
+    required bool faceVerified,
   }) async {
     final user = currentUser;
     if (user == null) return;
 
+    if (!faceVerified) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Please complete Face Verification in Task Center first."),
+        ),
+      );
+      _openTaskCenterForBiometricOrSalary();
+      return;
+    }
+
     final String todayKey = _getTodayDateKey();
-    if (lastClaimDate == todayKey) {
+    if (alreadyClaimedToday) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text("Today's mic reward has already been claimed.")),
+            content: Text("Today's activity salary has already been claimed.")),
       );
       return;
     }
 
-    if (_lt(liveMinutesToday, 60)) {
+    final int requiredMinutes = isStarterPeriod ? 60 : 120;
+    if (_lt(liveMinutesToday, requiredMinutes)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text("Minimum 60 mic minutes required today to claim.")),
+        SnackBar(
+            content: Text(
+                "Minimum $requiredMinutes mic minutes required today to claim.")),
       );
       return;
     }
 
-    int qualifiedHours = liveMinutesToday ~/ 60;
-    if (_gt(qualifiedHours, 2)) {
-      qualifiedHours = 2;
-    }
-
-    int rewardPoints = currentHourlyIncome * qualifiedHours;
-    if (currentLevel == "L") {
-      if (qualifiedHours == 1) {
-        rewardPoints = 2000;
-      } else {
-        rewardPoints = 3000;
-      }
-    }
+    final int rewardPoints =
+        isStarterPeriod ? (currentTwoHourReward < 1000 ? 1000 : currentTwoHourReward) : currentTwoHourReward;
+    final String sharedTaskKey = "${todayKey}_tier_activity_salary";
 
     setState(() {
       _isClaimingReward = true;
     });
 
     try {
-      final batch = FirebaseFirestore.instance.batch();
-      final userRef =
-          FirebaseFirestore.instance.collection('users').doc(user.uid);
-      final hostRef =
-          FirebaseFirestore.instance.collection('hosts').doc(user.uid);
+      final db = FirebaseFirestore.instance;
+      final userRef = db.collection('users').doc(user.uid);
+      final hostRef = db.collection('hosts').doc(user.uid);
       final recordRef = hostRef.collection('live_records').doc(todayKey);
+      final txRef = db.collection('point_transactions').doc();
 
-      batch.set(
-        userRef,
-        {
-          'points': _d(FieldValue.increment(rewardPoints)),
-          'lastMicClaimDate': _d(todayKey),
-        },
-        SetOptions(merge: true),
-      );
+      await db.runTransaction((tx) async {
+        final uSnap = await tx.get(userRef);
+        final uData = uSnap.data() ?? {};
+        final claimedMap = uData['claimedTaskKeys'] is Map
+            ? uData['claimedTaskKeys'] as Map
+            : {};
 
-batch.set(
-        hostRef,
-        {
-          'baseSalaryPoints': _d(FieldValue.increment(rewardPoints)),
-          'lastMicClaimDate': _d(todayKey),
-          'updatedAt': _d(FieldValue.serverTimestamp()),
-        },
-        SetOptions(merge: true),
-      );
+        if (uData['lastMicClaimDate'] == todayKey ||
+            claimedMap[sharedTaskKey] == true) {
+          throw Exception("Already claimed today.");
+        }
 
-      batch.set(
-        recordRef,
-        {
-          'startTime': _d(todayKey),
-          'endTime': _d(_getFormattedTime()),
-          'durationMinutes': _d(liveMinutesToday),
-          'pointsEarned': _d(rewardPoints),
+        final bool isNewTaskDay = uData['lastTaskDate'] != todayKey;
+
+        tx.set(
+          userRef,
+          {
+            'points': _d(FieldValue.increment(rewardPoints)),
+            'charmExp': _d(FieldValue.increment(rewardPoints)),
+            'lastMicClaimDate': _d(todayKey),
+            'lastTaskDate': _d(todayKey),
+            'claimedTaskKeys.$sharedTaskKey': _d(true),
+            'todayTaskPoints': isNewTaskDay
+                ? _d(rewardPoints)
+                : _d(FieldValue.increment(rewardPoints)),
+            'weekTaskPoints': _d(FieldValue.increment(rewardPoints)),
+          },
+          SetOptions(merge: true),
+        );
+
+        tx.set(
+          hostRef,
+          {
+            'baseSalaryPoints': _d(FieldValue.increment(rewardPoints)),
+            'lastMicClaimDate': _d(todayKey),
+            'updatedAt': _d(FieldValue.serverTimestamp()),
+          },
+          SetOptions(merge: true),
+        );
+
+        tx.set(
+          recordRef,
+          {
+            'dateKey': _d(todayKey),
+            'startTime': _d(todayKey),
+            'endTime': _d(_getFormattedTime()),
+            'durationMinutes': _d(liveMinutesToday),
+            'pointsEarned': _d(rewardPoints),
+            'createdAt': _d(FieldValue.serverTimestamp()),
+          },
+          SetOptions(merge: true),
+        );
+
+        tx.set(txRef, {
+          'userUid': _d(user.uid),
+          'senderUid': _d('SYSTEM_HOST_SALARY'),
+          'type': _d('HOST_ACTIVITY_SALARY'),
+          'taskTitle': _d('Host Activity Salary ($currentLevel)'),
+          'points': _d(rewardPoints),
+          'coins': _d(0),
           'createdAt': _d(FieldValue.serverTimestamp()),
-        },
-        SetOptions(merge: true),
-      );
-
-      await batch.commit();
+        });
+      });
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Claimed +$rewardPoints Base Salary Points!")),
+          SnackBar(
+            backgroundColor: const Color(0xFF107C41),
+            content: Text("Claimed +$rewardPoints Activity Salary Points!"),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
+        final msg = e.toString().replaceFirst('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Claim failed: $e")),
+          SnackBar(content: Text("Claim notice: $msg")),
         );
       }
     } finally {
@@ -337,7 +409,7 @@ batch.set(
               ),
               const SizedBox(height: 14),
               const Text(
-                "Host Policy & Hourly Reward Rules",
+                "Host Policy & Activity Reward Rules",
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -360,7 +432,7 @@ batch.set(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "New Host First Week Base Salary",
+                            "New Host First Week Starter Period",
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -369,22 +441,20 @@ batch.set(
                           ),
                           SizedBox(height: 4),
                           Text(
-                            "Income Requirement: None\n"
-                            "• On mic for 1 hour: 2,000 Points\n"
-                            "• On mic for 2 hours: 3,000 Points\n"
-                            "• Daily Reset Time: 9:00 PM EAT (3:00 ማታ)",
+                            "• First 7 Days: 1 hour on mic daily unlocks Starter Reward + 8,000 Bonus in Task Center.\n"
+                            "• After Day 7: Switches permanently to 2 hours daily based on 7-Day Gift Income.\n"
+                            "• Daily Reset Time: 9:00 PM EAT (21:00 EAT).",
                             style: TextStyle(
                                 fontSize: 11.5,
                                 color: Colors.black87,
-
-height: 1.4),
+                                height: 1.4),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      "Ordinary Host Hourly Reward Table",
+                      "Ordinary Host 2-Hour Reward Table",
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -421,14 +491,14 @@ height: 1.4),
                               ),
                               Padding(
                                 padding: EdgeInsets.all(8),
-                                child: Text("Reward /h",
+                                child: Text("Reward /2h",
                                     style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 11)),
                               ),
                               Padding(
                                 padding: EdgeInsets.all(8),
-                                child: Text("Max Daily",
+                                child: Text("Daily Goal",
                                     style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 11)),
@@ -455,10 +525,9 @@ height: 1.4),
                                   child: Text(reqLabel,
                                       style: const TextStyle(fontSize: 11)),
                                 ),
-
-Padding(
+                                Padding(
                                   padding: const EdgeInsets.all(8),
-                                  child: Text("${t['reward']} /h",
+                                  child: Text("${t['reward']} /2h",
                                       style: const TextStyle(
                                           fontSize: 11,
                                           color: Color(0xFFD49B42),
@@ -505,13 +574,16 @@ Padding(
 
               if (inputId.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Please enter Agent / Agency ID.")),
+                  const SnackBar(
+                      content: Text("Please enter Agent / Agency ID.")),
                 );
                 return;
               }
               if (fullName.isEmpty || phone.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Please fill Full Name and Phone Number.")),
+                  const SnackBar(
+                      content:
+                          Text("Please fill Full Name and Phone Number.")),
                 );
                 return;
               }
@@ -522,7 +594,8 @@ Padding(
 
               try {
                 final db = FirebaseFirestore.instance;
-                final agencyDoc = await db.collection('agencies').doc(inputId).get();
+                final agencyDoc =
+                    await db.collection('agencies').doc(inputId).get();
 
                 if (!agencyDoc.exists) {
                   if (mounted) {
@@ -540,7 +613,8 @@ Padding(
                 final String agencyName =
                     (agencyData['name'] ?? agencyData['agencyName'] ?? inputId)
                         .toString();
-                String ownerUid = (agencyData['ownerUid'] ?? '').toString().trim();
+                String ownerUid =
+                    (agencyData['ownerUid'] ?? '').toString().trim();
                 final int ownerNumId =
                     (agencyData['ownerNumericId'] as num?)?.toInt() ??
                         (int.tryParse(inputId) ?? 0);
@@ -560,7 +634,8 @@ Padding(
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                          content: Text("Agency owner account not linked yet.")),
+                          content:
+                              Text("Agency owner account not linked yet.")),
                     );
                   }
                   setDialogState(() {
@@ -575,7 +650,8 @@ Padding(
                 final int appNumericId =
                     (appData['numericId'] as num?)?.toInt() ?? 0;
                 final String appAvatar =
-                    (appData['avatarUrl'] ?? appData['photoURL'] ?? '').toString();
+                    (appData['avatarUrl'] ?? appData['photoURL'] ?? '')
+                        .toString();
 
                 final ownerSnap =
                     await db.collection('users').doc(ownerUid).get();
@@ -607,11 +683,10 @@ Padding(
                   'createdAt': FieldValue.serverTimestamp(),
                 });
 
-                // Send interactive Agree / Reject form message directly into Agent's Direct Chat
                 final ids = [currentUser!.uid, ownerUid]..sort();
                 final String chatId = "${ids[0]}_${ids[1]}";
                 final String summaryText =
-                    "📋 Host Application Form ($fullName • ID: $appNumericId) for $agencyName";
+                    "Host Application Form ($fullName • ID: $appNumericId) for $agencyName";
 
                 final chatRef = db.collection('direct_chats').doc(chatId);
                 await chatRef.collection('messages').add({
@@ -698,7 +773,8 @@ Padding(
 
             InputDecoration fieldDeco(String hint) => InputDecoration(
                   hintText: hint,
-                  hintStyle: const TextStyle(color: Colors.black38, fontSize: 12.5),
+                  hintStyle:
+                      const TextStyle(color: Colors.black38, fontSize: 12.5),
                   filled: true,
                   fillColor: Colors.white,
                   isDense: true,
@@ -737,33 +813,38 @@ Padding(
                     const SizedBox(height: 10),
                     TextField(
                       controller: _agencyInputController,
-                      style: const TextStyle(color: Color(0xFF3E2723), fontSize: 13),
+                      style: const TextStyle(
+                          color: Color(0xFF3E2723), fontSize: 13),
                       decoration: fieldDeco("Agent / Agency ID (e.g. 100083)"),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: fullNameCtrl,
-                      style: const TextStyle(color: Color(0xFF3E2723), fontSize: 13),
+                      style: const TextStyle(
+                          color: Color(0xFF3E2723), fontSize: 13),
                       decoration: fieldDeco("Your Full Name"),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: phoneCtrl,
                       keyboardType: TextInputType.phone,
-                      style: const TextStyle(color: Color(0xFF3E2723), fontSize: 13),
+                      style: const TextStyle(
+                          color: Color(0xFF3E2723), fontSize: 13),
                       decoration: fieldDeco("Phone / WhatsApp / Telegram"),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: countryCtrl,
-                      style: const TextStyle(color: Color(0xFF3E2723), fontSize: 13),
+                      style: const TextStyle(
+                          color: Color(0xFF3E2723), fontSize: 13),
                       decoration: fieldDeco("Country (e.g. Ethiopia)"),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: noteCtrl,
                       maxLines: 2,
-                      style: const TextStyle(color: Color(0xFF3E2723), fontSize: 13),
+                      style: const TextStyle(
+                          color: Color(0xFF3E2723), fontSize: 13),
                       decoration: fieldDeco("Extra Note (Optional)"),
                     ),
                   ],
@@ -794,25 +875,22 @@ Padding(
     );
   }
 
-  void _showWithdrawDialog(int points, String currentLevel, bool isLinked) {
-    final double usdValue = points / 10000.0;
-    bool isLevelEligible = true;
-    if (currentLevel == "None") {
-      isLevelEligible = false;
-    } else if (currentLevel == "L") {
-      isLevelEligible = false;
-    }
-
-    bool canWithdraw = false;
-    if (isLinked) {
-      if (isLevelEligible) {
-        canWithdraw = true;
-      }
-    }
+  void _showWithdrawDialog({
+    required int availablePoints,
+    required String currentLevel,
+    required bool isLinked,
+    required bool faceVerified,
+  }) {
+    final double usdValue = availablePoints / 10000.0;
+    final bool isLevelEligible =
+        currentLevel != "None" && currentLevel != "L";
+    final bool canWithdraw = isLinked && faceVerified && isLevelEligible;
 
     String statusText = "Withdrawal locked: Must join an agency first.";
     Color statusColor = const Color(0xFFD32F2F);
-    if (isLinked) {
+    if (!faceVerified) {
+      statusText = "Withdrawal locked: Complete Face Verification first.";
+    } else if (isLinked) {
       if (canWithdraw) {
         statusText = "Host Tier: Level $currentLevel (Eligible)";
         statusColor = const Color(0xFF107C41);
@@ -822,14 +900,11 @@ Padding(
       }
     }
 
-    Color btnColor = Colors.black26;
-    if (canWithdraw) {
-      btnColor = const Color(0xFF4A3528);
-    }
+    final Color btnColor =
+        canWithdraw ? const Color(0xFF4A3528) : Colors.black26;
 
     showModalBottomSheet(
-
-context: context,
+      context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) {
@@ -840,9 +915,7 @@ context: context,
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) {
-                  return const PointsWalletScreen();
-                },
+                builder: (_) => const PointsWalletScreen(),
               ),
             );
           };
@@ -867,7 +940,7 @@ context: context,
               ),
               const SizedBox(height: 10),
               Text(
-                "Available Balance: $points Points (\$${usdValue.toStringAsFixed(2)} USD)",
+                "Available Wallet Balance: $availablePoints Points (\$${usdValue.toStringAsFixed(2)} USD)",
                 style: const TextStyle(color: Colors.black87, fontSize: 13),
               ),
               const SizedBox(height: 6),
@@ -944,7 +1017,7 @@ context: context,
 
     final String todayAppKey = _getTodayDateKey();
 
-return Scaffold(
+    return Scaffold(
       backgroundColor: const Color(0xFFF5EFEB),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -965,6 +1038,14 @@ return Scaffold(
           ),
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.task_alt_rounded,
+                color: Color(0xFF3E2723), size: 22),
+            tooltip: "Task Center",
+            onPressed: _openTaskCenterForBiometricOrSalary,
+          ),
+        ],
       ),
       body: StreamBuilder(
         stream: FirebaseFirestore.instance
@@ -1043,42 +1124,75 @@ return Scaffold(
                 agencyId = _ownedAgencyId;
               }
               final bool isLinked = agencyId.isNotEmpty;
+              final String pendingAgencyName =
+                  (hostData['pendingAgencyName'] ?? '').toString().trim();
+              final String hostStatus =
+                  (hostData['status'] ?? '').toString().toLowerCase();
+              final bool isPendingAgency =
+                  !isLinked && pendingAgencyName.isNotEmpty && hostStatus == 'pending';
 
-              // 24-Hour Daily Reset at 9:00 PM EAT (3:00 ማታ):
-              // Only count today's minutes if stored micDateKey matches todayAppKey!
+              final bool faceVerified = _isFaceVerified(userData);
+
+              // 24-Hour Daily Reset at 21:00 EAT
               final String storedDateKey = (userData['micDateKey'] ??
-
-hostData['micDateKey'] ??
+                      hostData['micDateKey'] ??
                       todayAppKey)
                   .toString();
-              int liveMinutesToday = 0;
+              int baseMicMinutes = 0;
               if (storedDateKey == todayAppKey) {
-                liveMinutesToday =
+                baseMicMinutes =
                     (hostData['liveDurationMinutesToday'] as num?)?.toInt() ??
                         0;
-                if (liveMinutesToday == 0) {
-                  liveMinutesToday =
+                if (baseMicMinutes == 0) {
+                  baseMicMinutes =
                       (userData['todayMicMinutes'] as num?)?.toInt() ?? 0;
                 }
               }
+              final int liveMinutesToday =
+                  baseMicMinutes + (_sessionExtraSeconds ~/ 60);
 
+              // Check both Host Center claim flag and Task Center shared claim key so double-claiming is impossible
               String lastClaimDate = "";
               if (userData['lastMicClaimDate'] != null) {
                 lastClaimDate = userData['lastMicClaimDate'].toString();
               } else if (hostData['lastMicClaimDate'] != null) {
                 lastClaimDate = hostData['lastMicClaimDate'].toString();
               }
+              final Map claimedTasks = userData['claimedTaskKeys'] is Map
+                  ? userData['claimedTaskKeys'] as Map
+                  : {};
+              final String sharedSalaryKey =
+                  "${todayAppKey}_tier_activity_salary";
+              final bool alreadyClaimedToday =
+                  lastClaimDate == todayAppKey ||
+                      claimedTasks[sharedSalaryKey] == true;
+
+              int daysSinceStart = 1;
+              if (userData['hostVerifiedDate'] != null) {
+                final parsedStart =
+                    DateTime.tryParse(userData['hostVerifiedDate'].toString());
+                if (parsedStart != null) {
+                  final eatNow =
+                      DateTime.now().toUtc().add(const Duration(hours: 3));
+                  daysSinceStart = eatNow.difference(parsedStart).inDays + 1;
+                }
+              }
+              final int consecutiveDays =
+                  (userData['consecutiveHostDays'] as num?)?.toInt() ?? 0;
+              final bool isStarterPeriod =
+                  daysSinceStart <= 7 && consecutiveDays < 7;
+              final int requiredDailyMins = isStarterPeriod ? 60 : 120;
+
+              // Single Source of Truth: Actual available points from `users/{uid}.points`
+              final int availableWalletPoints =
+                  (userData['points'] as num?)?.toInt() ?? 0;
 
               int giftPoints = (hostData['giftPoints'] as num?)?.toInt() ?? 0;
               if (giftPoints == 0) {
                 giftPoints =
                     (userData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
               }
-              if (giftPoints == 0) {
-                giftPoints = (userData['points'] as num?)?.toInt() ?? 0;
-              }
 
-              // Ensure Gift Income (Last 7 days) & Still Need progress bar move with received gifts
               int giftIncome7Days =
                   (hostData['giftIncomeLast7Days'] as num?)?.toInt() ?? 0;
               if (giftIncome7Days == 0) {
@@ -1090,9 +1204,9 @@ hostData['micDateKey'] ??
               }
 
               final tierCalc = _calculateTier(giftIncome7Days);
-              final int currentHourlyIncome =
+              final int currentTwoHourReward =
                   (tierCalc['currentReward'] as num).toInt();
-              final int nextHourlyIncome =
+              final int nextTwoHourReward =
                   (tierCalc['nextReward'] as num).toInt();
               final int stillNeed = (tierCalc['stillNeed'] as num).toInt();
               final double tierProgress =
@@ -1103,26 +1217,28 @@ hostData['micDateKey'] ??
                   (hostData['baseSalaryPoints'] as num?)?.toInt() ?? 0;
               final int invitationPoints =
                   (hostData['invitationPoints'] as num?)?.toInt() ?? 0;
+
+              // Today's task points reset cleanly at 21:00 EAT
+              final String lastTaskDate =
+                  (userData['lastTaskDate'] ?? '').toString();
               int taskPoints = (hostData['taskPoints'] as num?)?.toInt() ?? 0;
-              if (taskPoints == 0) {
+              if (taskPoints == 0 && lastTaskDate == todayAppKey) {
                 taskPoints =
                     (userData['todayTaskPoints'] as num?)?.toInt() ?? 0;
               }
               final int otherPoints =
                   (hostData['otherPoints'] as num?)?.toInt() ?? 0;
-              final int totalPoints = giftPoints +
-                  baseSalaryPoints +
-                  invitationPoints +
-                  taskPoints +
-                  otherPoints;
 
               final int rawVipLvl = (userData['vipLevel'] as num?)?.toInt() ?? 0;
               final int rawFrameLvl =
-                  (userData['activeVipFrameLevel'] as num?)?.toInt() ?? rawVipLvl;
-              final Timestamp? vipExpTs = userData['vipExpiresAt'] as Timestamp?;
+                  (userData['activeVipFrameLevel'] as num?)?.toInt() ??
+                      rawVipLvl;
+              final Timestamp? vipExpTs =
+                  userData['vipExpiresAt'] as Timestamp?;
               bool vipIsActive = false;
               if (rawVipLvl > 0) {
-                if (vipExpTs == null || vipExpTs.toDate().isAfter(DateTime.now())) {
+                if (vipExpTs == null ||
+                    vipExpTs.toDate().isAfter(DateTime.now())) {
                   vipIsActive = true;
                 }
               }
@@ -1136,24 +1252,28 @@ hostData['micDateKey'] ??
               Color agencyColor = const Color(0xFFD32F2F);
               if (isLinked) {
                 agencyTap = null;
-                agencyLabel = "Agency: $agencyName";
+                agencyLabel = "Agency: $agencyName ✓";
                 agencyColor = const Color(0xFF107C41);
+              } else if (isPendingAgency) {
+                agencyLabel = "Agency: Pending ($pendingAgencyName)";
+                agencyColor = const Color(0xFFD97706);
               }
 
-              final bool alreadyClaimedToday = lastClaimDate == todayAppKey;
-              bool canClaimMic = false;
-              if (_gte(liveMinutesToday, 60)) {
-                if (!alreadyClaimedToday) {
-                  canClaimMic = true;
-                }
-              }
+              final bool canClaimMic =
+                  _gte(liveMinutesToday, requiredDailyMins) &&
+                      !alreadyClaimedToday;
 
-              String claimBtnText = "60m Required";
+              String claimBtnText = "${requiredDailyMins}m Required";
               Color claimBtnBg = Colors.black12;
               Color claimBtnTextCol = Colors.black45;
               VoidCallback? claimBtnAction;
 
-if (alreadyClaimedToday) {
+              if (!faceVerified) {
+                claimBtnText = "Verify Face";
+                claimBtnBg = const Color(0xFFFEF3C7);
+                claimBtnTextCol = const Color(0xFFD97706);
+                claimBtnAction = _openTaskCenterForBiometricOrSalary;
+              } else if (alreadyClaimedToday) {
                 claimBtnText = "Claimed Today";
                 claimBtnBg = const Color(0xFFE8F5E9);
                 claimBtnTextCol = const Color(0xFF107C41);
@@ -1165,9 +1285,11 @@ if (alreadyClaimedToday) {
                   claimBtnAction = () {
                     _claimDailyMicReward(
                       liveMinutesToday: liveMinutesToday,
-                      currentHourlyIncome: currentHourlyIncome,
+                      currentTwoHourReward: currentTwoHourReward,
                       currentLevel: currentLevel,
-                      lastClaimDate: lastClaimDate,
+                      isStarterPeriod: isStarterPeriod,
+                      alreadyClaimedToday: alreadyClaimedToday,
+                      faceVerified: faceVerified,
                     );
                   };
                 }
@@ -1251,8 +1373,7 @@ if (alreadyClaimedToday) {
                             ),
                             const SizedBox(height: 3),
                             Text(
-
-"ID: $userNumericId",
+                              "ID: $userNumericId",
                               style: const TextStyle(
                                   color: Colors.black45, fontSize: 11),
                             ),
@@ -1283,7 +1404,11 @@ if (alreadyClaimedToday) {
                           GestureDetector(
                             onTap: () {
                               _showWithdrawDialog(
-                                  totalPoints, currentLevel, isLinked);
+                                availablePoints: availableWalletPoints,
+                                currentLevel: currentLevel,
+                                isLinked: isLinked,
+                                faceVerified: faceVerified,
+                              );
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -1335,8 +1460,7 @@ if (alreadyClaimedToday) {
                                   style: const TextStyle(
                                     color: Color(0xFF3E2723),
                                     fontSize: 16,
-
-fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ],
@@ -1344,12 +1468,12 @@ fontWeight: FontWeight.bold,
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                const Text("Hourly income",
+                                const Text("2-Hour Activity Rate",
                                     style: TextStyle(
                                         color: Colors.black45, fontSize: 11)),
                                 const SizedBox(height: 4),
                                 Text(
-                                  "$currentHourlyIncome /h",
+                                  "$currentTwoHourReward /2h",
                                   style: const TextStyle(
                                     color: Color(0xFFD49B42),
                                     fontSize: 16,
@@ -1366,7 +1490,7 @@ fontWeight: FontWeight.bold,
                           children: [
                             Expanded(
                               child: Text(
-                                "Still need $stillNeed points to reach $nextHourlyIncome /h",
+                                "Still need $stillNeed points to reach $nextTwoHourReward /2h",
                                 style: const TextStyle(
                                     color: Colors.black54, fontSize: 11.5),
                                 maxLines: 1,
@@ -1409,10 +1533,10 @@ fontWeight: FontWeight.bold,
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text("$currentHourlyIncome /h",
+                            Text("$currentTwoHourReward /2h",
                                 style: const TextStyle(
                                     color: Colors.black38, fontSize: 10)),
-                            Text("$nextHourlyIncome /h",
+                            Text("$nextTwoHourReward /2h",
                                 style: const TextStyle(
                                     color: Colors.black38, fontSize: 10)),
                           ],
@@ -1423,7 +1547,7 @@ fontWeight: FontWeight.bold,
 
                   const SizedBox(height: 16),
 
-Row(
+                  Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Container(
@@ -1461,7 +1585,7 @@ Row(
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: const Text(
-                              "Total Income",
+                              "Wallet & Income",
                               style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 11,
@@ -1474,9 +1598,7 @@ Row(
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) {
-                                    return const PointsWalletScreen();
-                                  },
+                                  builder: (_) => const PointsWalletScreen(),
                                 ),
                               );
                             },
@@ -1507,25 +1629,25 @@ Row(
 
                   GridView.count(
                     crossAxisCount: 3,
-
-shrinkWrap: true,
+                    shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     crossAxisSpacing: 8,
                     mainAxisSpacing: 8,
                     childAspectRatio: 1.25,
                     children: [
-                      _buildSourceCard("Total Points", "$totalPoints"),
+                      _buildSourceCard(
+                          "Available Points", "$availableWalletPoints"),
                       _buildSourceCard("Gifts", "$giftPoints"),
                       _buildSourceCard("Base Salary", "$baseSalaryPoints"),
                       _buildSourceCard("Invitation", "$invitationPoints"),
-                      _buildSourceCard("Tasks", "$taskPoints"),
+                      _buildSourceCard("Today Tasks", "$taskPoints"),
                       _buildSourceCard("Other", "$otherPoints"),
                     ],
                   ),
 
                   const SizedBox(height: 18),
 
-                  // Work Detail + 24-Hour Countdown (Resets at 3:00 ማታ / 9:00 PM EAT)
+                  // Work Detail + 24-Hour Countdown (Resets at 21:00 EAT)
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -1579,7 +1701,7 @@ shrinkWrap: true,
                                     color: Colors.black54, fontSize: 12)),
                             const Spacer(),
                             Text(
-                              "$liveMinutesToday mins",
+                              "$liveMinutesToday / $requiredDailyMins mins",
                               style: const TextStyle(
                                 color: Color(0xFF3E2723),
                                 fontSize: 14,
@@ -1588,15 +1710,14 @@ shrinkWrap: true,
                             ),
                           ],
                         ),
-
-const Divider(height: 16, color: Color(0xFFF5EFEB)),
+                        const Divider(height: 16, color: Color(0xFFF5EFEB)),
                         Row(
                           children: [
                             const Icon(Icons.autorenew_rounded,
                                 color: Color(0xFFD49B42), size: 16),
                             const SizedBox(width: 6),
                             const Text(
-                              "24h Reset (3:00 ማታ):",
+                              "24h Reset (21:00 EAT):",
                               style: TextStyle(
                                   color: Colors.black45, fontSize: 11),
                             ),
@@ -1668,25 +1789,24 @@ const Divider(height: 16, color: Color(0xFFF5EFEB)),
                           _buildStatRow(
                               "Current Host Tier", "Level $currentLevel"),
                           const Divider(color: Color(0xFFEFE6DE)),
-                          _buildStatRow("Hourly Reward Rate",
-                              "$currentHourlyIncome Points / h"),
+                          _buildStatRow("Activity Reward Rate",
+                              "$currentTwoHourReward Points / 2h"),
                           const Divider(color: Color(0xFFEFE6DE)),
                           _buildStatRow("Today Qualified Minutes",
-                              "$liveMinutesToday / 120 mins"),
+                              "$liveMinutesToday / $requiredDailyMins mins"),
                           const Divider(color: Color(0xFFEFE6DE)),
-                          _buildStatRow("Estimated USD Value",
-                              "\$${(totalPoints / 10000.0).toStringAsFixed(2)} USD"),
+                          _buildStatRow("Available USD Value",
+                              "\$${(availableWalletPoints / 10000.0).toStringAsFixed(2)} USD"),
                         ],
                       ),
                     )
                   else
-
-StreamBuilder(
+                    StreamBuilder(
                       stream: FirebaseFirestore.instance
                           .collection('hosts')
                           .doc(currentUser!.uid)
                           .collection('live_records')
-                          .orderBy('createdAt', descending: true)
+                          .where('startTime', isEqualTo: todayAppKey)
                           .limit(10)
                           .snapshots(),
                       builder: (context, recordSnapshot) {
@@ -1755,8 +1875,7 @@ StreamBuilder(
                                               color: Color(0xFF3E2723))),
                                       const SizedBox(height: 2),
                                       Text("Duration: $duration mins",
-
-style: const TextStyle(
+                                          style: const TextStyle(
                                               color: Colors.black45,
                                               fontSize: 10.5)),
                                     ],
