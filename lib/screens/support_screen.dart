@@ -1,6 +1,12 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'messages_screen.dart';
 
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
@@ -13,9 +19,18 @@ class _SupportScreenState extends State<SupportScreen> {
   final User? _currentUser = FirebaseAuth.instance.currentUser;
   final TextEditingController _detailController = TextEditingController();
   final TextEditingController _contactController = TextEditingController();
+  final ImagePicker _imagePicker = ImagePicker();
 
   int _selectedCategoryIndex = 0;
   bool _isSubmitting = false;
+  bool _isOpeningChat = false;
+  String _screenshotBase64 = "";
+  String _screenshotName = "";
+
+  static const String kOfficialTelegram = "kediroumer";
+  static const String kOfficialWhatsapp = "251993105987";
+  static const String kOfficialEmail = "support@nilevoiceapp.com";
+  static const int kAdminNumericId = 100001;
 
   final List<String> _issueCategories = const [
     "Recharge Issue",
@@ -53,6 +68,179 @@ class _SupportScreenState extends State<SupportScreen> {
     );
   }
 
+  Future<void> _pickTicketScreenshot() async {
+    try {
+      final XFile? picked = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 900,
+        maxHeight: 900,
+        imageQuality: 72,
+      );
+      if (picked == null) return;
+      final Uint8List bytes = await picked.readAsBytes();
+      if (bytes.length > 850000) {
+        _showToast("Image is too large. Please select a smaller screenshot.");
+        return;
+      }
+      final String encoded = "data:image/jpeg;base64,${base64Encode(bytes)}";
+      if (mounted) {
+        setState(() {
+          _screenshotBase64 = encoded;
+          _screenshotName = picked.name;
+        });
+      }
+    } catch (e) {
+      _showToast("Could not select image: $e");
+    }
+  }
+
+  Future<void> _openLiveSupportChat() async {
+    if (_isOpeningChat) return;
+    final user = _currentUser;
+    if (user == null) {
+      _showToast("Please log in to chat with Customer Support.");
+      return;
+    }
+
+    setState(() => _isOpeningChat = true);
+
+    try {
+      final db = FirebaseFirestore.instance;
+      String supportUid = "";
+      String supportName = "Official Customer Support";
+      String supportAvatar = "";
+
+      // 1. Look up Super Admin / Official Support account in Firestore
+      QuerySnapshot adminQuery = await db
+          .collection('users')
+          .where('isSuperAdmin', isEqualTo: true)
+          .limit(1)
+          .get();
+
+      if (adminQuery.docs.isEmpty) {
+        adminQuery = await db
+            .collection('users')
+            .where('role', isEqualTo: 'admin')
+            .limit(1)
+            .get();
+      }
+
+      if (adminQuery.docs.isEmpty) {
+        adminQuery = await db
+            .collection('users')
+            .where('numericId', isEqualTo: kAdminNumericId)
+            .limit(1)
+            .get();
+      }
+
+      if (adminQuery.docs.isNotEmpty) {
+        final adminDoc = adminQuery.docs.first;
+        final aData = adminDoc.data() as Map<String, dynamic>? ?? {};
+        supportUid = adminDoc.id;
+        final String dbAdminName =
+            (aData['name'] ?? aData['nickname'] ?? '').toString().trim();
+        if (dbAdminName.isNotEmpty) {
+          supportName = "$dbAdminName (Support)";
+        }
+        supportAvatar =
+            (aData['avatarUrl'] ?? aData['photoURL'] ?? '').toString();
+      } else {
+        supportUid = "official_support_desk";
+      }
+
+      if (supportUid == user.uid) {
+        _showToast("You are logged in as the Official Support Admin.");
+        return;
+      }
+
+      // 2. Ensure direct chat thread exists so MessagesScreen & Admin Dashboard both see it
+      final mySnap = await db.collection('users').doc(user.uid).get();
+      final myData = mySnap.data() ?? {};
+      final String myName =
+          (myData['name'] ?? myData['nickname'] ?? 'User').toString();
+      final String myAvatar =
+          (myData['avatarUrl'] ?? myData['photoURL'] ?? '').toString();
+
+      final ids = [user.uid, supportUid]..sort();
+      final String chatId = "${ids[0]}_${ids[1]}";
+      await db.collection('direct_chats').doc(chatId).set({
+        'participants': [user.uid, supportUid],
+        'participantNames': {
+          user.uid: myName,
+          supportUid: supportName,
+        },
+        'participantAvatars': {
+          user.uid: myAvatar,
+          supportUid: supportAvatar,
+        },
+        'isSupportChat': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DirectChatScreen(
+            myUid: user.uid,
+            peerUid: supportUid,
+            peerName: supportName,
+            peerAvatar: supportAvatar,
+          ),
+        ),
+      );
+    } catch (e) {
+      _showToast("Unable to open chat: $e");
+    } finally {
+      if (mounted) {
+        setState(() => _isOpeningChat = false);
+      }
+    }
+  }
+
+  Future<void> _launchSocialSupport(String channel) async {
+    List<Uri> targets = [];
+    String fallbackCopy = "";
+
+    if (channel == "Telegram") {
+      fallbackCopy = "@$kOfficialTelegram";
+      targets = [
+        Uri.parse("tg://resolve?domain=$kOfficialTelegram"),
+        Uri.parse("https://t.me/$kOfficialTelegram"),
+      ];
+    } else if (channel == "WhatsApp") {
+      fallbackCopy = "+$kOfficialWhatsapp";
+      targets = [
+        Uri.parse("whatsapp://send?phone=$kOfficialWhatsapp"),
+        Uri.parse("https://wa.me/$kOfficialWhatsapp"),
+      ];
+    } else {
+      fallbackCopy = kOfficialEmail;
+      targets = [
+        Uri.parse("mailto:$kOfficialEmail?subject=NILE%20Live%20Support"),
+      ];
+    }
+
+    bool launched = false;
+    for (final uri in targets) {
+      try {
+        final bool ok = await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+        );
+        if (ok) {
+          launched = true;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    if (!launched && fallbackCopy.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: fallbackCopy));
+      _showToast("$channel contact copied: $fallbackCopy");
+    }
+  }
+
   Future<void> _submitTicket() async {
     final detailText = _detailController.text.trim();
     if (detailText.isEmpty) {
@@ -68,29 +256,44 @@ class _SupportScreenState extends State<SupportScreen> {
     setState(() => _isSubmitting = true);
 
     try {
-      final userDoc = await FirebaseFirestore.instance
+      final db = FirebaseFirestore.instance;
+      final userDoc = await db
           .collection('users')
           .doc(_currentUser!.uid)
           .get();
 
       final userData = userDoc.data() ?? {};
-      final String userName = userData['name'] ?? userData['displayName'] ?? "User";
-      final String userNumericId = (userData['numericId'] ?? userData['id'] ?? "Unknown").toString();
+      final String userName =
+          (userData['name'] ?? userData['displayName'] ?? "User").toString();
+      final String userNumericId =
+          (userData['numericId'] ?? userData['id'] ?? "Unknown").toString();
+      final String category = _issueCategories[_selectedCategoryIndex];
+      final String contactInfo = _contactController.text.trim();
 
-      await FirebaseFirestore.instance.collection('support_tickets').add({
+      final ticketRef = db.collection('support_tickets').doc();
+      await ticketRef.set({
+        'ticketId': ticketRef.id,
         'uid': _currentUser!.uid,
         'userName': userName,
         'userNumericId': userNumericId,
-        'category': _issueCategories[_selectedCategoryIndex],
+        'category': category,
         'detail': detailText,
-        'contactInfo': _contactController.text.trim(),
+        'contactInfo': contactInfo,
+        'screenshotUrl': _screenshotBase64,
+        'adminReply': '',
         'status': 'open',
         'createdAt': FieldValue.serverTimestamp(),
       });
 
       _detailController.clear();
       _contactController.clear();
-      _showToast("Ticket submitted successfully. We will review it shortly.");
+      if (mounted) {
+        setState(() {
+          _screenshotBase64 = "";
+          _screenshotName = "";
+        });
+      }
+      _showToast("Ticket submitted successfully. Admin will reply shortly.");
     } catch (e) {
       _showToast("Failed to submit ticket: $e");
     } finally {
@@ -111,7 +314,7 @@ class _SupportScreenState extends State<SupportScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) => Container(
-        height: MediaQuery.of(context).size.height * 0.75,
+        height: MediaQuery.of(context).size.height * 0.78,
         decoration: const BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -123,8 +326,7 @@ class _SupportScreenState extends State<SupportScreen> {
             Center(
               child: Container(
                 width: 44,
-
-height: 4,
+                height: 4,
                 decoration: BoxDecoration(
                   color: Colors.black26,
                   borderRadius: BorderRadius.circular(2),
@@ -133,7 +335,7 @@ height: 4,
             ),
             const SizedBox(height: 16),
             const Text(
-              "Ticket History",
+              "Ticket History & Admin Replies",
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -146,8 +348,7 @@ height: 4,
                 stream: FirebaseFirestore.instance
                     .collection('support_tickets')
                     .where('uid', isEqualTo: _currentUser!.uid)
-                    .orderBy('createdAt', descending: true)
-                    .limit(20)
+                    .limit(40)
                     .snapshots(),
                 builder: (context, snapshot) {
                   if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
@@ -159,22 +360,42 @@ height: 4,
                     );
                   }
 
-                  return ListView.builder(
-                    itemCount: snapshot.data!.docs.length,
-                    itemBuilder: (context, idx) {
-                      final data = snapshot.data!.docs[idx].data() as Map<String, dynamic>;
-                      final category = data['category'] ?? "General";
-                      final detail = data['detail'] ?? "";
-                      final status = data['status'] ?? "pending";
+                  final docs = snapshot.data!.docs.toList();
+                  docs.sort((a, b) {
+                    final mA = a.data() as Map<String, dynamic>? ?? {};
+                    final mB = b.data() as Map<String, dynamic>? ?? {};
+                    final tA = mA['createdAt'];
+                    final tB = mB['createdAt'];
+                    if (tA is Timestamp && tB is Timestamp) {
+                      return tB.compareTo(tA);
+                    }
+                    return 0;
+                  });
 
-                      final bool isResolved = status == "resolved";
+                  return ListView.builder(
+                    itemCount: docs.length,
+                    itemBuilder: (context, idx) {
+                      final data =
+                          docs[idx].data() as Map<String, dynamic>? ?? {};
+                      final String category =
+                          (data['category'] ?? "General").toString();
+                      final String detail = (data['detail'] ?? "").toString();
+                      final String status =
+                          (data['status'] ?? "open").toString().toLowerCase();
+                      final String adminReply =
+                          (data['adminReply'] ?? "").toString().trim();
+                      final bool hasScreenshot =
+                          (data['screenshotUrl'] ?? "").toString().isNotEmpty;
+
+                      final bool isResolved =
+                          status == "resolved" || status == "closed";
 
                       return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: cardBg,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: borderColor),
                         ),
                         child: Column(
@@ -183,16 +404,26 @@ height: 4,
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  category,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: primaryBrown,
-                                  ),
+                                Row(
+                                  children: [
+                                    Text(
+                                      category,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13.5,
+                                        color: primaryBrown,
+                                      ),
+                                    ),
+                                    if (hasScreenshot) ...[
+                                      const SizedBox(width: 6),
+                                      const Icon(Icons.image_rounded,
+                                          size: 14, color: accentGold),
+                                    ],
+                                  ],
                                 ),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
                                     color: isResolved
                                         ? const Color(0xFF107C41)
@@ -200,24 +431,58 @@ height: 4,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    status.toString().toUpperCase(),
+                                    status.toUpperCase(),
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-
-),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 6),
                             Text(
                               detail,
-                              style: const TextStyle(fontSize: 12, color: Colors.black87),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12.5, color: Colors.black87),
                             ),
+                            if (adminReply.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE8F5E9),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: const Color(0xFF107C41)
+                                          .withOpacity(0.35)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      "Staff Reply:",
+                                      style: TextStyle(
+                                        color: Color(0xFF107C41),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      adminReply,
+                                      style: const TextStyle(
+                                        color: primaryBrown,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       );
@@ -240,17 +505,20 @@ height: 4,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
           question,
-          style: const TextStyle(color: primaryBrown, fontSize: 15, fontWeight: FontWeight.bold),
+          style: const TextStyle(
+              color: primaryBrown, fontSize: 15, fontWeight: FontWeight.bold),
         ),
         content: Text(
           answer,
-          style: const TextStyle(color: Colors.black87, fontSize: 13, height: 1.4),
+          style:
+              const TextStyle(color: Colors.black87, fontSize: 13, height: 1.4),
         ),
         actions: [
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: buttonDark,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.pop(ctx),
             child: const Text("Got It", style: TextStyle(color: Colors.white)),
@@ -283,6 +551,7 @@ height: 4,
         actions: [
           IconButton(
             icon: const Icon(Icons.history, color: primaryBrown),
+            tooltip: "Ticket History",
             onPressed: _showTicketHistory,
           ),
         ],
@@ -293,7 +562,7 @@ height: 4,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Live Support Banner
+            // 1. Live Support Banner -> Direct Chat with Admin Staff
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -320,11 +589,11 @@ height: 4,
                       color: Colors.white.withOpacity(0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.support_agent, color: Colors.white, size: 28),
+                    child: const Icon(Icons.support_agent,
+                        color: Colors.white, size: 28),
                   ),
                   const SizedBox(width: 14),
-
-const Expanded(
+                  const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -338,7 +607,7 @@ const Expanded(
                         ),
                         SizedBox(height: 4),
                         Text(
-                          "Instant ticket resolution with staff",
+                          "Direct live chat with official staff",
                           style: TextStyle(color: Colors.white70, fontSize: 11),
                         ),
                       ],
@@ -347,19 +616,28 @@ const Expanded(
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: accentGold,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
                       elevation: 0,
                     ),
-                    onPressed: () => _showToast("Customer care staff notified."),
-                    child: const Text(
-                      "Chat Now",
-                      style: TextStyle(
-                        color: Colors.black,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11.5,
-                      ),
-                    ),
+                    onPressed: _isOpeningChat ? null : _openLiveSupportChat,
+                    child: _isOpeningChat
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.black),
+                          )
+                        : const Text(
+                            "Chat Now",
+                            style: TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11.5,
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -387,12 +665,12 @@ const Expanded(
                 children: [
                   _buildFaqItem(
                     "Recharge delayed? How to recover coins?",
-                    "If your coins do not arrive within 5 minutes, please copy your Transaction Reference ID and submit a ticket under Recharge Issue.",
+                    "If your coins do not arrive within 5 minutes, please attach your Binance payment screenshot and Transaction Reference ID under Recharge Issue.",
                   ),
                   const Divider(height: 1, color: Color(0xFFEFE6DE)),
                   _buildFaqItem(
                     "How to become an official host or agent?",
-                    "Navigate to Host Center or join an active Agency ID. You can also contact support directly via Telegram or WhatsApp.",
+                    "Navigate to Agency Center to create an agency or join an active Agency ID. You can also contact support directly via Telegram or WhatsApp.",
                   ),
                   const Divider(height: 1, color: Color(0xFFEFE6DE)),
                   _buildFaqItem(
@@ -421,7 +699,6 @@ const Expanded(
             ),
             const SizedBox(height: 10),
 
-// Category selector
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
@@ -432,7 +709,8 @@ const Expanded(
                     onTap: () => setState(() => _selectedCategoryIndex = idx),
                     child: Container(
                       margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: isSelected ? buttonDark : cardBg,
                         borderRadius: BorderRadius.circular(20),
@@ -445,7 +723,8 @@ const Expanded(
                         style: TextStyle(
                           color: isSelected ? Colors.white : primaryBrown,
                           fontSize: 12,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          fontWeight:
+                              isSelected ? FontWeight.bold : FontWeight.normal,
                         ),
                       ),
                     ),
@@ -456,7 +735,6 @@ const Expanded(
 
             const SizedBox(height: 14),
 
-            // Detail input box
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -469,7 +747,8 @@ const Expanded(
                 maxLines: 4,
                 style: const TextStyle(color: primaryBrown),
                 decoration: const InputDecoration(
-                  hintText: "Describe your issue in detail (e.g. Transaction ID, Room ID)...",
+                  hintText:
+                      "Describe your issue in detail (e.g. Transaction ID, Room ID)...",
                   hintStyle: TextStyle(color: Colors.black38, fontSize: 12.5),
                   border: InputBorder.none,
                 ),
@@ -478,7 +757,66 @@ const Expanded(
 
             const SizedBox(height: 12),
 
-            // Optional contact info input
+            // Screenshot Proof Picker
+            GestureDetector(
+              onTap: _pickTicketScreenshot,
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _screenshotBase64.isNotEmpty
+                        ? const Color(0xFF107C41)
+                        : borderColor,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _screenshotBase64.isNotEmpty
+                          ? Icons.check_circle_rounded
+                          : Icons.add_photo_alternate_rounded,
+                      color: _screenshotBase64.isNotEmpty
+                          ? const Color(0xFF107C41)
+                          : accentGold,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _screenshotBase64.isNotEmpty
+                            ? "Attached: $_screenshotName"
+                            : "Attach Screenshot / Payment Proof (Optional)",
+                        style: TextStyle(
+                          color: _screenshotBase64.isNotEmpty
+                              ? const Color(0xFF107C41)
+                              : primaryBrown,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (_screenshotBase64.isNotEmpty)
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _screenshotBase64 = "";
+                          _screenshotName = "";
+                        }),
+                        child: const Icon(Icons.close_rounded,
+                            size: 18, color: Colors.black45),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
@@ -499,7 +837,6 @@ const Expanded(
 
             const SizedBox(height: 18),
 
-            // Submit Button
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -516,8 +853,8 @@ const Expanded(
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-
-child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
                       )
                     : const Text(
                         "Submit Ticket",
@@ -532,7 +869,7 @@ child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
 
             const SizedBox(height: 24),
 
-            // 4. Social Quick Channels
+            // 4. Direct Social Quick Channels (Telegram, WhatsApp, Email)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -540,7 +877,8 @@ child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                 const SizedBox(width: 28),
                 _buildSocialSupportItem(Icons.chat, "WhatsApp", Colors.green),
                 const SizedBox(width: 28),
-                _buildSocialSupportItem(Icons.email_outlined, "Email", Colors.deepOrangeAccent),
+                _buildSocialSupportItem(
+                    Icons.email_outlined, "Email", Colors.deepOrangeAccent),
               ],
             ),
             const SizedBox(height: 20),
@@ -555,16 +893,18 @@ child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
       dense: true,
       title: Text(
         question,
-        style: const TextStyle(fontSize: 12.5, color: primaryBrown, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+            fontSize: 12.5, color: primaryBrown, fontWeight: FontWeight.w600),
       ),
-      trailing: const Icon(Icons.arrow_forward_ios, size: 12, color: Colors.black38),
+      trailing:
+          const Icon(Icons.arrow_forward_ios, size: 12, color: Colors.black38),
       onTap: () => _showFaqDetail(question, answer),
     );
   }
 
   Widget _buildSocialSupportItem(IconData icon, String name, Color color) {
     return GestureDetector(
-      onTap: () => _showToast("Connecting to official $name channel..."),
+      onTap: () => _launchSocialSupport(name),
       child: Column(
         children: [
           Container(
@@ -579,7 +919,10 @@ child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
           const SizedBox(height: 6),
           Text(
             name,
-            style: const TextStyle(fontSize: 11, color: Colors.black54, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+                fontSize: 11,
+                color: Colors.black54,
+                fontWeight: FontWeight.bold),
           ),
         ],
       ),
