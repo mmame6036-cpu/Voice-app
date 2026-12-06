@@ -3747,8 +3747,7 @@ colors: [kMintCardStart, kMintCardEnd],
                           ),
                           const SizedBox(height: 5),
                           const Text(
-                            "SS-Level Agent
-Incentive Program",
+                            "SS-Level Agent\nIncentive Program",
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 16,
