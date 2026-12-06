@@ -24,6 +24,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const Color kRed = Color(0xFFE54D42);
   static const Color kDivider = Color(0xFFF2F3F5);
 
+  static const String kPrivacyPolicyUrl =
+      "https://mmame6036-cpu.github.io/Voice-app/privacy-policy.html";
+
   String _cacheSize = "12.4 MB";
 
   void _toast(String msg) {
@@ -122,8 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             if (isSelected) ...[
                               const Icon(Icons.check_circle,
-
-color: kTeal, size: 22),
+                                  color: kTeal, size: 22),
                               const SizedBox(width: 8),
                             ],
                             Text(
@@ -214,6 +216,18 @@ color: kTeal, size: 22),
     _toast("Cache cleared.");
   }
 
+  void _openRulesAndTerms() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _RulesAndTermsPage(
+          policyUrl: kPrivacyPolicyUrl,
+          onToast: _toast,
+        ),
+      ),
+    );
+  }
+
   void _openAboutUs() {
     showModalBottomSheet(
       context: context,
@@ -236,8 +250,7 @@ color: kTeal, size: 22),
             const Text(
               "NILE Live - Global Voice Chat & Party Platform",
               style: TextStyle(
-
-fontWeight: FontWeight.bold, fontSize: 14, color: kDark),
+                  fontWeight: FontWeight.bold, fontSize: 14, color: kDark),
             ),
             const SizedBox(height: 4),
             const Text("Version: v1.0.5",
@@ -353,7 +366,7 @@ fontWeight: FontWeight.bold, fontSize: 14, color: kDark),
           final bool hasSecurityPin =
               (userData['paymentPin'] ?? '').toString().trim().length == 6;
 
-return SingleChildScrollView(
+          return SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
             child: Column(
@@ -399,7 +412,7 @@ return SingleChildScrollView(
                 ]),
                 const SizedBox(height: 12),
 
-                // Card 3: Cache, About, Delete Account
+                // Card 3: Cache, About, Rules & Terms, Delete Account
                 _cardGroup([
                   _settingRow(
                     title: "Clear Cache",
@@ -411,6 +424,11 @@ return SingleChildScrollView(
                     title: "About Us",
                     trailing: "v1.0.5",
                     onTap: _openAboutUs,
+                  ),
+                  const Divider(height: 1, indent: 16, color: kDivider),
+                  _settingRow(
+                    title: "Rules & Terms",
+                    onTap: _openRulesAndTerms,
                   ),
                   const Divider(height: 1, indent: 16, color: kDivider),
                   _settingRow(
@@ -462,7 +480,7 @@ return SingleChildScrollView(
     );
   }
 
-Widget _settingRow({
+  Widget _settingRow({
     required String title,
     String trailing = "",
     Color titleColor = kDark,
@@ -490,6 +508,151 @@ Widget _settingRow({
           const SizedBox(width: 4),
           const Icon(Icons.chevron_right_rounded, color: kMuted, size: 22),
         ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// RULES & TERMS PAGE (English Only)
+// ============================================================================
+class _RulesAndTermsPage extends StatelessWidget {
+  final String policyUrl;
+  final void Function(String msg) onToast;
+
+  const _RulesAndTermsPage({
+    required this.policyUrl,
+    required this.onToast,
+  });
+
+  static const String _rulesBody =
+      "1. Respect & Conduct: Treat everyone respectfully in voice rooms. Harassment, hate speech, threats, abusive language, or disruptive noise are not allowed.\n\n"
+      "2. Privacy & Safety: Do not share personal details, phone numbers, or sensitive information in public rooms.\n\n"
+      "3. Coins, Gifts & Games: Virtual coins and gifts are for in-app use only. Fraud, unauthorized trading, cheating, or exploiting bugs is strictly prohibited.\n\n"
+      "4. Hosts & Agencies: Host and agency payouts follow verified platform rules and records.\n\n"
+      "5. Enforcement: Rule violations may result in muting, room removal, temporary suspension, or permanent account ban.";
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF5F6F8),
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new,
+              color: Color(0xFF1F2329), size: 19),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          "Rules & Terms",
+          style: TextStyle(
+              color: Color(0xFF1F2329),
+              fontSize: 18,
+              fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "NILE Live Rules & Terms",
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F2329),
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    _rulesBody,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: Color(0xFF1F2329),
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    "Full Privacy Policy & Terms",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F2329),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    policyUrl,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFF00B578),
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    "Contact: mmame6036@gmail.com",
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFF86909C),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1ED7B5),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                      ),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: policyUrl));
+                        onToast("Link copied");
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text(
+                        "Copy Policy Link",
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -583,8 +746,7 @@ class _AccountSettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-
-),
+              ),
               Container(height: 8, color: const Color(0xFFF5F6F8)),
               InkWell(
                 onTap: () => Navigator.pop(ctx),
@@ -691,8 +853,7 @@ class _AccountSettingsPage extends StatelessWidget {
                         ),
                         const SizedBox(width: 2),
                         const Icon(Icons.chevron_right_rounded,
-
-color: Color(0xFF86909C), size: 22),
+                            color: Color(0xFF86909C), size: 22),
                       ],
                     ),
                     onTap: () => _openSetPasswordScreen(
@@ -780,8 +941,7 @@ color: Color(0xFF86909C), size: 22),
                       "Mail",
                       style: TextStyle(
                         fontSize: 15.5,
-
-fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w600,
                         color: Color(0xFF1F2329),
                       ),
                     ),
@@ -880,7 +1040,6 @@ class _SetPasswordPageState extends State<_SetPasswordPage> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     setState(() => _showYellowVerifyPrompt = true);
-    // Open TaskScreen or biometric verification dialog
     final result = await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const TaskScreen()),
@@ -917,8 +1076,7 @@ class _SetPasswordPageState extends State<_SetPasswordPage> {
       }
 
       if (!RegExp(r'^\d{6}$').hasMatch(p1)) {
-
-widget.onToast("Security Password must be exactly 6 digits (0-9).");
+        widget.onToast("Security Password must be exactly 6 digits (0-9).");
         return;
       }
       if (p1 != p2) {
@@ -1031,7 +1189,6 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
                 ),
               ),
             ],
-
             if (widget.isSecurityPassword &&
                 (_hasExistingPin || _forgotResetMode) &&
                 !_faceVerifiedForPinChange) ...[
@@ -1044,7 +1201,8 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
                   decoration: BoxDecoration(
                     color: const Color(0xFFFEF9C3),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFACC15), width: 1.5),
+                    border:
+                        Border.all(color: const Color(0xFFFACC15), width: 1.5),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1091,8 +1249,6 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
                 ),
               const SizedBox(height: 12),
             ],
-
-            // New Password / PIN field
             Container(
               height: 52,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1125,8 +1281,6 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
               ),
             ),
             const SizedBox(height: 12),
-
-// Confirm Password / PIN field
             Container(
               height: 52,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1158,7 +1312,6 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
                 ),
               ),
             ),
-
             if (_hasExistingPin && !_forgotResetMode) ...[
               const SizedBox(height: 8),
               Align(
@@ -1176,7 +1329,6 @@ widget.onToast("Security Password must be exactly 6 digits (0-9).");
                 ),
               ),
             ],
-
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
@@ -1244,7 +1396,7 @@ class _BindMailPageState extends State<_BindMailPage> {
     super.dispose();
   }
 
-void _sendCode() {
+  void _sendCode() {
     final mail = _emailCtrl.text.trim();
     if (!mail.contains('@') || !mail.contains('.')) {
       widget.onToast("Please enter a valid email address.");
@@ -1356,8 +1508,7 @@ void _sendCode() {
                     ? null
                     : () async {
                         final mail = _emailCtrl.text.trim();
-
-final entered = _codeCtrl.text.trim();
+                        final entered = _codeCtrl.text.trim();
                         if (!mail.contains('@')) {
                           widget.onToast("Please enter a valid email.");
                           return;
@@ -1468,8 +1619,7 @@ class _MessageSettingsPageState extends State<_MessageSettingsPage> {
                         color: Color(0xFF1F2329))),
                 activeColor: Colors.white,
                 activeTrackColor: const Color(0xFF1ED7B5),
-
-value: _sounds,
+                value: _sounds,
                 onChanged: (v) {
                   setState(() => _sounds = v);
                   widget.onSaveField('roomSounds', v);
@@ -1592,8 +1742,7 @@ class _LanguageSettingPageState extends State<_LanguageSettingPage> {
           child: ListView.separated(
             shrinkWrap: true,
             itemCount: _languages.length,
-
-separatorBuilder: (_, __) =>
+            separatorBuilder: (_, __) =>
                 const Divider(height: 1, indent: 16, color: Color(0xFFF2F3F5)),
             itemBuilder: (_, i) {
               final lang = _languages[i].toString();
@@ -1705,8 +1854,7 @@ class _PrivilegeSettingsPageState extends State<_PrivilegeSettingsPage> {
                 ),
                 activeColor: Colors.white,
                 activeTrackColor: const Color(0xFF1ED7B5),
-
-value: _mysteryMan,
+                value: _mysteryMan,
                 onChanged: (v) {
                   setState(() => _mysteryMan = v);
                   widget.onSaveField('mysteryManOnRank', v);
@@ -1806,8 +1954,7 @@ class _BlockedUsersPage extends StatelessWidget {
               elevation: 0,
             ),
             onPressed: () async {
-
-final target = ctrl.text.trim();
+              final target = ctrl.text.trim();
               if (target.isEmpty) return;
               Navigator.pop(ctx);
               await FirebaseFirestore.instance
@@ -1910,8 +2057,7 @@ final target = ctrl.text.trim();
                         ),
                         const SizedBox(height: 12),
                         const Text(
-
-"Have no Friends yet",
+                          "Have no Friends yet",
                           style: TextStyle(
                             color: Color(0xFF86909C),
                             fontSize: 14.5,
@@ -2022,8 +2168,7 @@ class _DeleteAccountPageState extends State<_DeleteAccountPage> {
   }
 
   Future _executeDeletion() async {
-
-final user = FirebaseAuth.instance.currentUser;
+    final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     setState(() => _deleting = true);
     try {
@@ -2124,8 +2269,7 @@ final user = FirebaseAuth.instance.currentUser;
               ),
               value: _agreed,
               onChanged: (v) => setState(() => _agreed = v == true),
-
-),
+            ),
             const Spacer(),
             SizedBox(
               width: double.infinity,
