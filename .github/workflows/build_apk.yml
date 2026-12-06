@@ -82,35 +82,31 @@ jobs:
           -dontwarn com.opensource.svgaplayer.**
           EOF
 
-          # Safely add Google Services plugin to settings.gradle without breaking com.android.application version
-          python3 -c '
+          python3 - << 'PYEOF'
           with open("android/settings.gradle", "r") as f:
               s = f.read()
           lines = s.splitlines()
           out = []
           for line in lines:
               out.append(line)
-              if "com.android.application" in line and "apply false" in line:
-                  out.append("    id "com.google.gms.google-services" version "4.4.1" apply false")
+              if 'com.android.application' in line and 'apply false' in line:
+                  out.append('    id "com.google.gms.google-services" version "4.4.1" apply false')
           with open("android/settings.gradle", "w") as f:
               f.write("\n".join(out) + "\n")
-          '
 
-          # Apply Google Services plugin & SDK 35 + Release Signing in app/build.gradle
-          python3 -c '
           with open("android/app/build.gradle", "r") as f:
               b = f.read()
-          b = b.replace("id "com.android.application"", "id "com.android.application"\n    id "com.google.gms.google-services"", 1)
-          b = b.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
-          b = b.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
-          b = b.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+          b = b.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"', 1)
+          b = b.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
+          b = b.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+          b = b.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 35')
           with open("android/app/build.gradle", "w") as f:
               f.write(b)
-          '
+          PYEOF
 
           cat << 'EOF' >> android/app/build.gradle
 
-          android {
+android {
               signingConfigs {
                   release {
                       storeFile file("nile-release.jks")
