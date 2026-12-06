@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:audioplayers/audioplayers.dart';
+import '../screens/wallet_screen.dart';
 
 enum GiftCategory { hot, lucky, luxury, intimacy }
 
@@ -79,7 +80,9 @@ class _GiftDialogState extends State<GiftDialog> {
   final Random _random = Random();
 
   late int _coins;
+  int _userNumericId = 0;
   bool _isSending = false;
+  StreamSubscription? _walletSub;
 
   final Set<int> _selectedSeatIndices = {};
   bool _isAllSelected = false;
@@ -109,39 +112,37 @@ class _GiftDialogState extends State<GiftDialog> {
     GiftItem(id: "svga6", name: "Crystal Ring", icon: "💍", price: 3000, imageAsset: "assets/images/svga6.jpg", animationAsset: "assets/svga/svga6.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga7", name: "Starlight Harp", icon: "🎵", price: 4000, imageAsset: "assets/images/svga7.jpg", animationAsset: "assets/svga/svga7.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga9", name: "Fire Phoenix", icon: "🔥", price: 5000, imageAsset: "assets/images/svga9.jpg", animationAsset: "assets/svga/svga9.mp4", category: GiftCategory.hot),
-
-GiftItem(id: "svga10", name: "Diamond Chest", icon: "💎", price: 6500, imageAsset: "assets/images/svga10.jpg", animationAsset: "assets/svga/svga10.mp4", category: GiftCategory.hot),
+    GiftItem(id: "svga10", name: "Diamond Chest", icon: "💎", price: 6500, imageAsset: "assets/images/svga10.jpg", animationAsset: "assets/svga/svga10.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga11", name: "Golden Eagle", icon: "🦅", price: 8000, imageAsset: "assets/images/svga11.jpg", animationAsset: "assets/svga/svga11.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga12", name: "Royal Carriage", icon: "🎠", price: 10000, imageAsset: "assets/images/svga12.jpg", animationAsset: "assets/svga/svga12.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga13", name: "Blue Dragon", icon: "🐉", price: 12000, imageAsset: "assets/images/svga13.jpg", animationAsset: "assets/svga/svga13.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga14", name: "Victory Trophy", icon: "🏆", price: 13500, imageAsset: "assets/images/svga14.jpg", animationAsset: "assets/svga/svga14.mp4", category: GiftCategory.hot),
     GiftItem(id: "svga15", name: "Magic Lamp", icon: "🪔", price: 15000, imageAsset: "assets/images/svga15.jpg", animationAsset: "assets/svga/svga15.mp4", category: GiftCategory.hot),
 
-    // 2. LUCKY CATEGORY
-    GiftItem(id: "ke1", name: "ke1", icon: "🔑", price: 10, imageAsset: "assets/images/ke1.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke2", name: "ke2", icon: "🔑", price: 20, imageAsset: "assets/images/ke2.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke3", name: "ke3", icon: "👑", price: 30, imageAsset: "assets/images/ke3.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke4", name: "ke4", icon: "💎", price: 50, imageAsset: "assets/images/ke4.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke5", name: "ke5", icon: "💠", price: 80, imageAsset: "assets/images/ke5.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke6", name: "ke6", icon: "🪔", price: 100, imageAsset: "assets/images/ke6.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke7", name: "ke7", icon: "💍", price: 150, imageAsset: "assets/images/ke7.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke8", name: "ke8", icon: "💎", price: 200, imageAsset: "assets/images/ke8.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke9", name: "ke9", icon: "👑", price: 250, imageAsset: "assets/images/ke9.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke10", name: "ke10", icon: "💠", price: 300, imageAsset: "assets/images/ke10.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke11", name: "ke11", icon: "💲", price: 380, imageAsset: "assets/images/ke11.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke12", name: "ke12", icon: "👑", price: 450, imageAsset: "assets/images/ke12.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke13", name: "ke13", icon: "🪔", price: 520, imageAsset: "assets/images/ke13.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke14", name: "ke14", icon: "🌹", price: 600, imageAsset: "assets/images/ke14.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke15", name: "ke15", icon: "💙", price: 700, imageAsset: "assets/images/ke15.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke16", name: "ke16", icon: "🐬", price: 800, imageAsset: "assets/images/ke16.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke17", name: "ke17", icon: "🌸", price: 880, imageAsset: "assets/images/ke17.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke18", name: "ke18", icon: "⏳", price: 920, imageAsset: "assets/images/ke18.jpg", category: GiftCategory.lucky),
-    GiftItem(id: "ke19", name: "ke19", icon: "🦋", price: 960, imageAsset: "assets/images/ke19.jpg", category: GiftCategory.lucky),
+    // 2. LUCKY CATEGORY (Proper display names mapped to existing ke1..ke19 & Prism Diamond assets)
+    GiftItem(id: "ke1", name: "Lucky Key", icon: "🔑", price: 10, imageAsset: "assets/images/ke1.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke2", name: "Golden Key", icon: "🔑", price: 20, imageAsset: "assets/images/ke2.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke3", name: "Lucky Crown", icon: "👑", price: 30, imageAsset: "assets/images/ke3.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke4", name: "Star Gem", icon: "💎", price: 50, imageAsset: "assets/images/ke4.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke5", name: "Azure Crystal", icon: "💠", price: 80, imageAsset: "assets/images/ke5.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke6", name: "Genie Lamp", icon: "🪔", price: 100, imageAsset: "assets/images/ke6.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke7", name: "Fortune Ring", icon: "💍", price: 150, imageAsset: "assets/images/ke7.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke8", name: "Royal Diamond", icon: "💎", price: 200, imageAsset: "assets/images/ke8.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke9", name: "Imperial Tiara", icon: "👑", price: 250, imageAsset: "assets/images/ke9.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke10", name: "Mystic Prism", icon: "💠", price: 300, imageAsset: "assets/images/ke10.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke11", name: "Gold Dollar", icon: "💲", price: 380, imageAsset: "assets/images/ke11.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke12", name: "Sovereign Crown", icon: "👑", price: 450, imageAsset: "assets/images/ke12.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke13", name: "Golden Lantern", icon: "🪔", price: 520, imageAsset: "assets/images/ke13.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke14", name: "Lucky Rose", icon: "🌹", price: 600, imageAsset: "assets/images/ke14.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke15", name: "Sapphire Heart", icon: "💙", price: 700, imageAsset: "assets/images/ke15.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke16", name: "Ocean Dolphin", icon: "🐬", price: 800, imageAsset: "assets/images/ke16.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke17", name: "Sakura Charm", icon: "🌸", price: 880, imageAsset: "assets/images/ke17.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke18", name: "Golden Hourglass", icon: "⏳", price: 920, imageAsset: "assets/images/ke18.jpg", category: GiftCategory.lucky),
+    GiftItem(id: "ke19", name: "Crystal Butterfly", icon: "🦋", price: 960, imageAsset: "assets/images/ke19.jpg", category: GiftCategory.lucky),
     GiftItem(id: "prism_diamond", name: "Prism Diamond", icon: "💎", price: 1000, imageAsset: "assets/images/Prism Diamond.jpg", category: GiftCategory.lucky),
 
     // 3. LUXURY CATEGORY (20,000 - 500,000 Coins)
-
-GiftItem(id: "svga27", name: "Gold Supercar", icon: "🏎️", price: 20000, imageAsset: "assets/images/svga27.jpg", animationAsset: "assets/svga/svga27.mp4", category: GiftCategory.luxury),
+    GiftItem(id: "svga27", name: "Gold Supercar", icon: "🏎️", price: 20000, imageAsset: "assets/images/svga27.jpg", animationAsset: "assets/svga/svga27.mp4", category: GiftCategory.luxury),
     GiftItem(id: "svga29", name: "VIP Helicopter", icon: "🚁", price: 35000, imageAsset: "assets/images/svga29.jpg", animationAsset: "assets/svga/svga29.mp4", category: GiftCategory.luxury),
     GiftItem(id: "svga30", name: "Luxury Yacht", icon: "🛥️", price: 50000, imageAsset: "assets/images/svga30.jpg", animationAsset: "assets/svga/svga30.mp4", category: GiftCategory.luxury),
     GiftItem(id: "svga31", name: "Golden Lion", icon: "🦁", price: 75000, imageAsset: "assets/images/svga31.jpg", animationAsset: "assets/svga/svga31.mp4", category: GiftCategory.luxury),
@@ -163,8 +164,7 @@ GiftItem(id: "svga27", name: "Gold Supercar", icon: "🏎️", price: 20000, ima
     GiftItem(id: "svga21", name: "Love Balloon", icon: "🎈", price: 18000, imageAsset: "assets/images/svga21.jpg", animationAsset: "assets/svga/svga21.mp4", category: GiftCategory.intimacy),
     GiftItem(id: "svga22", name: "Diamond Chain", icon: "📿", price: 25000, imageAsset: "assets/images/svga22.jpg", animationAsset: "assets/svga/svga22.mp4", category: GiftCategory.intimacy),
     GiftItem(id: "svga23", name: "Eternal Kiss", icon: "💋", price: 35000, imageAsset: "assets/images/svga23.jpg", animationAsset: "assets/svga/svga23.mp4", category: GiftCategory.intimacy),
-
-GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, imageAsset: "assets/images/svga24.jpg", animationAsset: "assets/svga/svga24.mp4", category: GiftCategory.intimacy),
+    GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, imageAsset: "assets/images/svga24.jpg", animationAsset: "assets/svga/svga24.mp4", category: GiftCategory.intimacy),
     GiftItem(id: "svga25", name: "Starry Proposal", icon: "🌠", price: 65000, imageAsset: "assets/images/svga25.jpg", animationAsset: "assets/svga/svga25.mp4", category: GiftCategory.intimacy),
     GiftItem(id: "svga26", name: "Royal Wedding", icon: "👰", price: 80000, imageAsset: "assets/images/svga26.jpg", animationAsset: "assets/svga/svga26.mp4", category: GiftCategory.intimacy),
   ];
@@ -185,6 +185,7 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
   void initState() {
     super.initState();
     _coins = widget.userCoins;
+    _listenToLiveWallet();
     if (_userList.isNotEmpty) {
       final firstUser = _userList.first;
       if (firstUser is Map) {
@@ -194,6 +195,32 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
         }
       }
     }
+  }
+
+  void _listenToLiveWallet() {
+    final user = _currentUser;
+    if (user == null) return;
+    _walletSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .snapshots()
+        .listen((snap) {
+      if (!mounted || !snap.exists || snap.data() == null) return;
+      final d = snap.data()!;
+      final int liveCoins = (d['coins'] as num?)?.toInt() ?? _coins;
+      final int numId = (d['numericId'] as num?)?.toInt() ?? _userNumericId;
+      setState(() {
+        _coins = liveCoins;
+        _userNumericId = numId;
+      });
+      widget.onCoinsUpdated?.call(liveCoins);
+    });
+  }
+
+  @override
+  void dispose() {
+    _walletSub?.cancel();
+    super.dispose();
   }
 
   ImageProvider? _resolveUserAvatar(String url) {
@@ -240,6 +267,7 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
     });
   }
 
+  // 'All' selects ALL seated users in the room, INCLUDING the sender if seated
   void _toggleSelectAll() {
     HapticFeedback.selectionClick();
     setState(() {
@@ -256,7 +284,7 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
             }
           }
         }
-        _isAllSelected = true;
+        _isAllSelected = _selectedSeatIndices.isNotEmpty;
       }
     });
   }
@@ -269,9 +297,11 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
         _isAllSelected = false;
       } else {
         _selectedSeatIndices.add(seatIndex);
-        if (_selectedSeatIndices.length == _userList.length && _userList.isNotEmpty) {
-          _isAllSelected = true;
-        }
+        final int totalSeatsAvailable = _userList
+            .where((u) => u is Map && u['seatIndex'] != null)
+            .length;
+        _isAllSelected =
+            totalSeatsAvailable > 0 && _selectedSeatIndices.length >= totalSeatsAvailable;
       }
     });
   }
@@ -298,18 +328,40 @@ GiftItem(id: "svga24", name: "Crystal Castle", icon: "🏰", price: 50000, image
   int _calculateLuckyMultiplier() {
     // Hala-style Lucky Multipliers: 1x, 2x, 5x, 10x, 50x, 100x, 500x (~82% RTP)
     int roll = _random.nextInt(10000) + 1;
-    if (roll <= 2) return 500;      // 0.02% -> 500x
-    if (roll <= 10) return 100;     // 0.08% -> 100x
-    if (roll <= 30) return 50;      // 0.20% -> 50x
-    if (roll <= 130) return 10;     // 1.00% -> 10x
-    if (roll <= 370) return 5;      // 2.40% -> 5x
-    if (roll <= 1070) return 2;     // 7.00% -> 2x
-    if (roll <= 2870) return 1;     // 18.00% -> 1x
+    if (roll <= 2) return 500;
+    if (roll <= 10) return 100;
+    if (roll <= 30) return 50;
+    if (roll <= 130) return 10;
+    if (roll <= 370) return 5;
+    if (roll <= 1070) return 2;
+    if (roll <= 2870) return 1;
     return 0;
   }
 
-Future<void> _sendGift() async {
-    if (_currentUser == null) return;
+  void _openWalletRecharge() {
+    final user = _currentUser;
+    if (user == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WalletScreen(
+          currentCoins: _coins,
+          userNumericId: _userNumericId,
+          userUid: user.uid,
+          onCoinsRecharged: (newCoins) {
+            if (mounted) {
+              setState(() => _coins = newCoins);
+            }
+            widget.onCoinsUpdated?.call(newCoins);
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendGift() async {
+    final user = _currentUser;
+    if (user == null) return;
     if (_selectedSeatIndices.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Please select a seat or tap 'All'")),
@@ -322,16 +374,19 @@ Future<void> _sendGift() async {
     final selectedGift = currentGifts[_selectedGiftIndex];
     final int sendMult = _effectiveMultiplier;
 
-    final totalCost = _calculateTotalPrice;
+    final int totalCost = _calculateTotalPrice;
     if (_coins < totalCost) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Insufficient coins balance!")),
+        const SnackBar(
+          content: Text("Insufficient coins balance! Opening Wallet..."),
+        ),
       );
+      _openWalletRecharge();
       return;
     }
 
     if (_isSending) return;
-    _isSending = true;
+    setState(() => _isSending = true);
     HapticFeedback.lightImpact();
 
     try {
@@ -339,114 +394,162 @@ Future<void> _sendGift() async {
       int maxMultiplier = 0;
 
       if (selectedGift.isLucky) {
-        int totalUnits = sendMult * _selectedSeatIndices.length;
+        final int totalUnits = sendMult * _selectedSeatIndices.length;
         for (int i = 0; i < totalUnits; i++) {
-          int mult = _calculateLuckyMultiplier();
+          final int mult = _calculateLuckyMultiplier();
           if (mult > 0) {
             maxMultiplier = max(maxMultiplier, mult);
             wonCoins += selectedGift.price * mult;
           }
         }
-        if (wonCoins >= kMinWinSoundThreshold) {
-          _playLuckyCoinSound();
-        }
       }
 
-      final senderRef = FirebaseFirestore.instance.collection('users').doc(_currentUser!.uid);
-      final roomRef = FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
-
-      final netDeduction = -totalCost + wonCoins;
-
+      final db = FirebaseFirestore.instance;
+      final senderRef = db.collection('users').doc(user.uid);
+      final roomRef = db.collection('rooms').doc(widget.roomId);
+      final int netDeduction = -totalCost + wonCoins;
       final String cycleKey = _getDailyResetCycleKey();
-      FirebaseFirestore.instance.runTransaction((tx) async {
-        final snap = await tx.get(senderRef);
-        final data = snap.data() ?? <String, dynamic>{};
-        final String storedDate =
-            (data['lastMicDate'] ?? data['micDateKey'] ?? '').toString();
-        if (storedDate != cycleKey) {
-          tx.set(
-            senderRef,
-            {
-              'lastMicDate': cycleKey,
-              'micDateKey': cycleKey,
-              'coins': FieldValue.increment(netDeduction),
-              'wealthExp': FieldValue.increment(totalCost),
-              'todayGiftSentCoins': totalCost,
-              'dailyGiftSent': totalCost,
-            },
-            SetOptions(merge: true),
-          );
-        } else {
-          tx.set(
-            senderRef,
-            {
-              'coins': FieldValue.increment(netDeduction),
-              'wealthExp': FieldValue.increment(totalCost),
-              'todayGiftSentCoins': FieldValue.increment(totalCost),
-              'dailyGiftSent': FieldValue.increment(totalCost),
-            },
-            SetOptions(merge: true),
-          );
-        }
-      }).catchError((_) {
-        senderRef.set({
-          'coins': FieldValue.increment(netDeduction),
-          'wealthExp': FieldValue.increment(totalCost),
-          'todayGiftSentCoins': FieldValue.increment(totalCost),
-          'dailyGiftSent': FieldValue.increment(totalCost),
-        }, SetOptions(merge: true)).catchError((_) {});
-      });
 
       final double hostRate = selectedGift.pointRate;
       final int fullSeatCost = selectedGift.price * sendMult;
-      final int pointsPerRecipient = max(
-        1,
-        (fullSeatCost * hostRate).round(),
-      );
+      final int pointsPerRecipient = max(1, (fullSeatCost * hostRate).round());
 
-      final Map<String, dynamic> seatGiftIncrements = {};
-
+      final Map<int, String> seatToRecipientUid = {};
       for (final sIndex in _selectedSeatIndices) {
         String recipientUid = "";
-        seatGiftIncrements['$sIndex'] = FieldValue.increment(fullSeatCost);
-
-        for (final user in _userList) {
-          if (user is Map) {
-            final sIdx = (user['seatIndex'] as num?)?.toInt();
+        for (final u in _userList) {
+          if (u is Map) {
+            final sIdx = (u['seatIndex'] as num?)?.toInt();
             if (sIdx == sIndex) {
-              recipientUid = (user['uid'] ?? user['userId'] ?? user['id'] ?? "").toString();
+              recipientUid =
+                  (u['uid'] ?? u['userId'] ?? u['id'] ?? "").toString();
               break;
             }
           }
         }
-
-        if (recipientUid.isEmpty && _selectedSeatIndices.contains(sIndex)) {
-          recipientUid = _currentUser!.uid;
+        if (recipientUid.isEmpty) {
+          recipientUid = user.uid;
         }
-
-        if (recipientUid.isNotEmpty) {
-          FirebaseFirestore.instance.collection('users').doc(recipientUid).set({
-            'points': FieldValue.increment(pointsPerRecipient),
-            'receivedGiftPoints': FieldValue.increment(pointsPerRecipient),
-            'giftIncomeLast7Days': FieldValue.increment(pointsPerRecipient),
-            'charmExp': FieldValue.increment(pointsPerRecipient),
-            'todayTaskPoints': FieldValue.increment(pointsPerRecipient),
-            'weekTaskPoints': FieldValue.increment(pointsPerRecipient),
-          }, SetOptions(merge: true)).catchError((_) {});
-        }
+        seatToRecipientUid[sIndex] = recipientUid;
       }
 
       final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      final String burstId = "${_currentUser!.uid}_${DateTime.now().microsecondsSinceEpoch}";
+      final String burstId =
+          "${user.uid}_${DateTime.now().microsecondsSinceEpoch}";
       final String senderDisplayName =
-          (_currentUser!.displayName ?? '').trim().isNotEmpty
-              ? _currentUser!.displayName!.trim()
+          (user.displayName ?? '').trim().isNotEmpty
+              ? user.displayName!.trim()
               : "VIP";
 
-      final Map<String, dynamic> roomUpdatePayload = {
-        'lastGiftBurst': {
+      // Atomic Transaction: verifies sender balance in Firestore BEFORE crediting recipients or room events!
+      int verifiedPostBalance = _coins + netDeduction;
+      await db.runTransaction((tx) async {
+        final senderSnap = await tx.get(senderRef);
+        final senderData = senderSnap.data() ?? <String, dynamic>{};
+        final int liveDbCoins = (senderData['coins'] as num?)?.toInt() ?? 0;
+
+        if (liveDbCoins < totalCost) {
+          throw Exception("Insufficient coins balance!");
+        }
+
+        verifiedPostBalance = liveDbCoins + netDeduction;
+        final String storedDate =
+            (senderData['lastMicDate'] ?? senderData['micDateKey'] ?? '')
+                .toString();
+
+        // Check if sender is also one of the selected recipients (e.g., when 'All' includes sender)
+        int selfRecipientCount = 0;
+        for (final rUid in seatToRecipientUid.values) {
+          if (rUid == user.uid) selfRecipientCount += 1;
+        }
+        final int selfPointsEarned = pointsPerRecipient * selfRecipientCount;
+
+        final Map<String, dynamic> senderUpdates = {
+          'coins': verifiedPostBalance,
+          'wealthExp': FieldValue.increment(totalCost),
+          'lastMicDate': cycleKey,
+          'micDateKey': cycleKey,
+          'todayGiftSentCoins': storedDate != cycleKey
+              ? totalCost
+              : FieldValue.increment(totalCost),
+          'dailyGiftSent': storedDate != cycleKey
+              ? totalCost
+              : FieldValue.increment(totalCost),
+        };
+
+        if (selfPointsEarned > 0) {
+          senderUpdates['points'] = FieldValue.increment(selfPointsEarned);
+          senderUpdates['receivedGiftPoints'] =
+              FieldValue.increment(selfPointsEarned);
+          senderUpdates['giftIncomeLast7Days'] =
+              FieldValue.increment(selfPointsEarned);
+          senderUpdates['charmExp'] = FieldValue.increment(selfPointsEarned);
+          senderUpdates['todayTaskPoints'] =
+              FieldValue.increment(selfPointsEarned);
+          senderUpdates['weekTaskPoints'] =
+              FieldValue.increment(selfPointsEarned);
+        }
+
+        tx.set(senderRef, senderUpdates, SetOptions(merge: true));
+
+        // Credit all other recipients atomically in the same transaction
+        final Map<String, int> otherRecipientPoints = {};
+        seatToRecipientUid.forEach((_, rUid) {
+          if (rUid.isNotEmpty && rUid != user.uid) {
+            otherRecipientPoints[rUid] =
+                (otherRecipientPoints[rUid] ?? 0) + pointsPerRecipient;
+          }
+        });
+
+        otherRecipientPoints.forEach((rUid, ptsGain) {
+          tx.set(
+            db.collection('users').doc(rUid),
+            {
+              'points': FieldValue.increment(ptsGain),
+              'receivedGiftPoints': FieldValue.increment(ptsGain),
+              'giftIncomeLast7Days': FieldValue.increment(ptsGain),
+              'charmExp': FieldValue.increment(ptsGain),
+              'todayTaskPoints': FieldValue.increment(ptsGain),
+              'weekTaskPoints': FieldValue.increment(ptsGain),
+            },
+            SetOptions(merge: true),
+          );
+        });
+
+        final Map<String, dynamic> seatGiftIncrements = {};
+        for (final sIndex in _selectedSeatIndices) {
+          seatGiftIncrements['$sIndex'] = FieldValue.increment(fullSeatCost);
+        }
+
+        tx.set(
+          roomRef,
+          {
+            if (seatGiftIncrements.isNotEmpty) 'seatGifts': seatGiftIncrements,
+            'lastGiftBurst': {
+              'burstId': burstId,
+              'senderId': user.uid,
+              'senderName': senderDisplayName,
+              'giftId': selectedGift.id,
+              'giftName': selectedGift.name,
+              'giftIcon': selectedGift.icon,
+              'imageAsset': selectedGift.playAsset,
+              'thumbAsset': selectedGift.imageAsset,
+              'multiplier': sendMult,
+              'seats': _selectedSeatIndices.toList(),
+              'totalCost': totalCost,
+              'isLucky': selectedGift.isLucky,
+              'wonCoins': wonCoins,
+              'luckyMultiplier': maxMultiplier,
+              'ts': nowMs,
+            },
+          },
+          SetOptions(merge: true),
+        );
+
+        tx.set(roomRef.collection('events').doc(burstId), {
+          'type': 'gift',
           'burstId': burstId,
-          'senderId': _currentUser!.uid,
+          'senderId': user.uid,
           'senderName': senderDisplayName,
           'giftId': selectedGift.id,
           'giftName': selectedGift.name,
@@ -456,41 +559,20 @@ Future<void> _sendGift() async {
           'multiplier': sendMult,
           'seats': _selectedSeatIndices.toList(),
           'totalCost': totalCost,
+          'pointsAwarded': pointsPerRecipient * _selectedSeatIndices.length,
           'isLucky': selectedGift.isLucky,
           'wonCoins': wonCoins,
           'luckyMultiplier': maxMultiplier,
           'ts': nowMs,
-        },
-      };
-      if (seatGiftIncrements.isNotEmpty) {
-        roomUpdatePayload['seatGifts'] = seatGiftIncrements;
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      });
+
+      if (wonCoins >= kMinWinSoundThreshold) {
+        _playLuckyCoinSound();
       }
 
-      roomRef.set(roomUpdatePayload, SetOptions(merge: true)).catchError((_) {});
-
-      roomRef.collection('events').add({
-        'type': 'gift',
-        'burstId': burstId,
-        'senderId': _currentUser!.uid,
-        'senderName': senderDisplayName,
-        'giftId': selectedGift.id,
-        'giftName': selectedGift.name,
-        'giftIcon': selectedGift.icon,
-        'imageAsset': selectedGift.playAsset,
-        'thumbAsset': selectedGift.imageAsset,
-        'multiplier': sendMult,
-        'seats': _selectedSeatIndices.toList(),
-        'totalCost': totalCost,
-        'pointsAwarded': pointsPerRecipient,
-        'isLucky': selectedGift.isLucky,
-        'wonCoins': wonCoins,
-        'luckyMultiplier': maxMultiplier,
-        'ts': nowMs,
-        'createdAt': FieldValue.serverTimestamp(),
-      }).catchError((_) {});
-
-      final updatedBalance = _coins + netDeduction;
-      widget.onCoinsUpdated?.call(updatedBalance);
+      widget.onCoinsUpdated?.call(verifiedPostBalance);
 
       if (mounted) {
         Navigator.pop(
@@ -508,10 +590,11 @@ Future<void> _sendGift() async {
         );
       }
     } catch (e) {
-      _isSending = false;
       if (mounted) {
+        setState(() => _isSending = false);
+        final msg = e.toString().replaceFirst('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Failed: $e")),
+          SnackBar(content: Text(msg)),
         );
       }
     }
@@ -558,15 +641,21 @@ Future<void> _sendGift() async {
   Widget build(BuildContext context) {
     final totalCost = _calculateTotalPrice;
     final currentGifts = _currentCategoryGifts;
-    final selectedGift = currentGifts.isNotEmpty && _selectedGiftIndex < currentGifts.length
-        ? currentGifts[_selectedGiftIndex]
-        : null;
+    final selectedGift =
+        currentGifts.isNotEmpty && _selectedGiftIndex < currentGifts.length
+            ? currentGifts[_selectedGiftIndex]
+            : null;
     final int activeMult = _effectiveMultiplier;
+    final int seatCount = max(1, _selectedSeatIndices.length);
+    final int totalPtsPreview = selectedGift != null
+        ? (selectedGift.price * activeMult * selectedGift.pointRate).round() *
+            seatCount
+        : 0;
 
     return Container(
       height: 455,
       decoration: BoxDecoration(
-        color: const Color(0xFF14151A).withOpacity(0.92),
+        color: const Color(0xFF14151A).withOpacity(0.94),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
         border: Border(
           top: BorderSide(color: Colors.white.withOpacity(0.14), width: 1),
@@ -591,7 +680,8 @@ Future<void> _sendGift() async {
                             alignment: Alignment.centerLeft,
                             child: Text(
                               "Select recipient on mic",
-                              style: TextStyle(color: Colors.white54, fontSize: 12),
+                              style:
+                                  TextStyle(color: Colors.white54, fontSize: 12),
                             ),
                           )
                         : ListView.builder(
@@ -599,12 +689,13 @@ Future<void> _sendGift() async {
                             itemCount: _userList.length,
                             itemBuilder: (context, idx) {
                               final rawUser = _userList[idx];
-                              if (rawUser is! Map) return const SizedBox.shrink();
+                              if (rawUser is! Map) {
+                                return const SizedBox.shrink();
+                              }
                               final int seatIdx =
                                   (rawUser['seatIndex'] as num?)?.toInt() ?? 0;
                               final String avatarUrl =
-
-(rawUser['avatar'] ?? '').toString();
+                                  (rawUser['avatar'] ?? '').toString();
                               final ImageProvider? avatarImg =
                                   _resolveUserAvatar(avatarUrl);
                               final bool isSelected =
@@ -631,11 +722,13 @@ Future<void> _sendGift() async {
                                           ),
                                         ),
                                         child: CircleAvatar(
-                                          backgroundColor: const Color(0xFF252830),
+                                          backgroundColor:
+                                              const Color(0xFF252830),
                                           backgroundImage: avatarImg,
                                           child: avatarImg == null
                                               ? const Icon(Icons.person,
-                                                  color: Colors.white70, size: 18)
+                                                  color: Colors.white70,
+                                                  size: 18)
                                               : null,
                                         ),
                                       ),
@@ -648,7 +741,8 @@ Future<void> _sendGift() async {
                                             color: isSelected
                                                 ? kMintSelect
                                                 : const Color(0xFF2C303A),
-                                            borderRadius: BorderRadius.circular(8),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
                                           child: Text(
                                             "${seatIdx + 1}",
@@ -673,8 +767,7 @@ Future<void> _sendGift() async {
                 const SizedBox(width: 8),
                 GestureDetector(
                   onTap: _toggleSelectAll,
-
-child: Container(
+                  child: Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
@@ -766,8 +859,7 @@ child: Container(
                           ? Colors.white.withOpacity(0.08)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(14),
-
-border: Border.all(
+                      border: Border.all(
                         color: isSelected ? kMintSelect : Colors.transparent,
                         width: 1.6,
                       ),
@@ -788,7 +880,9 @@ border: Border.all(
                         Text(
                           gift.name,
                           style: TextStyle(
-                            color: isSelected ? Colors.white : Colors.white.withOpacity(0.9),
+                            color: isSelected
+                                ? Colors.white
+                                : Colors.white.withOpacity(0.9),
                             fontSize: 11,
                             fontWeight:
                                 isSelected ? FontWeight.w800 : FontWeight.w500,
@@ -834,21 +928,34 @@ border: Border.all(
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.monetization_on, color: kGoldCoin, size: 18),
-                  const SizedBox(width: 5),
-                  Text(
-                    "$_coins",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
+                  GestureDetector(
+                    onTap: _openWalletRecharge,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.monetization_on,
+                            color: kGoldCoin, size: 18),
+                        const SizedBox(width: 5),
+                        Text(
+                          "$_coins",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.add_circle_rounded,
+                            color: kGoldCoin, size: 16),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
                   if (selectedGift != null)
                     Text(
-                      "Pts ${(selectedGift.price * activeMult * selectedGift.pointRate).round()}",
-                      style: const TextStyle(color: Colors.white38, fontSize: 10.5),
+                      "Pts $totalPtsPreview",
+                      style:
+                          const TextStyle(color: Colors.white38, fontSize: 10.5),
                     ),
                   const Spacer(),
                   Container(
@@ -858,8 +965,7 @@ border: Border.all(
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: kSendTeal.withOpacity(0.6),
-
-width: 1,
+                        width: 1,
                       ),
                     ),
                     child: Row(
@@ -884,7 +990,8 @@ width: 1,
                                     ))
                                 .toList(),
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
                               child: Row(
                                 children: [
                                   Text(
@@ -921,7 +1028,9 @@ width: 1,
                                       ),
                                     )
                                   : Text(
-                                      totalCost > 0 ? "Send ($totalCost)" : "Send",
+                                      totalCost > 0
+                                          ? "Send ($totalCost)"
+                                          : "Send",
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w900,
                                         fontSize: 12.5,
