@@ -72,59 +72,10 @@ jobs:
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
-
-          cat << 'EOF' > android/app/proguard-rules.pro
-          -keep class io.agora.** { *; }
-          -dontwarn io.agora.**
-          -keep class com.google.mlkit.** { *; }
-          -dontwarn com.google.mlkit.**
-          -keep class com.opensource.svgaplayer.** { *; }
-          -dontwarn com.opensource.svgaplayer.**
-          EOF
-
-          python3 - << 'PYEOF'
-          with open("android/settings.gradle", "r") as f:
-              s = f.read()
-          lines = s.splitlines()
-          out = []
-          for line in lines:
-              out.append(line)
-              if 'com.android.application' in line and 'apply false' in line:
-                  out.append('    id "com.google.gms.google-services" version "4.4.1" apply false')
-          with open("android/settings.gradle", "w") as f:
-              f.write("\n".join(out) + "\n")
-
-          with open("android/app/build.gradle", "r") as f:
-              b = f.read()
-          b = b.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"', 1)
-          b = b.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
-          b = b.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
-          b = b.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 35')
-          with open("android/app/build.gradle", "w") as f:
-              f.write(b)
-          PYEOF
-
-          cat << 'EOF' >> android/app/build.gradle
-
-android {
-              signingConfigs {
-                  release {
-                      storeFile file("nile-release.jks")
-                      storePassword "nilelive2026"
-                      keyAlias "nilekey"
-                      keyPassword "nilelive2026"
-                  }
-              }
-              buildTypes {
-                  release {
-                      signingConfig signingConfigs.release
-                      minifyEnabled true
-                      shrinkResources true
-                      proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
-                  }
-              }
-          }
-          EOF
+          printf '%s\n' '-keep class io.agora. { *; }' '-dontwarn io.agora.' '-keep class com.google.mlkit. { *; }' '-dontwarn com.google.mlkit.' '-keep class com.opensource.svgaplayer. { *; }' '-dontwarn com.opensource.svgaplayer.' > android/app/proguard-rules.pro
+          python3 -c 'import pathlib; p = pathlib.Path("android/settings.gradle"); s = p.read_text(); p.write_text(s.replace("apply false", "apply false\n    id \"com.google.gms.google-services\" version \"4.4.1\" apply false", 1))'
+          python3 -c 'import pathlib; p = pathlib.Path("android/app/build.gradle"); b = p.read_text(); b = b.replace("id \"com.android.application\"", "id \"com.android.application\"\n    id \"com.google.gms.google-services\"", 1); b = b.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35").replace("minSdk = flutter.minSdkVersion", "minSdk = 23").replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35"); p.write_text(b)'
+          printf '\n%s\n' 'android {' '    signingConfigs {' '        release {' '            storeFile file("nile-release.jks")' '            storePassword "nilelive2026"' '            keyAlias "nilekey"' '            keyPassword "nilelive2026"' '        }' '    }' '    buildTypes {' '        release {' '            signingConfig signingConfigs.release' '            minifyEnabled true' '            shrinkResources true' '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' '        }' '    }' '}' >> android/app/build.gradle
 
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
