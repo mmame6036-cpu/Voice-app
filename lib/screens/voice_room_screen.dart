@@ -155,6 +155,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   String _roomAnnouncement = "";
   String _hostProfileBio = "";
   String _equippedFrame = "default";
+  String _equippedTheme = "";
+  String _roomTheme = "";
+  String _equippedEntryName = "";
+  Set<int> _lockedSeats = {};
+  Future<void> _comboDbQueue = Future.value();
   int _myVipLevel = 0;
   String _myDisplayName = "";
   String _myAvatarUrl = "";
@@ -550,6 +555,7 @@ try {
         final Map<String, dynamic> removals = {};
         (data['activeSeats'] as Map).forEach((k, v) {
           if (v is Map && (v['uid'] ?? '').toString() == uid) {
+            if (k.toString() == '0' && _isRoomOwner) return;
             removals['activeSeats.$k'] = FieldValue.delete();
             removals['seatGifts.$k'] = 0;
           }
@@ -615,6 +621,7 @@ try {
   Future<void> _announceEntry() async {
     String joinName = _effectiveUserName;
     int joinWealth = _myWealthExp;
+    String entryRide = _equippedEntryName;
     try {
       final snap = await FirebaseFirestore.instance
           .collection('users')
@@ -633,6 +640,13 @@ try {
           }
         }
         joinWealth = (d['wealthExp'] as num?)?.toInt() ?? joinWealth;
+        final String dbRide = (d['equippedEntryName'] ?? '').toString().trim();
+        if (dbRide.isNotEmpty) {
+          entryRide = dbRide;
+          if (mounted) {
+            setState(() => _equippedEntryName = dbRide);
+          }
+        }
       }
     } catch (_) {}
 
@@ -640,7 +654,9 @@ try {
         (LevelThresholdHelper.calculateWealth(joinWealth)['level'] as int)
             .clamp(1, 99);
     final String lvTag = "Lv.$calcLv";
-    _triggerEntryNotice(joinName, levelTag: lvTag);
+    final String displayJoin =
+        entryRide.isNotEmpty ? "$joinName driving $entryRide 🏎️" : joinName;
+    _triggerEntryNotice(displayJoin, levelTag: lvTag);
 
     _addChatMessage(RoomChatMessage(
       id: "${DateTime.now().microsecondsSinceEpoch}_join",
@@ -841,6 +857,8 @@ void _initWalletAndProfileSync() {
             }
           }
           final frame = (data['equippedFrame'] ?? 'default').toString();
+          final String themeId = (data['equippedTheme'] ?? '').toString();
+          final String entryName = (data['equippedEntryName'] ?? '').toString();
           final int rawVip = (data['vipLevel'] as num?)?.toInt() ?? 0;
           final int activeFrameLvl =
               (data['activeVipFrameLevel'] as num?)?.toInt() ?? rawVip;
@@ -854,6 +872,8 @@ void _initWalletAndProfileSync() {
           final int effectiveVip = vipActive ? activeFrameLvl : 0;
 
           _equippedFrame = frame;
+          _equippedTheme = themeId;
+          _equippedEntryName = entryName;
           _myVipLevel = effectiveVip;
           if (_mySeatIndex != null) {
             _seats[_mySeatIndex!] = _effectiveUserName;
@@ -876,6 +896,7 @@ void _initWalletAndProfileSync() {
             'hostName': _effectiveUserName,
             'isAgentHost': amAgent,
             'goldenSeatCount': amAgent ? 6 : 3,
+            if (_equippedTheme.isNotEmpty) 'roomTheme': _equippedTheme,
           }, SetOptions(merge: true)).catchError((_) {});
         }
       }
@@ -1160,6 +1181,14 @@ if (snapshot.exists && snapshot.data() != null) {
                 : _totalSeats;
 
         final String? pass = data['password']?.toString();
+        final String rTheme = (data['roomTheme'] ?? '').toString();
+        final Set<int> parsedLocked = {};
+        if (data['lockedSeats'] is Iterable) {
+          for (final item in (data['lockedSeats'] as Iterable)) {
+            final int? idx = (item as num?)?.toInt();
+            if (idx != null) parsedLocked.add(idx);
+          }
+        }
         final List<String> admins =
             (data['admins'] as List?)?.map((e) => e.toString()).toList() ?? [];
         final Map<String, dynamic>? pk = data['pkBattle'] is Map
@@ -1260,9 +1289,14 @@ if (snapshot.exists && snapshot.data() != null) {
                 // 24/7 Permanent Seats: NO time limit / NO timestamp expiration!
                 // Only clear my own leftover seat if I entered fresh and have NOT tapped a seat yet.
                 if (uid == _resolvedUid && !_userExplicitlySeated) {
-                  duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
-                  duplicateCleanup['seatGifts.$kStr'] = 0;
-                  return;
+                  if (kStr == '0' && _isRoomOwner) {
+                    _userExplicitlySeated = true;
+                    _mySeatIndex = 0;
+                  } else {
+                    duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
+                    duplicateCleanup['seatGifts.$kStr'] = 0;
+                    return;
+                  }
                 }
 
                 if (uid == _resolvedUid &&
@@ -1368,6 +1402,8 @@ if (snapshot.exists && snapshot.data() != null) {
           _allMicsClosed = allClosed;
           _isRoomOwnerAgent = agentHost;
           _roomPassword = (pass != null && pass.isNotEmpty) ? pass : null;
+          _roomTheme = rTheme;
+          _lockedSeats = parsedLocked;
           _roomAdmins = admins;
           _pkData = pk;
           _musicData = music;
@@ -1825,7 +1861,7 @@ final String cleanChannelId = widget.roomId.trim();
                 'name': uName,
                 'numericId': activeNumId,
                 'isMuted': mute,
-                'vipLevel': RoomSessionManager.instance.isMuted ? 0 : 6,
+                'vipLevel': _myVipLevel,
                 'updatedAt': DateTime.now().millisecondsSinceEpoch,
               }
             }
@@ -3219,6 +3255,16 @@ shape: RoundedRectangleBorder(
       return;
     }
 
+    if (_lockedSeats.contains(index) && !_isAdminUser) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("🔒 This seat is locked by the Host."),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
     if (index == 0 && !_isRoomOwner) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -3302,10 +3348,40 @@ shape: RoundedRectangleBorder(
       dotUpdates['seatGifts.$index'] = _seatGifts[index];
     }
 
-    roomRef.update(dotUpdates).catchError((_) async {
-      await roomRef.set({
-        'activeSeats': {'$index': seatData}
-      }, SetOptions(merge: true)).catchError((_) {});
+    FirebaseFirestore.instance.runTransaction((tx) async {
+      final snap = await tx.get(roomRef);
+      final data = snap.data() ?? <String, dynamic>{};
+      final active = data['activeSeats'] is Map ? data['activeSeats'] as Map : {};
+      final occupant = active['$index'];
+      if (occupant is Map &&
+          (occupant['uid'] ?? '').toString().isNotEmpty &&
+          (occupant['uid'] ?? '').toString() != _resolvedUid) {
+        throw Exception("Seat was just taken by another user!");
+      }
+      tx.set(roomRef, {'activeSeats': {'$index': seatData}}, SetOptions(merge: true));
+      if (oldSeatsToClear.isNotEmpty) {
+        final Map<String, dynamic> cleanup = {};
+        for (final oldIdx in oldSeatsToClear) {
+          cleanup['activeSeats.$oldIdx'] = FieldValue.delete();
+          cleanup['seatGifts.$oldIdx'] = 0;
+        }
+        cleanup['seatGifts.$index'] = _seatGifts[index];
+        tx.update(roomRef, cleanup);
+      }
+    }).catchError((err) {
+      if (mounted && err.toString().contains("just taken")) {
+        setState(() {
+          if (_mySeatIndex == index) {
+            _mySeatIndex = oldIndex;
+            _userExplicitlySeated = oldIndex != null;
+            _seats[index] = null;
+            _seatUids[index] = null;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Seat was just taken by another user!")),
+        );
+      }
     });
 
     await _agoraService.switchRole(isSpeaker: true);
@@ -3582,67 +3658,89 @@ if (_mySeatIndex != null) {
 
     _startComboTimer();
 
-    Future.microtask(() async {
+    _comboDbQueue = _comboDbQueue.then((_) async {
       try {
         final db = FirebaseFirestore.instance;
-        final batch = db.batch();
         final senderRef = db.collection('users').doc(_resolvedUid);
+        final roomRef = db.collection('rooms').doc(widget.roomId);
+
         await db.runTransaction((tx) async {
           final snap = await tx.get(senderRef);
           final int currentDbCoins =
               (snap.data()?['coins'] as num?)?.toInt() ?? 0;
-          if (currentDbCoins < totalSpend) return;
-          tx.set(
-            senderRef,
-            {
-              'coins': currentDbCoins + netChange,
-              'wealthExp': FieldValue.increment(totalSpend),
-            },
-            SetOptions(merge: true),
-          );
-        });
+          if (currentDbCoins < totalSpend) {
+            throw Exception("Insufficient coins");
+          }
 
-        final Map<String, dynamic> seatGiftIncrements = {};
-        for (final seatIdx in activeTargets) {
-          if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
-            seatGiftIncrements['$seatIdx'] = FieldValue.increment(sendCost);
-            final targetUid = _seatUids[seatIdx] ?? _resolvedUid;
-            batch.set(
-              db.collection('users').doc(targetUid),
+          int selfHits = 0;
+          final Map<String, int> otherPts = {};
+          for (final seatIdx in activeTargets) {
+            if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
+              final targetUid = _seatUids[seatIdx] ?? _resolvedUid;
+              if (targetUid == _resolvedUid) {
+                selfHits += 1;
+              } else {
+                otherPts[targetUid] = (otherPts[targetUid] ?? 0) + ptsPerSeat;
+              }
+            }
+          }
+
+          final Map<String, dynamic> senderUpdates = {
+            'coins': currentDbCoins + netChange,
+            'wealthExp': FieldValue.increment(totalSpend),
+          };
+          if (selfHits > 0) {
+            final int selfPts = ptsPerSeat * selfHits;
+            senderUpdates['points'] = FieldValue.increment(selfPts);
+            senderUpdates['receivedGiftPoints'] = FieldValue.increment(selfPts);
+            senderUpdates['giftIncomeLast7Days'] = FieldValue.increment(selfPts);
+            senderUpdates['charmExp'] = FieldValue.increment(selfPts);
+          }
+          tx.set(senderRef, senderUpdates, SetOptions(merge: true));
+
+          otherPts.forEach((tUid, pGain) {
+            tx.set(
+              db.collection('users').doc(tUid),
               {
-                'points': FieldValue.increment(ptsPerSeat),
-                'receivedGiftPoints': FieldValue.increment(ptsPerSeat),
-                'giftIncomeLast7Days': FieldValue.increment(ptsPerSeat),
-                'charmExp': FieldValue.increment(ptsPerSeat),
+                'points': FieldValue.increment(pGain),
+                'receivedGiftPoints': FieldValue.increment(pGain),
+                'giftIncomeLast7Days': FieldValue.increment(pGain),
+                'charmExp': FieldValue.increment(pGain),
               },
               SetOptions(merge: true),
             );
-          }
-        }
+          });
 
-        final roomRef = db.collection('rooms').doc(widget.roomId);
-        if (seatGiftIncrements.isNotEmpty) {
-          batch.set(roomRef, {'seatGifts': seatGiftIncrements}, SetOptions(merge: true));
-        }
-        batch.set(roomRef.collection('events').doc(comboBurstId), {
-          'type': 'gift',
-          'burstId': comboBurstId,
-          'senderId': _resolvedUid,
-          'senderName': _effectiveUserName,
-          'giftId': (config['giftId'] ?? "").toString(),
-          'giftName': giftNameStr,
-          'giftIcon': giftIconStr,
-          'imageAsset': giftAssetStr,
-          'thumbAsset': giftThumbStr,
-          'multiplier': nextCombo,
-          'seats': activeTargets,
-          'totalCost': totalSpend,
-          'isLucky': true,
-          'wonCoins': wonCoins,
-          'luckyMultiplier': wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
-          'createdAt': FieldValue.serverTimestamp(),
+          final Map<String, dynamic> seatGiftIncrements = {};
+          for (final seatIdx in activeTargets) {
+            if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
+              seatGiftIncrements['$seatIdx'] = FieldValue.increment(sendCost);
+            }
+          }
+          if (seatGiftIncrements.isNotEmpty) {
+            tx.set(roomRef, {'seatGifts': seatGiftIncrements},
+                SetOptions(merge: true));
+          }
+          tx.set(roomRef.collection('events').doc(comboBurstId), {
+            'type': 'gift',
+            'burstId': comboBurstId,
+            'senderId': _resolvedUid,
+            'senderName': _effectiveUserName,
+            'giftId': (config['giftId'] ?? "").toString(),
+            'giftName': giftNameStr,
+            'giftIcon': giftIconStr,
+            'imageAsset': giftAssetStr,
+            'thumbAsset': giftThumbStr,
+            'multiplier': nextCombo,
+            'seats': activeTargets,
+            'totalCost': totalSpend,
+            'isLucky': true,
+            'wonCoins': wonCoins,
+            'luckyMultiplier':
+                wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
         });
-        await batch.commit();
       } catch (_) {}
     });
   }
@@ -4153,9 +4251,11 @@ Positioned(
                                 ? Icons.person
                                 : (isHostSeat
                                     ? Icons.lock_person_rounded
-                                    : (_allMicsClosed
-                                        ? Icons.lock_outline
-                                        : Icons.chair_rounded)),
+                                    : (_lockedSeats.contains(index)
+                                        ? Icons.lock_rounded
+                                        : (_allMicsClosed
+                                            ? Icons.lock_outline
+                                            : Icons.chair_rounded))),
                             color: isOccupied
                                 ? frameColor
                                 : (isHostSeat
@@ -4375,8 +4475,34 @@ const SizedBox(width: 2),
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
         children: [
+          if (_transientMarqueeBanner != null)
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.only(right: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF78350F), Color(0xFFB45309)],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: kGoldBright, width: 1.1),
+                ),
+                child: Text(
+                  _transientMarqueeBanner!,
+                  style: const TextStyle(
+                    color: Color(0xFFFEF08A),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+          else
+            const Spacer(),
           GestureDetector(
             onTap: _showRoomMembersSheet,
             child: Container(
@@ -5037,6 +5163,24 @@ dynamic _buildSeatedUsersList() {
     return list;
   }
 
+  List<Color> _resolveRoomThemeColors() {
+    final String activeT =
+        _roomTheme.isNotEmpty ? _roomTheme : _equippedTheme;
+    if (activeT == 'theme_royal_gold') {
+      return const [Color(0xFF3B240B), Color(0xFF5C3811), Color(0xFF1A0F04)];
+    }
+    if (activeT == 'theme_cyber_city') {
+      return const [Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF090D16)];
+    }
+    if (activeT == 'theme_ocean_pearl') {
+      return const [Color(0xFF0C4A6E), Color(0xFF0369A1), Color(0xFF041C2C)];
+    }
+    if (activeT == 'theme_sakura') {
+      return const [Color(0xFF500724), Color(0xFF831843), Color(0xFF1F0510)];
+    }
+    return const [kRoomBgTop, kRoomBgMid, kRoomBgBottom];
+  }
+
   @override
   Widget build(BuildContext context) {
     final int comboTier = (_comboCount ~/ 5) + 1;
@@ -5062,13 +5206,9 @@ dynamic _buildSeatedUsersList() {
         }
       },
       child: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [
-              kRoomBgTop,
-              kRoomBgMid,
-              kRoomBgBottom,
-            ],
+            colors: _resolveRoomThemeColors(),
             stops: [0.0, 0.42, 1.0],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
