@@ -86,7 +86,7 @@ class _AgencyScreenState extends State<AgencyScreen> {
     {'grade': 'C', 'min': 2000000, 'max': 5000000, 'rate': 0.08, 'nextRate': 0.12, 'color': Color(0xFF78350F)},
     {'grade': 'B', 'min': 5000000, 'max': 15000000, 'rate': 0.12, 'nextRate': 0.15, 'color': Color(0xFF16A34A)},
     {'grade': 'A', 'min': 15000000, 'max': 50000000, 'rate': 0.15, 'nextRate': 0.20, 'color': Color(0xFFDC2626)},
-    {'grade': 'S', 'min': 50000000, 'max': 100000000, 'rate': 0.20, 'nextRate': 0.25, 'color': Color(0xFFD97706)},
+    {'grade': 'S', 'min': 50000000, 'max': 50000000, 'rate': 0.25, 'nextRate': 0.25, 'color': Color(0xFFD97706)},
   ];
 
   @override
@@ -3066,30 +3066,60 @@ for (final sDoc in allChildDocs) {
   }
 
   String _lastSyncedAgencyGradeKey = "";
+  int _lastCreditedGrossComm = -1;
 
-  void _persistSyncedAgencyGrade({
+  void _persistSyncedAgencyGradeAndCreditPoints({
     required String agencyId,
     required String agencyGrade,
     required int combinedPoints,
+    required double currentRate,
+    required int grossCommissionPoints,
   }) {
     final uid = _currentUser?.uid ?? "";
-    final String syncKey = "${agencyId}_${agencyGrade}_$combinedPoints";
+    final String syncKey =
+        "${agencyId}_${agencyGrade}_${combinedPoints}_$grossCommissionPoints";
     if (_lastSyncedAgencyGradeKey == syncKey) return;
     _lastSyncedAgencyGradeKey = syncKey;
 
     Future.microtask(() async {
       try {
         final db = FirebaseFirestore.instance;
-        await db.collection('agencies').doc(agencyId).set({
+        final agencyRef = db.collection('agencies').doc(agencyId);
+        await agencyRef.set({
           'agencyGrade': _d(agencyGrade),
+          'commissionRate': _d(currentRate),
           'combinedAgencyPoints': _d(combinedPoints),
           'totalHostPoints': _d(combinedPoints),
         }, SetOptions(merge: true));
-        if (uid.isNotEmpty) {
-          await db.collection('users').doc(uid).set({
-            'agencyLevel': _d(agencyGrade),
-            'combinedAgencyPoints': _d(combinedPoints),
-          }, SetOptions(merge: true));
+
+        if (uid.isNotEmpty && _lastCreditedGrossComm != grossCommissionPoints) {
+          _lastCreditedGrossComm = grossCommissionPoints;
+          final userRef = db.collection('users').doc(uid);
+          await db.runTransaction((tx) async {
+            final aSnap = await tx.get(agencyRef);
+            final aData = aSnap.data() ?? <String, dynamic>{};
+            final int alreadyCredited =
+                (aData['creditedToUserPoints'] as num?)?.toInt() ?? 0;
+            final int delta = grossCommissionPoints - alreadyCredited;
+            tx.set(
+              agencyRef,
+              {
+                if (delta > 0) 'creditedToUserPoints': grossCommissionPoints,
+              },
+              SetOptions(merge: true),
+            );
+            tx.set(
+              userRef,
+              {
+                'agencyLevel': _d(agencyGrade),
+                'combinedAgencyPoints': _d(combinedPoints),
+                if (delta > 0) 'points': _d(FieldValue.increment(delta)),
+                if (delta > 0)
+                  'agencyCommissionPoints': _d(FieldValue.increment(delta)),
+              },
+              SetOptions(merge: true),
+            );
+          });
         }
       } catch (_) {}
     });
@@ -3115,20 +3145,18 @@ for (final sDoc in allChildDocs) {
     final tier = _getTierForPoints(combinedPoints);
     final String agencyGrade = (tier['grade'] ?? 'D').toString();
     final Color gradeColor = (tier['color'] as Color?) ?? const Color(0xFF2563EB);
-    _persistSyncedAgencyGrade(
-      agencyId: agencyId,
-      agencyGrade: agencyGrade,
-      combinedPoints: combinedPoints,
-    );
     final int tierMin = (tier['min'] as num).toInt();
     final int tierMax = (tier['max'] as num).toInt();
     final double rate = (tier['rate'] as num).toDouble();
     final int currentPct = (rate * 100).round();
     final int nextPct = (((tier['nextRate'] as num).toDouble()) * 100).round();
+    final bool isMax25Tier = combinedPoints >= 50000000;
 
-    final int remainingPoints = max(0, tierMax - combinedPoints);
-    final double progress =
-        ((combinedPoints - tierMin) / max(1, tierMax - tierMin)).clamp(0.0, 1.0);
+    final int remainingPoints = isMax25Tier ? 0 : max(0, tierMax - combinedPoints);
+    final double progress = isMax25Tier
+        ? 1.0
+        : ((combinedPoints - tierMin) / max(1, tierMax - tierMin))
+            .clamp(0.0, 1.0);
 
     final double myIncomeToday =
         (todayHostPoints * rate) + (todaySubHostPoints * 0.02);
@@ -3138,6 +3166,14 @@ for (final sDoc in allChildDocs) {
     final int availableCommissionPoints =
         max(0, grossCommissionPoints - withdrawnPoints);
     final double commissionUsd = availableCommissionPoints / _pointsPerUsd;
+
+    _persistSyncedAgencyGradeAndCreditPoints(
+      agencyId: agencyId,
+      agencyGrade: agencyGrade,
+      combinedPoints: combinedPoints,
+      currentRate: rate,
+      grossCommissionPoints: grossCommissionPoints,
+    );
     final ImageProvider? profileAvatar = _resolveAvatarProvider(userAvatarUrl);
 
     return Scaffold(
@@ -3559,43 +3595,59 @@ colors: [kMintCardStart, kMintCardEnd],
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 4,
-                          children: [
-                            const Text(
-                              "Still need",
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: kTextDark,
+                        isMax25Tier
+                            ? const Row(
+                                children: [
+                                  Icon(Icons.workspace_premium_rounded,
+                                      color: Color(0xFFD97706), size: 18),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    "Top S-Level Reached! Active Commission: 25%",
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFD97706),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 4,
+                                children: [
+                                  const Text(
+                                    "Still need",
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: kTextDark,
+                                    ),
+                                  ),
+                                  _coinBadge(),
+                                  Text(
+                                    _fmtNum(remainingPoints, decimals: 1),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: kTextDark,
+                                    ),
+                                  ),
+                                  const Text(
+                                    "to reach next level",
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: kTextDark,
+                                    ),
+                                  ),
+                                  Text(
+                                    "$nextPct%",
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: kCoralRed,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            _coinBadge(),
-                            Text(
-                              _fmtNum(remainingPoints, decimals: 1),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: kTextDark,
-                              ),
-                            ),
-                            const Text(
-                              "to reach next level",
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: kTextDark,
-                              ),
-                            ),
-                            Text(
-                              "$nextPct%",
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: kCoralRed,
-                              ),
-                            ),
-                          ],
-                        ),
                         const SizedBox(height: 10),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
@@ -3649,7 +3701,82 @@ colors: [kMintCardStart, kMintCardEnd],
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            GestureDetector(
+              onTap: _showRulesSheet,
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF065F46), Color(0xFF00C875)],
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: kTealGreen.withOpacity(0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFD700),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              "UP TO 25% COMMISSION",
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          const Text(
+                            "SS-Level Agent
+Incentive Program",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(0.18),
+                        border: Border.all(
+                            color: const Color(0xFFFFD700), width: 1.5),
+                      ),
+                      child: const Center(
+                        child: Text("🤵💰", style: TextStyle(fontSize: 24)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -3755,15 +3882,15 @@ decoration: BoxDecoration(
                     icon: Icons.mic_none_rounded,
                     title: "Host Income",
                     onTap: () {
-                      _showIncomeAndPayoutSheet(
-                        title: "Host Income & Profit Payout",
-                        agencyId: agencyId,
-                        agencyName: agencyName,
-                        availableCommissionPoints: availableCommissionPoints,
-                        commissionUsd: commissionUsd,
-                        ratePct: currentPct,
-                        breakdownDocs: hostsList,
-                        isSubAgencyBreakdown: false,
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _HostIncomeScreen(
+                            agencyId: agencyId,
+                            commissionRate: rate,
+                            hostsList: hostsList,
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -3776,15 +3903,15 @@ decoration: BoxDecoration(
                     icon: Icons.verified_user_outlined,
                     title: "Sub-agency Income",
                     onTap: () {
-                      _showIncomeAndPayoutSheet(
-                        title: "Sub-agency Income",
-                        agencyId: agencyId,
-                        agencyName: agencyName,
-                        availableCommissionPoints: availableCommissionPoints,
-                        commissionUsd: commissionUsd,
-                        ratePct: 2,
-                        breakdownDocs: approvedSubAgencies,
-                        isSubAgencyBreakdown: true,
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _SubAgencyIncomeScreen(
+                            parentAgencyId: agencyId,
+                            parentRate: rate,
+                            approvedSubAgencies: approvedSubAgencies,
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -3797,13 +3924,14 @@ decoration: BoxDecoration(
                     icon: Icons.pending_outlined,
                     title: "Other income",
                     onTap: () {
-                      _showIncomeAndPayoutSheet(
-                        title: "Other Income",
-                        agencyId: agencyId,
-                        agencyName: agencyName,
-                        availableCommissionPoints: availableCommissionPoints,
-                        commissionUsd: commissionUsd,
-                        ratePct: currentPct,
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _OtherIncomeScreen(
+                            agencyId: agencyId,
+                            bonusCommissionPoints: bonusCommissionPoints,
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -4715,6 +4843,1099 @@ required String count,
             fontSize: 13,
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+// ============================================================================
+// 1. HOST INCOME SCREEN (Matches video_1.mp4 00:12 - 00:14)
+// ============================================================================
+class _HostIncomeScreen extends StatefulWidget {
+  final String agencyId;
+  final double commissionRate;
+  final List<QueryDocumentSnapshot> hostsList;
+
+  const _HostIncomeScreen({
+    required this.agencyId,
+    required this.commissionRate,
+    required this.hostsList,
+  });
+
+  @override
+  State<_HostIncomeScreen> createState() => _HostIncomeScreenState();
+}
+
+class _HostIncomeScreenState extends State<_HostIncomeScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = "";
+  DateTime? _selectedDate;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  String _fmt(num v) {
+    final double d = v.toDouble();
+    if (d == d.roundToDouble()) return d.toInt().toString();
+    return d.toStringAsFixed(2);
+  }
+
+  Widget _coinIcon() {
+    return Container(
+      width: 16,
+      height: 16,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          colors: [Color(0xFF00D2FF), Color(0xFF00C875)],
+        ),
+      ),
+      child: const Center(
+        child: Text(
+          "N",
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Map<String, dynamic>> rows = [];
+    double totalGiftIncome = 0;
+
+    for (final doc in widget.hostsList) {
+      final d = doc.data() is Map<String, dynamic>
+          ? doc.data() as Map<String, dynamic>
+          : <String, dynamic>{};
+      final String name = (d['name'] ?? d['nickname'] ?? 'Host').toString();
+      final int numId = (d['numericId'] as num?)?.toInt() ?? 0;
+      if (_searchQuery.isNotEmpty &&
+          !numId.toString().contains(_searchQuery) &&
+          !name.toLowerCase().contains(_searchQuery.toLowerCase())) {
+        continue;
+      }
+
+      int pts = (d['points'] as num?)?.toInt() ?? 0;
+      final int dia = (d['diamonds'] as num?)?.toInt() ?? 0;
+      final int rec = (d['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+      if (dia > pts) pts = dia;
+      if (rec > pts) pts = rec;
+
+      final int mins = (d['todayMicMinutes'] as num?)?.toInt() ??
+          (d['totalMicMinutes'] as num?)?.toInt() ??
+          0;
+      final String levelTag = (d['hostLevel'] ?? 'L').toString();
+
+      totalGiftIncome += pts;
+      rows.add({
+        'name': name,
+        'numericId': numId,
+        'level': levelTag,
+        'mins': mins,
+        'points': pts,
+      });
+    }
+
+    rows.sort((a, b) => (b['points'] as int).compareTo(a['points'] as int));
+    final double totalCommission = totalGiftIncome * widget.commissionRate;
+    final String dateLabel = _selectedDate == null
+        ? "Last 6 Days\nExcluding today"
+        : "${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}";
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F5F7),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new,
+              color: Color(0xFF182026), size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          "Host",
+          style: TextStyle(
+            color: Color(0xFF182026),
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F5F7),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.search,
+                            color: Color(0xFF7A869A), size: 19),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) =>
+                                setState(() => _searchQuery = v.trim()),
+                            decoration: const InputDecoration(
+                              hintText: "Enter User ID",
+                              hintStyle: TextStyle(
+                                  color: Color(0xFF7A869A), fontSize: 13),
+                              border: InputBorder.none,
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: () =>
+                      setState(() => _searchQuery = _searchCtrl.text.trim()),
+                  child: const Text(
+                    "Search",
+                    style: TextStyle(
+                      color: Color(0xFF182026),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFFF8DC), Color(0xFFFFF1B8)],
+              ),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF00C875),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        dateLabel,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _selectedDate ?? DateTime.now(),
+                          firstDate: DateTime(2025),
+                          lastDate: DateTime(2030),
+                        );
+                        if (picked != null) {
+                          setState(() => _selectedDate = picked);
+                        }
+                      },
+                      child: const Row(
+                        children: [
+                          Icon(Icons.calendar_today_outlined,
+                              size: 16, color: Color(0xFF182026)),
+                          SizedBox(width: 5),
+                          Text(
+                            "Select Date",
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: Color(0xFF182026),
+                            ),
+                          ),
+                          Icon(Icons.arrow_drop_down,
+                              color: Color(0xFF182026)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              _coinIcon(),
+                              const SizedBox(width: 6),
+                              Text(
+                                _fmt(totalGiftIncome),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF182026),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          const Text(
+                            "Gift Income",
+                            style: TextStyle(
+                                fontSize: 11.5, color: Color(0xFF7A869A)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              _coinIcon(),
+                              const SizedBox(width: 6),
+                              Text(
+                                _fmt(totalCommission),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF182026),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            "Commission (${(widget.commissionRate * 100).round()}%)",
+                            style: const TextStyle(
+                                fontSize: 11.5, color: Color(0xFF7A869A)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                "Last 6 Days",
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF182026),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: const BoxDecoration(
+              color: Color(0xFF00A86B),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
+            ),
+            child: const Row(
+              children: [
+                SizedBox(
+                  width: 42,
+                  child: Text("Rank",
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12)),
+                ),
+                Expanded(
+                  child: Text("Host",
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12)),
+                ),
+                SizedBox(
+                  width: 48,
+                  child: Text("Level",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12)),
+                ),
+                SizedBox(
+                  width: 78,
+                  child: Text("Live\nDuration",
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11.5)),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: rows.isEmpty
+                ? const Center(
+                    child: Text("No more data",
+                        style: TextStyle(color: Color(0xFF7A869A))),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    itemCount: rows.length + 1,
+                    itemBuilder: (ctx, idx) {
+                      if (idx == rows.length) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: Text("No more data",
+                                style: TextStyle(
+                                    color: Color(0xFF7A869A), fontSize: 12)),
+                          ),
+                        );
+                      }
+                      final r = rows[idx];
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: idx % 2 == 0
+                              ? Colors.white
+                              : const Color(0xFFEAF7F3),
+                          border: const Border(
+                            bottom: BorderSide(color: Color(0xFFE6ECEF)),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 42,
+                              child: Text(
+                                "${idx + 1}",
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    r['name'].toString(),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    "ID:${r['numericId']}",
+                                    style: const TextStyle(
+                                        color: Color(0xFF7A869A),
+                                        fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              width: 48,
+                              child: Text(
+                                r['level'].toString(),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 78,
+                              child: Text(
+                                "${r['mins']} mins",
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 2. SUB-AGENCY INCOME SCREEN (Matches video_1.mp4 00:28 - 00:40)
+// ============================================================================
+class _SubAgencyIncomeScreen extends StatefulWidget {
+  final String parentAgencyId;
+  final double parentRate;
+  final List<QueryDocumentSnapshot> approvedSubAgencies;
+
+  const _SubAgencyIncomeScreen({
+    required this.parentAgencyId,
+    required this.parentRate,
+    required this.approvedSubAgencies,
+  });
+
+  @override
+  State<_SubAgencyIncomeScreen> createState() => _SubAgencyIncomeScreenState();
+}
+
+class _SubAgencyIncomeScreenState extends State<_SubAgencyIncomeScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = "";
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  String _fmt(num v) {
+    final double d = v.toDouble();
+    if (d == d.roundToDouble()) return d.toInt().toString();
+    return d.toStringAsFixed(2);
+  }
+
+  double _rateForSubPoints(int pts) {
+    if (pts >= 50000000) return 0.25;
+    if (pts >= 15000000) return 0.20;
+    if (pts >= 5000000) return 0.15;
+    if (pts >= 2000000) return 0.12;
+    return 0.04;
+  }
+
+  Widget _coinIcon() {
+    return Container(
+      width: 15,
+      height: 15,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          colors: [Color(0xFF00D2FF), Color(0xFF00C875)],
+        ),
+      ),
+      child: const Center(
+        child: Text(
+          "N",
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 9,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Map<String, dynamic>> subRows = [];
+    double totalMySubCommission = 0;
+
+    for (final doc in widget.approvedSubAgencies) {
+      final d = doc.data() is Map<String, dynamic>
+          ? doc.data() as Map<String, dynamic>
+          : <String, dynamic>{};
+      final String subName = (d['name'] ?? 'Sub-agency').toString();
+      final String subId = (d['agencyId'] ?? doc.id).toString();
+      if (_searchQuery.isNotEmpty &&
+          !subId.contains(_searchQuery) &&
+          !subName.toLowerCase().contains(_searchQuery.toLowerCase())) {
+        continue;
+      }
+
+      final int hostCount = (d['totalHosts'] as num?)?.toInt() ?? 0;
+      final int recent30Pts =
+          (d['combinedAgencyPoints'] as num?)?.toInt() ??
+              (d['totalHostPoints'] as num?)?.toInt() ??
+              0;
+      final double subRate = _rateForSubPoints(recent30Pts);
+      final double subCommission = recent30Pts * subRate;
+      final double myCommission = recent30Pts * 0.02;
+
+      totalMySubCommission += myCommission;
+      subRows.add({
+        'name': subName,
+        'id': subId,
+        'hostCount': hostCount,
+        'recent30Pts': recent30Pts,
+        'subRate': subRate,
+        'subCommission': subCommission,
+        'myCommission': myCommission,
+      });
+    }
+
+    subRows.sort(
+        (a, b) => (b['recent30Pts'] as int).compareTo(a['recent30Pts'] as int));
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F5F7),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new,
+              color: Color(0xFF182026), size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          "Sub-agency",
+          style: TextStyle(
+            color: Color(0xFF182026),
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F5F7),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.search,
+                            color: Color(0xFF7A869A), size: 19),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) =>
+                                setState(() => _searchQuery = v.trim()),
+                            decoration: const InputDecoration(
+                              hintText: "Enter User ID",
+                              hintStyle: TextStyle(
+                                  color: Color(0xFF7A869A), fontSize: 13),
+                              border: InputBorder.none,
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: () =>
+                      setState(() => _searchQuery = _searchCtrl.text.trim()),
+                  child: const Text(
+                    "Search",
+                    style: TextStyle(
+                      color: Color(0xFF182026),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFFF8DC), Color(0xFFFFF1B8)],
+              ),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF00C875),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        "Last 29 Days\nExcluding today",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Row(
+                      children: [
+                        Icon(Icons.calendar_today_outlined,
+                            size: 16, color: Color(0xFF182026)),
+                        SizedBox(width: 5),
+                        Text(
+                          "Date selection",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            color: Color(0xFF182026),
+                          ),
+                        ),
+                        Icon(Icons.arrow_drop_down, color: Color(0xFF182026)),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    _coinIcon(),
+                    const SizedBox(width: 6),
+                    Text(
+                      _fmt(totalMySubCommission),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF182026),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  "Commission",
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF7A869A)),
+                ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                "Last 30 Days Data",
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF182026),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: SizedBox(
+                width: 690,
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 10),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00A86B),
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(10)),
+                      ),
+                      child: const Row(
+                        children: [
+                          SizedBox(
+                              width: 44,
+                              child: Text("Rank",
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11.5))),
+                          SizedBox(
+                              width: 140,
+                              child: Text("Sub-agency",
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11.5))),
+                          SizedBox(
+                              width: 72,
+                              child: Text("Host\nNumber",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11))),
+                          SizedBox(
+                              width: 115,
+                              child: Text("Recent 30 Days\nHost Income",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11))),
+                          SizedBox(
+                              width: 85,
+                              child: Text("Commission\nRate",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11))),
+                          SizedBox(
+                              width: 105,
+                              child: Text("Commission",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11.5))),
+                          SizedBox(
+                              width: 105,
+                              child: Text("My Commission",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11.5))),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: subRows.isEmpty
+                          ? const Center(
+                              child: Text("No more data",
+                                  style: TextStyle(color: Color(0xFF7A869A))),
+                            )
+                          : ListView.builder(
+                              itemCount: subRows.length + 1,
+                              itemBuilder: (ctx, idx) {
+                                if (idx == subRows.length) {
+                                  return const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 16),
+                                    child: Center(
+                                      child: Text("No more data",
+                                          style: TextStyle(
+                                              color: Color(0xFF7A869A),
+                                              fontSize: 12)),
+                                    ),
+                                  );
+                                }
+                                final r = subRows[idx];
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 11),
+                                  decoration: BoxDecoration(
+                                    color: idx % 2 == 0
+                                        ? Colors.white
+                                        : const Color(0xFFEAF7F3),
+                                    border: const Border(
+                                      bottom:
+                                          BorderSide(color: Color(0xFFE6ECEF)),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 44,
+                                        child: Text("${idx + 1}",
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12.5)),
+                                      ),
+                                      SizedBox(
+                                        width: 140,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(r['name'].toString(),
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12.5),
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis),
+                                            Text("ID: ${r['id']}",
+                                                style: const TextStyle(
+                                                    color: Color(0xFF7A869A),
+                                                    fontSize: 10.5)),
+                                          ],
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 72,
+                                        child: Text("${r['hostCount']}",
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12.5)),
+                                      ),
+                                      SizedBox(
+                                        width: 115,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            _coinIcon(),
+                                            const SizedBox(width: 4),
+                                            Text(_fmt(r['recent30Pts'] as num),
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12)),
+                                          ],
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 85,
+                                        child: Text(
+                                            (r['subRate'] as double)
+                                                .toStringAsFixed(2),
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 12)),
+                                      ),
+                                      SizedBox(
+                                        width: 105,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            _coinIcon(),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                                _fmt(
+                                                    r['subCommission'] as num),
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12)),
+                                          ],
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 105,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            _coinIcon(),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                                _fmt(r['myCommission'] as num),
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12)),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 3. OTHER INCOME SCREEN (Matches video_1.mp4 00:18 - 00:22)
+// ============================================================================
+class _OtherIncomeScreen extends StatefulWidget {
+  final String agencyId;
+  final int bonusCommissionPoints;
+
+  const _OtherIncomeScreen({
+    required this.agencyId,
+    required this.bonusCommissionPoints,
+  });
+
+  @override
+  State<_OtherIncomeScreen> createState() => _OtherIncomeScreenState();
+}
+
+class _OtherIncomeScreenState extends State<_OtherIncomeScreen> {
+  String _selectedType = "ALL";
+  DateTime _selectedDate = DateTime.now();
+
+  @override
+  Widget build(BuildContext context) {
+    final String dateStr =
+        "${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}";
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F5F7),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new,
+              color: Color(0xFF182026), size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          "Other income",
+          style: TextStyle(
+            color: Color(0xFF182026),
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedType,
+                    items: const [
+                      DropdownMenuItem(value: "ALL", child: Text("ALL")),
+                      DropdownMenuItem(value: "BONUS", child: Text("BONUS")),
+                      DropdownMenuItem(value: "EVENT", child: Text("EVENT")),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedType = v);
+                    },
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _selectedDate,
+                      firstDate: DateTime(2025),
+                      lastDate: DateTime(2030),
+                    );
+                    if (picked != null) setState(() => _selectedDate = picked);
+                  },
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today_outlined,
+                          size: 16, color: Color(0xFF182026)),
+                      const SizedBox(width: 6),
+                      Text(
+                        dateStr,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF182026),
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down,
+                          color: Color(0xFF182026)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: widget.bonusCommissionPoints <= 0
+                ? const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.inventory_2_outlined,
+                            size: 62, color: Colors.black26),
+                        SizedBox(height: 10),
+                        Text(
+                          "no data",
+                          style: TextStyle(
+                            color: Color(0xFF7A869A),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              "Agency Incentive Bonus",
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
+                            Text(
+                              "+${widget.bonusCommissionPoints} pts",
+                              style: const TextStyle(
+                                color: Color(0xFF00C875),
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
       ),
     );
   }
