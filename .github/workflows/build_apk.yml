@@ -1,4 +1,4 @@
-name: Build Flutter APK
+name: Build Play Store AAB & APK
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.19.6'
+          flutter-version: '3.24.5'
           channel: 'stable'
           cache: true
 
@@ -44,7 +44,7 @@ jobs:
           flutter create . --platforms=android --org=com.nile --project-name=voiceapp
           echo 'distributionBase=GRADLE_USER_HOME' > android/gradle/wrapper/gradle-wrapper.properties
           echo 'distributionPath=wrapper/dists' >> android/gradle/wrapper/gradle-wrapper.properties
-          echo 'distributionUrl=https\://services.gradle.org/distributions/gradle-7.6.3-bin.zip' >> android/gradle/wrapper/gradle-wrapper.properties
+          echo 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.3-all.zip' >> android/gradle/wrapper/gradle-wrapper.properties
           echo 'zipStoreBase=GRADLE_USER_HOME' >> android/gradle/wrapper/gradle-wrapper.properties
           echo 'zipStorePath=wrapper/dists' >> android/gradle/wrapper/gradle-wrapper.properties
 
@@ -73,14 +73,14 @@ jobs:
           keytool -list -v -keystore android/app/nile-release.jks -alias nilekey -storepass nilelive2026 | grep -E "SHA1:|SHA256:"
           echo "=========================================="
 
-      - name: Restore Firebase Config and Audio Rules
+      - name: Restore Firebase Config, Permissions & Proguard Rules
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
           echo 'buildscript {' > android/build.gradle
           echo '    repositories { google(); mavenCentral() }' >> android/build.gradle
           echo '    dependencies {' >> android/build.gradle
-          echo '        classpath "com.android.tools.build:gradle:7.3.0"' >> android/build.gradle
+          echo '        classpath "com.android.tools.build:gradle:8.1.4"' >> android/build.gradle
           echo '        classpath "com.google.gms:google-services:4.4.1"' >> android/build.gradle
           echo '    }' >> android/build.gradle
           echo '}' >> android/build.gradle
@@ -88,11 +88,18 @@ jobs:
           echo 'rootProject.buildDir = "../build"' >> android/build.gradle
           echo 'subprojects { project.buildDir = "${rootProject.buildDir}/${project.name}" }' >> android/build.gradle
           echo 'subprojects { project.evaluationDependsOn(":app") }' >> android/build.gradle
-
           echo 'tasks.register("clean", Delete) { delete rootProject.buildDir }' >> android/build.gradle
+
           echo 'apply plugin: "com.google.gms.google-services"' >> android/app/build.gradle
-          echo '-keep class io.agora.** { *; }' > android/app/proguard-rules.pro
-          echo '-dontwarn io.agora.**' >> android/app/proguard-rules.pro
+          cat << 'EOF' > android/app/proguard-rules.pro
+          -keep class io.agora.** { *; }
+          -dontwarn io.agora.**
+          -keep class com.google.mlkit.** { *; }
+          -dontwarn com.google.mlkit.**
+          -keep class com.opensource.svgaplayer.** { *; }
+          -dontwarn com.opensource.svgaplayer.**
+          EOF
+
           echo 'android {' >> android/app/build.gradle
           echo '    signingConfigs {' >> android/app/build.gradle
           echo '        release {' >> android/app/build.gradle
@@ -105,14 +112,17 @@ jobs:
           echo '    buildTypes {' >> android/app/build.gradle
           echo '        release {' >> android/app/build.gradle
           echo '            signingConfig signingConfigs.release' >> android/app/build.gradle
+          echo '            minifyEnabled true' >> android/app/build.gradle
+          echo '            shrinkResources true' >> android/app/build.gradle
           echo '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' >> android/app/build.gradle
           echo '        }' >> android/app/build.gradle
           echo '    }' >> android/app/build.gradle
           echo '}' >> android/app/build.gradle
-          sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
 
-      - name: Configure Gradle Settings
+          sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
+
+      - name: Configure Gradle SDK 35 (Google Play Requirement)
         run: |
           mkdir -p ~/.gradle
           echo 'allprojects {' > ~/.gradle/init.gradle
@@ -121,8 +131,8 @@ jobs:
           echo '    afterEvaluate { project ->' >> ~/.gradle/init.gradle
           echo '        if (project.hasProperty("android")) {' >> ~/.gradle/init.gradle
           echo '            android {' >> ~/.gradle/init.gradle
-          echo '                compileSdkVersion 34' >> ~/.gradle/init.gradle
-          echo '                defaultConfig { minSdkVersion 23; targetSdkVersion 34 }' >> ~/.gradle/init.gradle
+          echo '                compileSdkVersion 35' >> ~/.gradle/init.gradle
+          echo '                defaultConfig { minSdkVersion 23; targetSdkVersion 35 }' >> ~/.gradle/init.gradle
           echo '            }' >> ~/.gradle/init.gradle
           echo '        }' >> ~/.gradle/init.gradle
           echo '    }' >> ~/.gradle/init.gradle
@@ -131,14 +141,17 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Split Release APKs
+      - name: Build Google Play Release App Bundle (.aab)
+        run: flutter build appbundle --release --tree-shake-icons
+
+      - name: Build Split Release APKs (For Direct Phone Testing)
         run: flutter build apk --release --split-per-abi --tree-shake-icons
 
-      - name: Upload 32-bit APK (Tablet & Older Phones)
+      - name: Upload Google Play Release AAB (.aab)
         uses: actions/upload-artifact@v4
         with:
-          name: nile-live-armv7-apk
-          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          name: nile-live-playstore-aab
+          path: build/app/outputs/bundle/release/app-release.aab
 
       - name: Upload 64-bit APK (Modern Phones)
         uses: actions/upload-artifact@v4
