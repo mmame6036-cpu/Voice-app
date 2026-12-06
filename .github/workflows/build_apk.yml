@@ -42,11 +42,6 @@ jobs:
         run: |
           rm -rf android
           flutter create . --platforms=android --org=com.nile --project-name=voiceapp
-          echo 'distributionBase=GRADLE_USER_HOME' > android/gradle/wrapper/gradle-wrapper.properties
-          echo 'distributionPath=wrapper/dists' >> android/gradle/wrapper/gradle-wrapper.properties
-          echo 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.3-all.zip' >> android/gradle/wrapper/gradle-wrapper.properties
-          echo 'zipStoreBase=GRADLE_USER_HOME' >> android/gradle/wrapper/gradle-wrapper.properties
-          echo 'zipStorePath=wrapper/dists' >> android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Configure Release Signing Keystore
         env:
@@ -73,24 +68,11 @@ jobs:
           keytool -list -v -keystore android/app/nile-release.jks -alias nilekey -storepass nilelive2026 | grep -E "SHA1:|SHA256:"
           echo "=========================================="
 
-      - name: Restore Firebase Config, Permissions & Proguard Rules
+      - name: Configure Firebase, SDK 35, Signing & Permissions
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
-          echo 'buildscript {' > android/build.gradle
-          echo '    repositories { google(); mavenCentral() }' >> android/build.gradle
-          echo '    dependencies {' >> android/build.gradle
-          echo '        classpath "com.android.tools.build:gradle:8.1.4"' >> android/build.gradle
-          echo '        classpath "com.google.gms:google-services:4.4.1"' >> android/build.gradle
-          echo '    }' >> android/build.gradle
-          echo '}' >> android/build.gradle
-          echo 'allprojects { repositories { google(); mavenCentral() } }' >> android/build.gradle
-          echo 'rootProject.buildDir = "../build"' >> android/build.gradle
-          echo 'subprojects { project.buildDir = "${rootProject.buildDir}/${project.name}" }' >> android/build.gradle
-          echo 'subprojects { project.evaluationDependsOn(":app") }' >> android/build.gradle
-          echo 'tasks.register("clean", Delete) { delete rootProject.buildDir }' >> android/build.gradle
 
-          echo 'apply plugin: "com.google.gms.google-services"' >> android/app/build.gradle
           cat << 'EOF' > android/app/proguard-rules.pro
           -keep class io.agora.** { *; }
           -dontwarn io.agora.**
@@ -100,43 +82,39 @@ jobs:
           -dontwarn com.opensource.svgaplayer.**
           EOF
 
-          echo 'android {' >> android/app/build.gradle
-          echo '    signingConfigs {' >> android/app/build.gradle
-          echo '        release {' >> android/app/build.gradle
-          echo '            storeFile file("nile-release.jks")' >> android/app/build.gradle
-          echo '            storePassword "nilelive2026"' >> android/app/build.gradle
-          echo '            keyAlias "nilekey"' >> android/app/build.gradle
-          echo '            keyPassword "nilelive2026"' >> android/app/build.gradle
-          echo '        }' >> android/app/build.gradle
-          echo '    }' >> android/app/build.gradle
-          echo '    buildTypes {' >> android/app/build.gradle
-          echo '        release {' >> android/app/build.gradle
-          echo '            signingConfig signingConfigs.release' >> android/app/build.gradle
-          echo '            minifyEnabled true' >> android/app/build.gradle
-          echo '            shrinkResources true' >> android/app/build.gradle
-          echo '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' >> android/app/build.gradle
-          echo '        }' >> android/app/build.gradle
-          echo '    }' >> android/app/build.gradle
-          echo '}' >> android/app/build.gradle
+          # Add Google Services plugin to settings.gradle cleanly
+          sed -i 's/id "com.android.application"/id "com.android.application"\n    id "com.google.gms.google-services" version "4.4.1" apply false/' android/settings.gradle
+
+          # Apply Google Services plugin & SDK 35 + Release Signing in app/build.gradle
+          sed -i 's/id "com.android.application"/id "com.android.application"\n    id "com.google.gms.google-services"/' android/app/build.gradle
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/' android/app/build.gradle
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' android/app/build.gradle
+          sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 35/' android/app/build.gradle
+
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("nile-release.jks")
+                      storePassword "nilelive2026"
+                      keyAlias "nilekey"
+                      keyPassword "nilelive2026"
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled true
+                      shrinkResources true
+                      proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+                  }
+              }
+          }
+          EOF
 
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
-
-      - name: Configure Gradle SDK 35 (Google Play Requirement)
-        run: |
-          mkdir -p ~/.gradle
-          echo 'allprojects {' > ~/.gradle/init.gradle
-          echo '    buildscript { repositories { google(); mavenCentral() } }' >> ~/.gradle/init.gradle
-          echo '    repositories { google(); mavenCentral() }' >> ~/.gradle/init.gradle
-          echo '    afterEvaluate { project ->' >> ~/.gradle/init.gradle
-          echo '        if (project.hasProperty("android")) {' >> ~/.gradle/init.gradle
-          echo '            android {' >> ~/.gradle/init.gradle
-          echo '                compileSdkVersion 35' >> ~/.gradle/init.gradle
-          echo '                defaultConfig { minSdkVersion 23; targetSdkVersion 35 }' >> ~/.gradle/init.gradle
-          echo '            }' >> ~/.gradle/init.gradle
-          echo '        }' >> ~/.gradle/init.gradle
-          echo '    }' >> ~/.gradle/init.gradle
-          echo '}' >> ~/.gradle/init.gradle
 
       - name: Get Dependencies
         run: flutter pub get
