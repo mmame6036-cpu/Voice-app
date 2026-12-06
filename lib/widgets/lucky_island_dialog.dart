@@ -11,9 +11,9 @@ import '../widgets/royal_battle_sheet.dart';
 import '../widgets/dragon_tiger_sheet.dart';
 import '../widgets/teen_patti_dialog.dart';
 import '../widgets/lucky_wheel_dialog.dart';
-import 'wallet_screen.dart';
-import 'vip_screen.dart';
-import 'store_screen.dart';
+import '../screens/wallet_screen.dart';
+import '../screens/vip_screen.dart';
+import '../screens/store_screen.dart';
 
 class _ArcadeGameItem {
   final String id;
