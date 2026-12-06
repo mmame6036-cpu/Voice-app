@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'vip_screen.dart';
 
 bool _gt(num a, num b) {
@@ -2404,7 +2405,7 @@ class _BinanceCheckoutScreenState extends State with WidgetsBindingObserver {
     }
   }
 
-  void _onPayNowPressed() {
+  Future<void> _onPayNowPressed() async {
     final String copyTarget =
         _w.checkoutUrl.isNotEmpty ? _w.checkoutUrl : _w.binancePayId;
 
@@ -2413,12 +2414,51 @@ class _BinanceCheckoutScreenState extends State with WidgetsBindingObserver {
       _awaitingBinanceReturn = true;
     });
 
+    bool openedExternal = false;
+
+    // 1. If server returned a direct Binance Pay checkout URL / deep link, launch it immediately
+    if (_w.checkoutUrl.isNotEmpty) {
+      final Uri? checkoutUri = Uri.tryParse(_w.checkoutUrl);
+      if (checkoutUri != null) {
+        try {
+          openedExternal = await launchUrl(
+            checkoutUri,
+            mode: LaunchMode.externalApplication,
+          );
+        } catch (_) {}
+      }
+    }
+
+    // 2. Otherwise launch Binance App directly via deep link, falling back to Binance Pay web
+    if (!openedExternal) {
+      final List<Uri> binanceTargets = [
+        Uri.parse("bnc://app.binance.com/payment/secpay"),
+        Uri.parse("https://app.binance.com/payment/secpay"),
+        Uri.parse("https://pay.binance.com"),
+      ];
+      for (final uri in binanceTargets) {
+        try {
+          final bool ok = await launchUrl(
+            uri,
+            mode: LaunchMode.externalApplication,
+          );
+          if (ok) {
+            openedExternal = true;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: const Color(0xFF1F2937),
         duration: const Duration(seconds: 4),
         content: Text(
-          "Binance Pay ID (${_w.binancePayId}) copied! Open Binance app to send ${_w.priceLabel} USDT, then submit your TxID or screenshot below.",
+          openedExternal
+              ? "Opening Binance... Pay ID (${_w.binancePayId}) copied! Complete ${_w.priceLabel} USDT payment and return to auto-credit."
+              : "Binance Pay ID (${_w.binancePayId}) copied! Open Binance app to send ${_w.priceLabel} USDT.",
           style:
               const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
