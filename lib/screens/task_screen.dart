@@ -14,6 +14,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../services/room_session_manager.dart';
 import '../services/user_id_service.dart';
+import '../widgets/teen_patti_dialog.dart';
+import '../widgets/dragon_tiger_sheet.dart';
 import 'voice_room_screen.dart';
 
 class TaskScreen extends StatefulWidget {
@@ -35,6 +37,7 @@ class _TaskScreenState extends State<TaskScreen>
   String _trackedCycleKey = "";
   bool _latestIsOnMic = false;
   bool _latestIsCrownSeat = false;
+  bool _localFaceVerified = false;
 
   static const List<Map<String, dynamic>> _twoHourTiers = [
     {"level": "L", "req": 0, "reward": 500},
@@ -80,6 +83,15 @@ class _TaskScreenState extends State<TaskScreen>
     return "$y-$m-$d";
   }
 
+  String _getWeeklyResetCycleKey() {
+    final eatNow = _getEatNow();
+    final shifted = eatNow.add(const Duration(hours: 3));
+    final int daysSinceMonday = shifted.weekday - DateTime.monday;
+    final monday = DateTime.utc(shifted.year, shifted.month, shifted.day)
+        .subtract(Duration(days: daysSinceMonday));
+    return "${monday.year}-W${monday.month.toString().padLeft(2, '0')}-${monday.day.toString().padLeft(2, '0')}";
+  }
+
   String _getCountdownToResetText() {
     final eatNow = _getEatNow();
     DateTime nextReset =
@@ -91,10 +103,7 @@ class _TaskScreenState extends State<TaskScreen>
     final int hrs = diff.inHours;
     final int mins = diff.inMinutes % 60;
     final int secs = diff.inSeconds % 60;
-    final String hStr = hrs.toString().padLeft(2, '0');
-    final String mStr = mins.toString().padLeft(2, '0');
-    final String sStr = secs.toString().padLeft(2, '0');
-    return "$hStr:$mStr:$sStr";
+    return "${hrs.toString().padLeft(2, '0')}:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}";
   }
 
   String _getFormattedEatTime() {
@@ -121,26 +130,21 @@ class _TaskScreenState extends State<TaskScreen>
       final mgr = RoomSessionManager.instance;
       bool onMicNow = _latestIsOnMic;
       if (mgr.hasActiveRoom) {
-        if (mgr.seatedIndex != null) {
-          if (!mgr.isMuted) {
-            onMicNow = true;
-          } else {
-            onMicNow = false;
-          }
-        } else {
-          onMicNow = false;
-        }
+        onMicNow = mgr.seatedIndex != null && !mgr.isMuted;
       }
 
       if (onMicNow) {
         setState(() {
           _sessionLiveSeconds += 1;
         });
-        final int completedMinutes = _sessionLiveSeconds ~/ 60;
-        if (completedMinutes > _lastSyncedMinuteBucket) {
-          final int diffMins = completedMinutes - _lastSyncedMinuteBucket;
-          _lastSyncedMinuteBucket = completedMinutes;
-          _persistSynchronizedMinutes(diffMins);
+        // Persist only when minimized (active full-screen VoiceRoomScreen persists its own timer)
+        if (mgr.hasActiveRoom) {
+          final int completedMinutes = _sessionLiveSeconds ~/ 60;
+          if (completedMinutes > _lastSyncedMinuteBucket) {
+            final int diffMins = completedMinutes - _lastSyncedMinuteBucket;
+            _lastSyncedMinuteBucket = completedMinutes;
+            _persistSynchronizedMinutes(diffMins);
+          }
         }
       } else {
         setState(() {});
@@ -150,15 +154,13 @@ class _TaskScreenState extends State<TaskScreen>
 
   Future<void> _persistSynchronizedMinutes(int minutesToAdd) async {
     final user = _user;
-    if (user == null) return;
-    if (minutesToAdd <= 0) return;
+    if (user == null || minutesToAdd <= 0) return;
 
     final String cycleKey = _getDailyResetCycleKey();
     bool onCrown = _latestIsCrownSeat;
-    if (RoomSessionManager.instance.hasActiveRoom) {
-      if (RoomSessionManager.instance.seatedIndex == 0) {
-        onCrown = true;
-      }
+    if (RoomSessionManager.instance.hasActiveRoom &&
+        RoomSessionManager.instance.seatedIndex == 0) {
+      onCrown = true;
     }
 
     try {
@@ -209,10 +211,7 @@ class _TaskScreenState extends State<TaskScreen>
     final int hrs = safeSec ~/ 3600;
     final int mins = (safeSec % 3600) ~/ 60;
     final int secs = safeSec % 60;
-    final String hStr = hrs.toString().padLeft(2, '0');
-    final String mStr = mins.toString().padLeft(2, '0');
-    final String sStr = secs.toString().padLeft(2, '0');
-    return "$hStr:$mStr:$sStr";
+    return "${hrs.toString().padLeft(2, '0')}:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}";
   }
 
   bool _hasCompletedBiometricScan(Map userData) {
@@ -242,8 +241,7 @@ class _TaskScreenState extends State<TaskScreen>
     int tierReward = 500;
     String tierLevel = "L";
     int nextReq = 24000;
-    int stillNeed = nextReq - giftIncome7Days;
-    if (stillNeed < 0) stillNeed = 0;
+    int stillNeed = max(0, nextReq - giftIncome7Days);
 
     for (int i = 0; i < _twoHourTiers.length; i++) {
       final tier = _twoHourTiers[i];
@@ -254,8 +252,7 @@ class _TaskScreenState extends State<TaskScreen>
         if (i + 1 < _twoHourTiers.length) {
           final nextTier = _twoHourTiers[i + 1];
           nextReq = nextTier['req'] as int;
-          stillNeed = nextReq - giftIncome7Days;
-          if (stillNeed < 0) stillNeed = 0;
+          stillNeed = max(0, nextReq - giftIncome7Days);
         } else {
           nextReq = req;
           stillNeed = 0;
@@ -265,8 +262,8 @@ class _TaskScreenState extends State<TaskScreen>
 
     if (isStarterPeriod) {
       return {
-        "currentReward": 1000,
-        "currentLevel": "Starter (1h)",
+        "currentReward": max(1000, tierReward),
+        "currentLevel": "Starter ($tierLevel)",
         "nextReq": nextReq,
         "stillNeed": stillNeed,
       };
@@ -335,6 +332,13 @@ class _TaskScreenState extends State<TaskScreen>
         roomUpdates['hostUid'] = user.uid;
         roomUpdates['hostName'] = myName;
         roomUpdates['hostNumericId'] = permanentNumericId;
+        final String savedAnn =
+            (userData['roomAnnouncement'] ?? userData['announcement'] ?? '')
+                .toString()
+                .trim();
+        if (savedAnn.isNotEmpty) {
+          roomUpdates['announcement'] = savedAnn;
+        }
       }
       await FirebaseFirestore.instance
           .collection('rooms')
@@ -399,6 +403,61 @@ class _TaskScreenState extends State<TaskScreen>
     );
   }
 
+  Future<void> _incrementDailyGamePlayCount(String gameField) async {
+    final user = _user;
+    if (user == null) return;
+    final String cycleKey = _getDailyResetCycleKey();
+    final userRef = FirebaseFirestore.instance.collection('users').doc(user.uid);
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(userRef);
+        final d = snap.data() ?? <String, dynamic>{};
+        final String dateField =
+            gameField == 'todayTeenPattiPlays' ? 'playedTeenPattiDate' : 'playedDragonDate';
+        final String storedDate = (d[dateField] ?? '').toString();
+        final int cur = storedDate == cycleKey
+            ? ((d[gameField] as num?)?.toInt() ?? 0)
+            : 0;
+        tx.set(
+          userRef,
+          {
+            dateField: cycleKey,
+            gameField: cur + 1,
+          },
+          SetOptions(merge: true),
+        );
+      });
+    } catch (_) {}
+  }
+
+  void _openTeenPattiForTask(int currentCoins) {
+    _incrementDailyGamePlayCount('todayTeenPattiPlays');
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => TeenPattiDialog(
+        currentCoins: currentCoins,
+        onCoinsUpdated: (_) {},
+      ),
+    );
+  }
+
+  void _openDragonGameForTask(Map userData) {
+    final user = _user;
+    if (user == null) return;
+    _incrementDailyGamePlayCount('todayDragonPlays');
+    final String name = (userData['name'] ?? userData['nickname'] ?? 'Player').toString();
+    final int numId = (userData['numericId'] as num?)?.toInt() ?? 0;
+    DragonTigerSheet.show(
+      context,
+      roomId: "global_dragon_arena",
+      userName: name,
+      userUid: user.uid,
+      userNumericId: numId,
+    );
+  }
+
   Future<void> _openPartyRoomPickerForCrown(Map userData) async {
     final user = _user;
     if (user == null) return;
@@ -448,7 +507,7 @@ class _TaskScreenState extends State<TaskScreen>
               ),
               const SizedBox(height: 4),
               const Text(
-                "Choose one of the active party rooms below and take a Crown Seat (👑):",
+                "Choose one of the active party rooms below and take a Crown Seat:",
                 style: TextStyle(fontSize: 12, color: Colors.black54),
               ),
               const SizedBox(height: 12),
@@ -632,14 +691,38 @@ class _TaskScreenState extends State<TaskScreen>
     final user = _user;
     if (user == null) return;
 
-    final String? uploadedUrl = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => _FaceBiometricDialog(uid: user.uid),
-    );
+    // If biometric scan already succeeded earlier but profile setup wasn't submitted yet, reuse saved photo!
+    String uploadedUrl = "";
+    if (_hasCompletedBiometricScan(userData) &&
+        userData['profileCompletedAfterFace'] != true) {
+      uploadedUrl = (userData['facePhotoUrl'] ?? '').toString().trim();
+    }
 
-    if (uploadedUrl == null) return;
-    if (uploadedUrl.isEmpty) return;
+    if (uploadedUrl.isEmpty) {
+      final String? scanned = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _FaceBiometricDialog(uid: user.uid),
+      );
+      if (scanned == null || scanned.isEmpty) return;
+      uploadedUrl = scanned;
+
+      // Save biometric scan immediately so it is never lost
+      final String cycleKey = _getDailyResetCycleKey();
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'isFaceVerified': true,
+        'faceLivenessPassed': true,
+        'faceLivenessSteps': [
+          'FACE_ALIGNED',
+          'EYE_BLINK',
+          'MOUTH_MOVE',
+          'HEAD_TURN'
+        ],
+        'facePhotoUrl': uploadedUrl,
+        'faceVerifiedAt': FieldValue.serverTimestamp(),
+        if (userData['hostVerifiedDate'] == null) 'hostVerifiedDate': cycleKey,
+      }, SetOptions(merge: true));
+    }
 
     if (!mounted) return;
     final Map<String, dynamic>? setupResult =
@@ -658,11 +741,15 @@ class _TaskScreenState extends State<TaskScreen>
     final String gender = (setupResult['gender'] ?? '').toString().trim();
     final String country =
         (setupResult['country'] ?? 'Ethiopia').toString().trim();
+    final String announcement =
+        (setupResult['roomAnnouncement'] ?? '').toString().trim();
+    final List<String> talents =
+        List<String>.from(setupResult['talents'] ?? const []);
     final String bio = (setupResult['bio'] ?? '').toString().trim();
     final String pin = (setupResult['paymentPin'] ?? '').toString().trim();
     final int? age = setupResult['age'] as int?;
 
-    final Map<String, dynamic> faceUpdate = {
+    final Map<String, dynamic> profileUpdate = {
       'isFaceVerified': true,
       'faceLivenessPassed': true,
       'faceLivenessSteps': [
@@ -672,42 +759,57 @@ class _TaskScreenState extends State<TaskScreen>
         'HEAD_TURN'
       ],
       'facePhotoUrl': uploadedUrl,
-      'faceVerifiedAt': FieldValue.serverTimestamp(),
       'profileCompletedAfterFace': true,
+      'roomAnnouncement': announcement,
+      'announcement': announcement,
+      'talents': talents,
+      'bio': bio,
     };
     if (fullName.isNotEmpty) {
-      faceUpdate['name'] = fullName;
-      faceUpdate['displayName'] = fullName;
+      profileUpdate['name'] = fullName;
+      profileUpdate['displayName'] = fullName;
     }
-    if (gender.isNotEmpty) faceUpdate['gender'] = gender;
-    if (country.isNotEmpty) faceUpdate['country'] = country;
-    faceUpdate['bio'] = bio;
-    if (age != null && age > 0) faceUpdate['age'] = age;
+    if (gender.isNotEmpty) profileUpdate['gender'] = gender;
+    if (country.isNotEmpty) profileUpdate['country'] = country;
+    if (age != null && age > 0) profileUpdate['age'] = age;
     if (RegExp(r'^\d{6}$').hasMatch(pin)) {
-      faceUpdate['paymentPin'] = pin;
+      profileUpdate['paymentPin'] = pin;
     }
 
     final String currentAvatar =
         (userData['avatarUrl'] ?? userData['photoURL'] ?? '').toString();
     if (currentAvatar.isEmpty) {
-      faceUpdate['avatarUrl'] = uploadedUrl;
-      faceUpdate['photoURL'] = uploadedUrl;
+      profileUpdate['avatarUrl'] = uploadedUrl;
+      profileUpdate['photoURL'] = uploadedUrl;
     }
-
     if (userData['hostVerifiedDate'] == null) {
-      faceUpdate['hostVerifiedDate'] = cycleKey;
+      profileUpdate['hostVerifiedDate'] = cycleKey;
     }
 
-    await FirebaseFirestore.instance
+    final db = FirebaseFirestore.instance;
+    await db
         .collection('users')
         .doc(user.uid)
-        .set(faceUpdate, SetOptions(merge: true));
+        .set(profileUpdate, SetOptions(merge: true));
+
+    // Also sync Announcement & Talents directly into the Host's Voice Room!
+    if (announcement.isNotEmpty || talents.isNotEmpty) {
+      await db.collection('rooms').doc('room_${user.uid}').set({
+        'hostUid': user.uid,
+        if (fullName.isNotEmpty) 'hostName': fullName,
+        if (announcement.isNotEmpty) 'announcement': announcement,
+        if (talents.isNotEmpty) 'hostTalents': talents,
+      }, SetOptions(merge: true)).catchError((_) {});
+    }
 
     if (mounted) {
+      setState(() {
+        _localFaceVerified = true;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-              "Face Biometric Verified! All Host tasks are now unlocked."),
+              "Face Verification, Room Announcement & Talent Profile saved!"),
           backgroundColor: Color(0xFF107C41),
         ),
       );
@@ -723,11 +825,11 @@ class _TaskScreenState extends State<TaskScreen>
     bool incrementStreak = false,
   }) async {
     final user = _user;
-    if (user == null) return;
-    if (_isClaiming) return;
+    if (user == null || _isClaiming) return;
 
     setState(() => _isClaiming = true);
     final String cycleKey = _getDailyResetCycleKey();
+    final String weekKey = _getWeeklyResetCycleKey();
 
     try {
       final userRef =
@@ -748,9 +850,22 @@ class _TaskScreenState extends State<TaskScreen>
           return;
         }
 
+        final String storedWeek = (data['lastTaskWeek'] ?? '').toString();
+        final bool isNewWeek = storedWeek != weekKey;
+
+        // Keep only today's claimed keys so old cycles never bloat the document
+        final Map<String, dynamic> prunedClaims = {claimKey: true};
+        claimedMap.forEach((k, v) {
+          final ks = k.toString();
+          if (ks.startsWith(cycleKey) && v == true) {
+            prunedClaims[ks] = true;
+          }
+        });
+
         final Map<String, dynamic> updates = {
           'lastTaskDate': cycleKey,
-          'claimedTaskKeys.$claimKey': true,
+          'lastTaskWeek': weekKey,
+          'claimedTaskKeys': prunedClaims,
         };
 
         if (isCoinReward) {
@@ -758,12 +873,12 @@ class _TaskScreenState extends State<TaskScreen>
         } else {
           updates['points'] = FieldValue.increment(rewardAmount);
           updates['charmExp'] = FieldValue.increment(rewardAmount);
-          updates['weekTaskPoints'] = FieldValue.increment(rewardAmount);
-          if (isNewDay) {
-            updates['todayTaskPoints'] = rewardAmount;
-          } else {
-            updates['todayTaskPoints'] = FieldValue.increment(rewardAmount);
-          }
+          updates['weekTaskPoints'] = isNewWeek
+              ? rewardAmount
+              : FieldValue.increment(rewardAmount);
+          updates['todayTaskPoints'] = isNewDay
+              ? rewardAmount
+              : FieldValue.increment(rewardAmount);
         }
 
         if (incrementStreak) {
@@ -846,14 +961,14 @@ class _TaskScreenState extends State<TaskScreen>
                 children: [
                   _buildPolicyTile("1. Daily Reset at 9:00 PM EAT (21:00)",
                       "The live mic timer and all daily tasks reset automatically to 00:00:00 every night at 9:00 PM EAT."),
-                  _buildPolicyTile("2. 4-Step Voice Biometric Verification",
-                      "Align your face inside the circle first, then follow the spoken voice steps in order: Blink Eyes, Open Mouth/Smile, and Turn Head Left & Right."),
+                  _buildPolicyTile("2. 4-Step Voice Biometric & Talent Profile",
+                      "Align your face inside the circle, complete Eye, Mouth, and Head verification, and set your Room Announcement, Talent tags, and 6-digit Security PIN."),
                   _buildPolicyTile("3. First 7 Days Starter Period (1 Hour Daily)",
-                      "For the first 7 consecutive days, sitting on mic for 1 hour daily earns 1,000 Points plus the 8,000 Points daily bonus."),
+                      "For the first 7 consecutive days, sitting on mic for 1 hour daily earns your tier reward plus the 8,000 Points daily bonus."),
                   _buildPolicyTile("4. After 7 Days (Permanent 2-Hour Dynamic Tier)",
-                      "After 7 days, the 8,000 bonus ends and the task becomes 2 hours daily. Your 2-hour reward adjusts dynamically with your 7-Day Activity Points and Still Need bar (500 to 180,000 Points)."),
+                      "After 7 days, the 8,000 bonus ends and the task becomes 2 hours daily. Your 2-hour reward adjusts dynamically with your 7-Day Activity Points (500 to 180,000 Points)."),
                   _buildPolicyTile("5. Crown Seat & Open Daily Tasks",
-                      "Crown Seat 1 hour + 600 Coins gift earns 1,000 Points. Gift & Mini-Game tasks (100k Gift = 5,000 Pts, 500k Gift = 10,000 Pts, Teen Patti = 100 Coins, Dragon = 200 Coins) are open to everyone without face lock and renew every 24h."),
+                      "Crown Seat 1 hour + 600 Coins gift earns 1,000 Points. Gift & Mini-Game tasks (100k Gift = 5,000 Pts, 500k Gift = 10,000 Pts, Teen Patti 5 Rounds = 100 Coins, Dragon 5 Rounds = 200 Coins) renew every 24h."),
                 ],
               ),
             ),
@@ -1021,15 +1136,25 @@ class _TaskScreenState extends State<TaskScreen>
             }
 
             final String cycleKey = _getDailyResetCycleKey();
+            final String weekKey = _getWeeklyResetCycleKey();
             final int userCoins = (userData['coins'] as num?)?.toInt() ?? 0;
 
-            final bool isFaceVerified = _hasCompletedBiometricScan(userData);
+            final bool isBiometricDone = _hasCompletedBiometricScan(userData);
+            final bool isProfileSetupDone =
+                userData['profileCompletedAfterFace'] == true;
+            final bool isFaceVerified =
+                _localFaceVerified || (isBiometricDone && isProfileSetupDone);
 
             String lastTaskDate = "";
             if (userData['lastTaskDate'] != null) {
               lastTaskDate = userData['lastTaskDate'].toString();
             }
             final bool isNewDay = lastTaskDate != cycleKey;
+
+            final String storedWeek =
+                (userData['lastTaskWeek'] ?? '').toString();
+            final bool isNewWeek =
+                storedWeek.isNotEmpty && storedWeek != weekKey;
 
             String lastMicDate = "";
             if (userData['lastMicDate'] != null) {
@@ -1045,8 +1170,11 @@ class _TaskScreenState extends State<TaskScreen>
             if (isNewDay) {
               todayPoints = 0;
             }
-            final int weekPoints =
+            int weekPoints =
                 (userData['weekTaskPoints'] as num?)?.toInt() ?? 0;
+            if (isNewWeek) {
+              weekPoints = 0;
+            }
 
             int userMicMinutes =
                 (userData['todayMicMinutes'] as num?)?.toInt() ?? 0;
@@ -1060,25 +1188,19 @@ class _TaskScreenState extends State<TaskScreen>
             final mgr = RoomSessionManager.instance;
             bool isLiveOnMicNow = false;
             if (mgr.hasActiveRoom) {
-              if (mgr.seatedIndex != null) {
-                if (!mgr.isMuted) {
-                  isLiveOnMicNow = true;
-                }
+              if (mgr.seatedIndex != null && !mgr.isMuted) {
+                isLiveOnMicNow = true;
               }
             }
             if (!isLiveOnMicNow) {
-              if (userData['isOnMic'] == true) {
-                if (userData['isMuted'] != true) {
-                  isLiveOnMicNow = true;
-                }
+              if (userData['isOnMic'] == true && userData['isMuted'] != true) {
+                isLiveOnMicNow = true;
               }
             }
 
             bool isOnCrownNow = false;
-            if (mgr.hasActiveRoom) {
-              if (mgr.seatedIndex == 0) {
-                isOnCrownNow = true;
-              }
+            if (mgr.hasActiveRoom && mgr.seatedIndex == 0) {
+              isOnCrownNow = true;
             }
             if (!isOnCrownNow) {
               final int seatIdx =
@@ -1108,32 +1230,27 @@ class _TaskScreenState extends State<TaskScreen>
                 ? max(rawCrownMinutes, micMinutes)
                 : rawCrownMinutes;
 
+            int todayGiftSentCoins =
+                (userData['todayGiftSentCoins'] as num?)?.toInt() ?? 0;
             int rawCrownGiftCoins =
                 (userData['todayGiftCoins'] as num?)?.toInt() ?? 0;
             if (isNewMicDay) {
+              todayGiftSentCoins = 0;
               rawCrownGiftCoins = 0;
             }
-            final int crownGiftCoins = rawCrownGiftCoins;
+            final int crownGiftCoins =
+                max(rawCrownGiftCoins, todayGiftSentCoins);
 
-            int todayGiftSentCoins =
-                (userData['todayGiftSentCoins'] as num?)?.toInt() ?? 0;
-            if (isNewMicDay) {
-              todayGiftSentCoins = 0;
-            }
-
+            // Minimum 5 rounds required for Teen Patti & Dragon Game
             int teenPattiPlays =
                 (userData['todayTeenPattiPlays'] as num?)?.toInt() ?? 0;
-            if (userData['playedTeenPattiDate'] == cycleKey) {
-              if (teenPattiPlays == 0) teenPattiPlays = 1;
-            } else {
+            if (userData['playedTeenPattiDate'] != cycleKey) {
               teenPattiPlays = 0;
             }
 
             int dragonPlays =
                 (userData['todayDragonPlays'] as num?)?.toInt() ?? 0;
-            if (userData['playedDragonDate'] == cycleKey) {
-              if (dragonPlays == 0) dragonPlays = 1;
-            } else {
+            if (userData['playedDragonDate'] != cycleKey) {
               dragonPlays = 0;
             }
 
@@ -1162,10 +1279,7 @@ class _TaskScreenState extends State<TaskScreen>
                 (userData['consecutiveHostDays'] as num?)?.toInt() ?? 0;
 
             bool isStarterPeriod = true;
-            if (daysSinceStart > 7) {
-              isStarterPeriod = false;
-            }
-            if (consecutiveDays >= 7) {
+            if (daysSinceStart > 7 || consecutiveDays >= 7) {
               isStarterPeriod = false;
             }
 
@@ -1254,6 +1368,8 @@ class _TaskScreenState extends State<TaskScreen>
                           cycleKey: cycleKey,
                           isNewDay: isNewDay,
                           isFaceVerified: isFaceVerified,
+                          isBiometricOnlyDone:
+                              isBiometricDone && !isProfileSetupDone,
                           isStarterPeriod: isStarterPeriod,
                           totalTodaySeconds: totalTodaySeconds,
                           micMinutes: micMinutes,
@@ -1423,23 +1539,27 @@ class _TaskScreenState extends State<TaskScreen>
   Widget _buildFaceVerificationBanner({
     required Map userData,
     required bool isFaceVerified,
+    required bool isBiometricOnlyDone,
   }) {
-    String statusTitle = "Face Verification Required";
-    String statusSubtitle =
-        "Align face in circle, then follow voice steps (Eye, Mouth, Head) to unlock Host tasks.";
+    String statusTitle = isBiometricOnlyDone
+        ? "Complete Host Profile & Talents"
+        : "Face Verification Required";
+    String statusSubtitle = isBiometricOnlyDone
+        ? "Face scan saved! Complete your Room Announcement, Talent tags, and 6-digit PIN."
+        : "Align face in circle, follow voice steps, then fill Room Announcement & Talents.";
     Color cardBorderColor = const Color(0xFFF59E0B);
     Color iconBg = const Color(0xFFFEF3C7);
     Color iconColor = const Color(0xFFD97706);
 
-    String btnText = "Verify";
+    String btnText = isBiometricOnlyDone ? "Complete" : "Verify";
     Color btnBg = const Color(0xFFFACC15);
     Color btnFg = const Color(0xFF1A1A1A);
     VoidCallback? btnAction = () => _openFaceVerificationFlow(userData);
 
     if (isFaceVerified) {
-      statusTitle = "Biometric Face Verified ✓";
+      statusTitle = "Biometric Face & Talent Profile Verified";
       statusSubtitle =
-          "4-step voice biometric scan passed. Host tasks are unlocked.";
+          "4-step biometric scan, announcement & talent profile active.";
       cardBorderColor = const Color(0xFF107C41);
       iconBg = const Color(0xFFE8F5E9);
       iconColor = const Color(0xFF107C41);
@@ -1526,6 +1646,7 @@ class _TaskScreenState extends State<TaskScreen>
     required String cycleKey,
     required bool isNewDay,
     required bool isFaceVerified,
+    required bool isBiometricOnlyDone,
     required bool isStarterPeriod,
     required int totalTodaySeconds,
     required int micMinutes,
@@ -1545,10 +1666,7 @@ class _TaskScreenState extends State<TaskScreen>
     final String timerText =
         _formatDurationHms(totalTodaySeconds.clamp(0, requiredSecs));
 
-    int streakDisplay = consecutiveDays;
-    if (streakDisplay > 7) {
-      streakDisplay = 7;
-    }
+    int streakDisplay = consecutiveDays.clamp(0, 7);
 
     final String fixed7DayKey = "${cycleKey}_fixed_7day_8000";
     final bool isFixed7DayClaimed = claimedKeys[fixed7DayKey] == true;
@@ -1570,6 +1688,7 @@ class _TaskScreenState extends State<TaskScreen>
           _buildFaceVerificationBanner(
             userData: userData,
             isFaceVerified: isFaceVerified,
+            isBiometricOnlyDone: isBiometricOnlyDone,
           ),
         if (isStarterPeriod) ...[
           Row(
@@ -1802,11 +1921,12 @@ class _TaskScreenState extends State<TaskScreen>
     final String gift500kKey = "${cycleKey}_daily_gift_500k";
     final bool gift500kClaimed = claimedKeys[gift500kKey] == true;
 
-    final bool teenPattiDone = teenPattiPlays >= 1;
+    // Require at least 5 rounds on Teen Patti and 5 rounds on Dragon Game
+    final bool teenPattiDone = teenPattiPlays >= 5;
     final String teenPattiKey = "${cycleKey}_daily_teenpatti_100";
     final bool teenPattiClaimed = claimedKeys[teenPattiKey] == true;
 
-    final bool dragonDone = dragonPlays >= 1;
+    final bool dragonDone = dragonPlays >= 5;
     final String dragonKey = "${cycleKey}_daily_dragon_200";
     final bool dragonClaimed = claimedKeys[dragonKey] == true;
 
@@ -1831,7 +1951,7 @@ class _TaskScreenState extends State<TaskScreen>
           subtitle:
               "Progress: ${giftSentProgress.clamp(0, 100000)} / 100,000 Coins • 24h Renewal",
           rewardText: "5000 Pts",
-          claimOnlyMode: true,
+          highlightClaim: true,
           isVerified: true,
           isCompleted: gift100kDone,
           isClaimed: gift100kClaimed,
@@ -1850,7 +1970,7 @@ class _TaskScreenState extends State<TaskScreen>
           subtitle:
               "Progress: ${giftSentProgress.clamp(0, 500000)} / 500,000 Coins • 24h Renewal",
           rewardText: "10000 Pts",
-          claimOnlyMode: true,
+          highlightClaim: true,
           isVerified: true,
           isCompleted: gift500kDone,
           isClaimed: gift500kClaimed,
@@ -1865,20 +1985,19 @@ class _TaskScreenState extends State<TaskScreen>
         const SizedBox(height: 10),
         _buildTaskActionCard(
           icon: Icons.style_rounded,
-          title: "Play Teen Patti",
+          title: "Play Teen Patti (5 Rounds)",
           subtitle:
-              "Progress: ${teenPattiPlays.clamp(0, 1)} / 1 Game • 24h Renewal",
+              "Progress: ${teenPattiPlays.clamp(0, 5)} / 5 Rounds • 24h Renewal",
           rewardText: "100 Coins",
           isCoinReward: true,
-          claimOnlyMode: true,
           isVerified: true,
           isCompleted: teenPattiDone,
           isClaimed: teenPattiClaimed,
-          onGo: () => _navigateToMyOwnRoom(userData),
+          onGo: () => _openTeenPattiForTask(userCoins),
           onClaim: () => _claimReward(
             claimKey: teenPattiKey,
             rewardAmount: 100,
-            taskTitle: "Play Teen Patti Daily",
+            taskTitle: "Play Teen Patti 5 Rounds",
             isNewDay: isNewDay,
             isCoinReward: true,
           ),
@@ -1886,20 +2005,19 @@ class _TaskScreenState extends State<TaskScreen>
         const SizedBox(height: 10),
         _buildTaskActionCard(
           icon: Icons.local_fire_department_rounded,
-          title: "Play Dragon Game",
+          title: "Play Dragon Game (5 Rounds)",
           subtitle:
-              "Progress: ${dragonPlays.clamp(0, 1)} / 1 Game • 24h Renewal",
+              "Progress: ${dragonPlays.clamp(0, 5)} / 5 Rounds • 24h Renewal",
           rewardText: "200 Coins",
           isCoinReward: true,
-          claimOnlyMode: true,
           isVerified: true,
           isCompleted: dragonDone,
           isClaimed: dragonClaimed,
-          onGo: () => _navigateToMyOwnRoom(userData),
+          onGo: () => _openDragonGameForTask(userData),
           onClaim: () => _claimReward(
             claimKey: dragonKey,
             rewardAmount: 200,
-            taskTitle: "Play Dragon Daily",
+            taskTitle: "Play Dragon 5 Rounds",
             isNewDay: isNewDay,
             isCoinReward: true,
           ),
@@ -1978,7 +2096,7 @@ class _TaskScreenState extends State<TaskScreen>
     required String subtitle,
     required String rewardText,
     bool isCoinReward = false,
-    bool claimOnlyMode = false,
+    bool highlightClaim = false,
     required bool isVerified,
     required bool isCompleted,
     required bool isClaimed,
@@ -1989,6 +2107,8 @@ class _TaskScreenState extends State<TaskScreen>
     Color btnFg = Colors.white;
     String btnLabel = "Go";
     VoidCallback? btnAction = onGo;
+    final bool showRadiantClaim =
+        highlightClaim && isVerified && isCompleted && !isClaimed;
 
     if (isClaimed) {
       btnBg = const Color(0xFFE5E7EB);
@@ -2003,21 +2123,30 @@ class _TaskScreenState extends State<TaskScreen>
     } else if (isCompleted) {
       btnBg = const Color(0xFF107C41);
       btnFg = Colors.white;
-      btnLabel = "Claim";
+      btnLabel = showRadiantClaim ? "CLAIM!" : "Claim";
       btnAction = onClaim;
-    } else if (claimOnlyMode) {
-      btnBg = const Color(0xFFE8E2DA);
-      btnFg = Colors.black38;
-      btnLabel = "Claim";
-      btnAction = null;
     }
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: showRadiantClaim ? const Color(0xFFFFFBEB) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2D6C5)),
+        border: Border.all(
+          color: showRadiantClaim
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFFE2D6C5),
+          width: showRadiantClaim ? 2.0 : 1.0,
+        ),
+        boxShadow: showRadiantClaim
+            ? [
+                BoxShadow(
+                  color: const Color(0xFFF59E0B).withOpacity(0.32),
+                  blurRadius: 12,
+                  spreadRadius: 1,
+                ),
+              ]
+            : null,
       ),
       child: Row(
         children: [
@@ -2025,10 +2154,18 @@ class _TaskScreenState extends State<TaskScreen>
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: const Color(0xFFF5EFEB),
+              color: showRadiantClaim
+                  ? const Color(0xFFFEF3C7)
+                  : const Color(0xFFF5EFEB),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: const Color(0xFF3E2723), size: 24),
+            child: Icon(
+              icon,
+              color: showRadiantClaim
+                  ? const Color(0xFFD97706)
+                  : const Color(0xFF3E2723),
+              size: 24,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -2066,24 +2203,67 @@ class _TaskScreenState extends State<TaskScreen>
             ),
           ),
           const SizedBox(width: 8),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: btnBg,
-              foregroundColor: btnFg,
-              disabledBackgroundColor: btnBg,
-              disabledForegroundColor: btnFg,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              elevation: 0,
-            ),
-            onPressed: btnAction,
-            child: Text(
-              btnLabel,
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5),
-            ),
-          ),
+          showRadiantClaim
+              ? GestureDetector(
+                  onTap: btnAction,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 10),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFF59E0B), Color(0xFF10B981)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                          color: const Color(0xFFFEF08A), width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFF59E0B).withOpacity(0.55),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome,
+                            color: Colors.white, size: 14),
+                        SizedBox(width: 4),
+                        Text(
+                          "CLAIM",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: btnBg,
+                    foregroundColor: btnFg,
+                    disabledBackgroundColor: btnBg,
+                    disabledForegroundColor: btnFg,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    elevation: 0,
+                  ),
+                  onPressed: btnAction,
+                  child: Text(
+                    btnLabel,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 11.5),
+                  ),
+                ),
         ],
       ),
     );
@@ -2245,11 +2425,27 @@ class _HostProfileAndPinSetupDialogState
   late final TextEditingController _nameCtrl;
   late final TextEditingController _ageCtrl;
   late final TextEditingController _countryCtrl;
+  late final TextEditingController _announcementCtrl;
   late final TextEditingController _bioCtrl;
   late final TextEditingController _pinCtrl;
   late final TextEditingController _confirmPinCtrl;
   String _selectedGender = "Female";
-  int _step = 0; // 0 = Profile Setup, 1 = 6-Digit Security Password + Submit
+  int _step = 0; // 0 = Profile, Announcement & Talents, 1 = 6-Digit PIN
+
+  static const List<Map<String, String>> _talentOptions = [
+    {"id": "Gamer", "label": "🎮 Gamer"},
+    {"id": "Dance", "label": "💃 Dance"},
+    {"id": "Music", "label": "🎵 Music"},
+    {"id": "Singer", "label": "🎤 Singer"},
+    {"id": "DJ", "label": "🎧 DJ"},
+    {"id": "Comedy", "label": "😂 Comedy"},
+    {"id": "Poetry", "label": "✍️ Poetry"},
+    {"id": "Talk Show", "label": "🎙️ Talk Show"},
+    {"id": "Storyteller", "label": "📖 Storyteller"},
+    {"id": "Sports", "label": "⚽ Sports"},
+  ];
+
+  final Set<String> _selectedTalents = {};
 
   @override
   void initState() {
@@ -2261,16 +2457,27 @@ class _HostProfileAndPinSetupDialogState
     final String initAge = (widget.existingData['age'] ?? '').toString();
     final String initCountry =
         (widget.existingData['country'] ?? 'Ethiopia').toString();
+    final String initAnn = (widget.existingData['roomAnnouncement'] ??
+            widget.existingData['announcement'] ??
+            '')
+        .toString();
     final String initBio = (widget.existingData['bio'] ?? '').toString();
     final String initGender =
         (widget.existingData['gender'] ?? 'Female').toString();
     final String initPin =
         (widget.existingData['paymentPin'] ?? '').toString().trim();
 
+    if (widget.existingData['talents'] is List) {
+      for (final t in (widget.existingData['talents'] as List)) {
+        _selectedTalents.add(t.toString());
+      }
+    }
+
     _nameCtrl = TextEditingController(text: initName);
     _ageCtrl = TextEditingController(text: initAge == '0' ? '' : initAge);
     _countryCtrl = TextEditingController(
         text: initCountry.isEmpty ? 'Ethiopia' : initCountry);
+    _announcementCtrl = TextEditingController(text: initAnn);
     _bioCtrl = TextEditingController(text: initBio);
     _pinCtrl = TextEditingController(text: initPin.length == 6 ? initPin : '');
     _confirmPinCtrl =
@@ -2285,6 +2492,7 @@ class _HostProfileAndPinSetupDialogState
     _nameCtrl.dispose();
     _ageCtrl.dispose();
     _countryCtrl.dispose();
+    _announcementCtrl.dispose();
     _bioCtrl.dispose();
     _pinCtrl.dispose();
     _confirmPinCtrl.dispose();
@@ -2296,6 +2504,20 @@ class _HostProfileAndPinSetupDialogState
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Please enter your Host display name.")),
+      );
+      return;
+    }
+    if (_announcementCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text("Please enter your Room Announcement message.")),
+      );
+      return;
+    }
+    if (_selectedTalents.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text("Please select at least 1 Talent / Skill.")),
       );
       return;
     }
@@ -2315,8 +2537,7 @@ class _HostProfileAndPinSetupDialogState
     }
     if (pin != confirmPin) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text("Both 6-digit passwords must match.")),
+        const SnackBar(content: Text("Both 6-digit passwords must match.")),
       );
       return;
     }
@@ -2329,6 +2550,8 @@ class _HostProfileAndPinSetupDialogState
       'country': _countryCtrl.text.trim().isEmpty
           ? 'Ethiopia'
           : _countryCtrl.text.trim(),
+      'roomAnnouncement': _announcementCtrl.text.trim(),
+      'talents': _selectedTalents.toList(),
       'bio': _bioCtrl.text.trim(),
       'paymentPin': pin,
     });
@@ -2352,10 +2575,12 @@ class _HostProfileAndPinSetupDialogState
       backgroundColor: const Color(0xFFFAF7F2),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       title: Text(
-        _step == 0 ? "1. Complete Host Profile" : "2. Set 6-Digit Security PIN",
+        _step == 0
+            ? "1. Host Profile, Announcement & Talents"
+            : "2. Set 6-Digit Security PIN",
         style: const TextStyle(
           color: Color(0xFF1A1A1A),
-          fontSize: 16.5,
+          fontSize: 16,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -2363,15 +2588,18 @@ class _HostProfileAndPinSetupDialogState
         child: _step == 0
             ? Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 34,
-                    backgroundColor: const Color(0xFFEFE6DE),
-                    backgroundImage: photoProv,
-                    child: photoProv == null
-                        ? const Icon(Icons.person,
-                            color: Color(0xFF3E2723), size: 34)
-                        : null,
+                  Center(
+                    child: CircleAvatar(
+                      radius: 32,
+                      backgroundColor: const Color(0xFFEFE6DE),
+                      backgroundImage: photoProv,
+                      child: photoProv == null
+                          ? const Icon(Icons.person,
+                              color: Color(0xFF3E2723), size: 32)
+                          : null,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -2439,10 +2667,72 @@ class _HostProfileAndPinSetupDialogState
                   ),
                   const SizedBox(height: 10),
                   TextField(
+                    controller: _announcementCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: "Room Announcement *",
+                      hintText:
+                          "Welcome message shown inside your Voice Room...",
+                      hintStyle: const TextStyle(fontSize: 11.5),
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    "Select Your Talents & Skills * (Up to 4)",
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1A1A1A),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _talentOptions.map((item) {
+                      final String id = item["id"]!;
+                      final String label = item["label"]!;
+                      final bool selected = _selectedTalents.contains(id);
+                      return FilterChip(
+                        label: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF3E2723),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF107C41),
+                        checkmarkColor: Colors.white,
+                        backgroundColor: Colors.white,
+                        onSelected: (val) {
+                          setState(() {
+                            if (val && _selectedTalents.length < 4) {
+                              _selectedTalents.add(id);
+                            } else {
+                              _selectedTalents.remove(id);
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
                     controller: _bioCtrl,
                     maxLines: 2,
                     decoration: InputDecoration(
-                      labelText: "Host Bio / Introduction",
+                      labelText: "Describe Your Talent / Bio",
+                      hintText:
+                          "e.g. Pro Gamer, Live Singer & Party Host...",
+                      hintStyle: const TextStyle(fontSize: 11.5),
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(
@@ -2551,6 +2841,7 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
   bool _faceInCircle = false;
   bool _isDollSpeaking = false;
   String _lastSpokenPrompt = "";
+  int _lastSpokenMs = 0;
 
   int _alignedStableFrames = 0;
   bool _faceAlignedVerified = false;
@@ -2591,8 +2882,13 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
   }
 
   Future<void> _speakVoiceCommand(String command, {bool force = false}) async {
-    if (!force && _lastSpokenPrompt == command) return;
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (!force) {
+      if (_lastSpokenPrompt == command) return;
+      if ((nowMs - _lastSpokenMs) < 2600) return;
+    }
     _lastSpokenPrompt = command;
+    _lastSpokenMs = nowMs;
     try {
       _tts.setStartHandler(() {
         if (mounted) setState(() => _isDollSpeaking = true);
@@ -2640,7 +2936,8 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
       final camStatus = await Permission.camera.request();
       if (!camStatus.isGranted) {
         await _speakVoiceCommand(
-            "Camera permission is required. Please allow camera access.");
+            "Camera permission is required. Please allow camera access.",
+            force: true);
         return;
       }
 
@@ -2656,7 +2953,8 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
         selected = cameras.first;
       }
       if (selected == null) {
-        await _speakVoiceCommand("No front camera found on this device.");
+        await _speakVoiceCommand("No front camera found on this device.",
+            force: true);
         return;
       }
 
@@ -2687,7 +2985,7 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
 
       await controller.startImageStream(_onCameraFrame);
     } catch (_) {
-      await _speakVoiceCommand("Camera error. Please try again.");
+      await _speakVoiceCommand("Camera error. Please try again.", force: true);
     }
   }
 
@@ -2722,26 +3020,20 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
   }
 
   bool _isFaceProperlyInsideCircle(Face face, double imgW, double imgH) {
-    if (imgW <= 0) return true;
-    if (imgH <= 0) return true;
+    if (imgW <= 0 || imgH <= 0) return true;
     final box = face.boundingBox;
     final double faceCenterX = box.center.dx / imgW;
     final double faceCenterY = box.center.dy / imgH;
     final double widthRatio = box.width / imgW;
 
-    if (faceCenterX < 0.22) return false;
-    if (faceCenterX > 0.78) return false;
-    if (faceCenterY < 0.20) return false;
-    if (faceCenterY > 0.80) return false;
-    if (widthRatio < 0.22) return false;
-    if (widthRatio > 0.88) return false;
+    if (faceCenterX < 0.22 || faceCenterX > 0.78) return false;
+    if (faceCenterY < 0.20 || faceCenterY > 0.80) return false;
+    if (widthRatio < 0.22 || widthRatio > 0.88) return false;
     return true;
   }
 
   Future<void> _onCameraFrame(CameraImage image) async {
-    if (_isProcessingFrame) return;
-    if (_isUploading) return;
-    if (!mounted) return;
+    if (_isProcessingFrame || _isUploading || !mounted) return;
 
     _isProcessingFrame = true;
     try {
@@ -2831,10 +3123,7 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
               _sawEyesOpen = true;
             }
           }
-          bool eitherEyeClosed = false;
-          if (leftOpen < 0.35) eitherEyeClosed = true;
-          if (rightOpen < 0.35) eitherEyeClosed = true;
-
+          bool eitherEyeClosed = leftOpen < 0.35 || rightOpen < 0.35;
           if (eitherEyeClosed) {
             _sawEyesClosed = true;
             _closedEyeFrames += 1;
@@ -2861,11 +3150,8 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
                 (leftMouth.position.y + rightMouth.position.y) / 2.0;
             final double mouthDrop =
                 (bottomMouth.position.y - centerMouthY).abs().toDouble();
-            if (mouthWidth > 0) {
-              final double ratio = mouthDrop / mouthWidth;
-              if (ratio > 0.42) {
-                _mouthVerified = true;
-              }
+            if (mouthWidth > 0 && (mouthDrop / mouthWidth) > 0.42) {
+              _mouthVerified = true;
             }
           }
         }
@@ -2877,12 +3163,8 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
           !_headVerified) {
         final double? yawY = face.headEulerAngleY;
         if (yawY != null) {
-          if (yawY > 15.0) {
-            _turnedHeadLeft = true;
-          }
-          if (yawY < -15.0) {
-            _turnedHeadRight = true;
-          }
+          if (yawY > 15.0) _turnedHeadLeft = true;
+          if (yawY < -15.0) _turnedHeadRight = true;
           if (_turnedHeadLeft && _turnedHeadRight) {
             _headVerified = true;
           }
@@ -2979,7 +3261,8 @@ class _FaceBiometricDialogState extends State<_FaceBiometricDialog> {
       setState(() {
         _isUploading = false;
       });
-      await _speakVoiceCommand("Error saving scan. Please try again.");
+      await _speakVoiceCommand("Error saving scan. Please try again.",
+          force: true);
     }
   }
 
