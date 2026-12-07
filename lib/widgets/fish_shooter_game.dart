@@ -34,24 +34,43 @@ class _FishSpecies {
   });
 }
 
+enum _SwimPattern {
+  leftToRight,
+  rightToLeft,
+  topDiagonal,
+  bottomDiagonal,
+  zigzagChaos,
+}
+
 class _ActiveFish {
   final String uid;
   final _FishSpecies species;
   double x;
   double y;
+  double vx;
+  double vy;
   int hp;
-  final bool movingRight;
+  final _SwimPattern pattern;
   final double waveOffset;
+  final double waveFreq;
+  final double waveAmp;
   int hitFlashFrames = 0;
+  int turnCooldown = 0;
 
   _ActiveFish({
     required this.uid,
     required this.species,
     required this.x,
     required this.y,
-    required this.movingRight,
+    required this.vx,
+    required this.vy,
+    required this.pattern,
     required this.waveOffset,
+    required this.waveFreq,
+    required this.waveAmp,
   }) : hp = species.maxHp;
+
+  bool get facingRight => vx >= 0;
 }
 
 class _Projectile {
@@ -84,7 +103,7 @@ class _BurstEffect {
     required this.y,
     required this.reward,
     required this.fishName,
-    this.life = 28,
+    this.life = 30,
   });
 }
 
@@ -93,15 +112,26 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   final Random _rng = Random();
 
   static const List<_FishSpecies> _speciesList = [
+    // Tier 1: Smallest / Fast Reef Creatures (HP 2 - 4)
     _FishSpecies(
       id: 'starfish',
       name: 'Blue Starfish',
       assetPath: 'assets/fish/starfish.png',
       maxHp: 2,
       multiplier: 2,
-      size: 56,
-      speed: 1.4,
+      size: 52,
+      speed: 1.5,
       fallbackColor: Color(0xFF1D4ED8),
+    ),
+    _FishSpecies(
+      id: 'pink_shell',
+      name: 'Royal Pink Conch',
+      assetPath: 'assets/fish/pink_shell.png',
+      maxHp: 3,
+      multiplier: 3,
+      size: 54,
+      speed: 1.3,
+      fallbackColor: Color(0xFFF472B6),
     ),
     _FishSpecies(
       id: 'baby_fish',
@@ -109,8 +139,8 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
       assetPath: 'assets/fish/baby_fish.png',
       maxHp: 3,
       multiplier: 3,
-      size: 62,
-      speed: 2.1,
+      size: 58,
+      speed: 2.3,
       fallbackColor: Color(0xFF38BDF8),
     ),
     _FishSpecies(
@@ -119,79 +149,337 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
       assetPath: 'assets/fish/cute_blue.png',
       maxHp: 4,
       multiplier: 4,
-      size: 68,
-      speed: 2.0,
+      size: 62,
+      speed: 2.2,
       fallbackColor: Color(0xFF2563EB),
     ),
     _FishSpecies(
       id: 'blue_tang',
       name: 'Blue Tang',
       assetPath: 'assets/fish/blue_tang.png',
-      maxHp: 5,
-      multiplier: 5,
-      size: 72,
-      speed: 1.9,
+      maxHp: 4,
+      multiplier: 4,
+      size: 64,
+      speed: 2.1,
       fallbackColor: Color(0xFF0284C7),
     ),
+    _FishSpecies(
+      id: 'cute_jelly',
+      name: 'Baby Blue Jellyfish',
+      assetPath: 'assets/fish/cute_jelly.png',
+      maxHp: 5,
+      multiplier: 5,
+      size: 66,
+      speed: 1.6,
+      fallbackColor: Color(0xFF60A5FA),
+    ),
+
+    // Tier 2: Colorful & Betta Species (HP 6 - 10)
     _FishSpecies(
       id: 'goldfish',
       name: 'Red-Blue Goldfish',
       assetPath: 'assets/fish/goldfish.png',
-      maxHp: 7,
-      multiplier: 8,
-      size: 80,
-      speed: 1.7,
+      maxHp: 6,
+      multiplier: 6,
+      size: 72,
+      speed: 1.9,
       fallbackColor: Color(0xFFEA580C),
+    ),
+    _FishSpecies(
+      id: 'electric_cichlid',
+      name: 'Electric Blue Cichlid',
+      assetPath: 'assets/fish/electric_cichlid.png',
+      maxHp: 7,
+      multiplier: 7,
+      size: 74,
+      speed: 2.0,
+      fallbackColor: Color(0xFF1E40AF),
     ),
     _FishSpecies(
       id: 'silver_carp',
       name: 'Silver Carp',
       assetPath: 'assets/fish/silver_carp.png',
-      maxHp: 9,
-      multiplier: 10,
-      size: 88,
-      speed: 1.6,
+      maxHp: 8,
+      multiplier: 8,
+      size: 78,
+      speed: 1.8,
       fallbackColor: Color(0xFF94A3B8),
     ),
     _FishSpecies(
+      id: 'red_betta',
+      name: 'Crimson Crown Betta',
+      assetPath: 'assets/fish/red_betta.png',
+      maxHp: 8,
+      multiplier: 9,
+      size: 78,
+      speed: 1.7,
+      fallbackColor: Color(0xFFDC2626),
+    ),
+    _FishSpecies(
+      id: 'pink_betta',
+      name: 'Sakura Pink Betta',
+      assetPath: 'assets/fish/pink_betta.png',
+      maxHp: 9,
+      multiplier: 10,
+      size: 80,
+      speed: 1.7,
+      fallbackColor: Color(0xFFEC4899),
+    ),
+    _FishSpecies(
+      id: 'purple_betta',
+      name: 'Violet Silk Betta',
+      assetPath: 'assets/fish/purple_betta.png',
+      maxHp: 9,
+      multiplier: 10,
+      size: 82,
+      speed: 1.75,
+      fallbackColor: Color(0xFF9333EA),
+    ),
+    _FishSpecies(
       id: 'rainbow_fish',
-      name: 'Rainbow Fish',
+      name: 'Rainbow Coral Fish',
       assetPath: 'assets/fish/rainbow_fish.png',
+      maxHp: 10,
+      multiplier: 12,
+      size: 82,
+      speed: 1.85,
+      fallbackColor: Color(0xFFF59E0B),
+    ),
+
+    // Tier 3: Exotic Glowing Bettas, Jellyfish & Koi (HP 12 - 18)
+    _FishSpecies(
+      id: 'sticker_betta',
+      name: 'Prism Fin Betta',
+      assetPath: 'assets/fish/sticker_betta.png',
       maxHp: 12,
-      multiplier: 15,
+      multiplier: 14,
+      size: 86,
+      speed: 1.65,
+      fallbackColor: Color(0xFF10B981),
+    ),
+    _FishSpecies(
+      id: 'neon_betta',
+      name: 'Galaxy Neon Betta',
+      assetPath: 'assets/fish/neon_betta.png',
+      maxHp: 14,
+      multiplier: 16,
+      size: 90,
+      speed: 1.6,
+      fallbackColor: Color(0xFF6366F1),
+    ),
+    _FishSpecies(
+      id: 'twin_betta',
+      name: 'Twin Rainbow Bettas',
+      assetPath: 'assets/fish/twin_betta.png',
+      maxHp: 15,
+      multiplier: 18,
+      size: 94,
+      speed: 1.55,
+      fallbackColor: Color(0xFFE11D48),
+    ),
+    _FishSpecies(
+      id: 'white_coral_betta',
+      name: 'Pearl Coral Betta',
+      assetPath: 'assets/fish/white_coral_betta.png',
+      maxHp: 15,
+      multiplier: 18,
       size: 92,
       speed: 1.5,
-      fallbackColor: Color(0xFFF59E0B),
+      fallbackColor: Color(0xFFE2E8F0),
+    ),
+    _FishSpecies(
+      id: 'cyan_jelly',
+      name: 'Cyan Glow Jellyfish',
+      assetPath: 'assets/fish/cyan_jelly.png',
+      maxHp: 16,
+      multiplier: 20,
+      size: 96,
+      speed: 1.4,
+      fallbackColor: Color(0xFF06B6D4),
+    ),
+    _FishSpecies(
+      id: 'rainbow_jelly',
+      name: 'Aurora Jellyfish',
+      assetPath: 'assets/fish/rainbow_jelly.png',
+      maxHp: 17,
+      multiplier: 22,
+      size: 98,
+      speed: 1.35,
+      fallbackColor: Color(0xFFA855F7),
     ),
     _FishSpecies(
       id: 'golden_koi',
-      name: 'Golden Koi',
+      name: 'Imperial Golden Koi',
       assetPath: 'assets/fish/golden_koi.png',
       maxHp: 18,
-      multiplier: 20,
-      size: 102,
-      speed: 1.35,
+      multiplier: 25,
+      size: 100,
+      speed: 1.5,
       fallbackColor: Color(0xFFD97706),
     ),
     _FishSpecies(
-      id: 'sea_turtle',
-      name: 'Blue Sea Turtle',
-      assetPath: 'assets/fish/sea_turtle.png',
-      maxHp: 24,
+      id: 'tricolor_koi',
+      name: 'Lotus Tricolor Koi',
+      assetPath: 'assets/fish/tricolor_koi.png',
+      maxHp: 18,
+      multiplier: 25,
+      size: 100,
+      speed: 1.5,
+      fallbackColor: Color(0xFFEF4444),
+    ),
+
+    // Tier 4: Rays, Turtles & Octopuses (HP 20 - 30)
+    _FishSpecies(
+      id: 'cute_red_octopus',
+      name: 'Ruby Reef Octopus',
+      assetPath: 'assets/fish/cute_red_octopus.png',
+      maxHp: 20,
+      multiplier: 28,
+      size: 104,
+      speed: 1.45,
+      fallbackColor: Color(0xFFF43F5E),
+    ),
+    _FishSpecies(
+      id: 'purple_ray',
+      name: 'Amethyst Smile Ray',
+      assetPath: 'assets/fish/purple_ray.png',
+      maxHp: 21,
       multiplier: 30,
+      size: 106,
+      speed: 1.55,
+      fallbackColor: Color(0xFF8B5CF6),
+    ),
+    _FishSpecies(
+      id: 'blue_spot_ray',
+      name: 'Emerald Spot Stingray',
+      assetPath: 'assets/fish/blue_spot_ray.png',
+      maxHp: 22,
+      multiplier: 32,
+      size: 108,
+      speed: 1.5,
+      fallbackColor: Color(0xFF0D9488),
+    ),
+    _FishSpecies(
+      id: 'leopard_ray',
+      name: 'Leopard Stingray',
+      assetPath: 'assets/fish/leopard_ray.png',
+      maxHp: 24,
+      multiplier: 35,
+      size: 112,
+      speed: 1.45,
+      fallbackColor: Color(0xFFB45309),
+    ),
+    _FishSpecies(
+      id: 'eagle_ray',
+      name: 'Starlight Eagle Ray',
+      assetPath: 'assets/fish/eagle_ray.png',
+      maxHp: 25,
+      multiplier: 38,
+      size: 116,
+      speed: 1.6,
+      fallbackColor: Color(0xFF1D4ED8),
+    ),
+    _FishSpecies(
+      id: 'green_turtle',
+      name: 'Emerald Sea Turtle',
+      assetPath: 'assets/fish/green_turtle.png',
+      maxHp: 26,
+      multiplier: 40,
       size: 114,
-      speed: 1.15,
+      speed: 1.3,
+      fallbackColor: Color(0xFF16A34A),
+    ),
+    _FishSpecies(
+      id: 'blue_turtle',
+      name: 'Sapphire Sea Turtle',
+      assetPath: 'assets/fish/blue_turtle.png',
+      maxHp: 28,
+      multiplier: 45,
+      size: 118,
+      speed: 1.3,
       fallbackColor: Color(0xFF0369A1),
     ),
     _FishSpecies(
-      id: 'blue_shark',
-      name: 'Blue Shark',
-      assetPath: 'assets/fish/blue_shark.png',
-      maxHp: 36,
+      id: 'cute_blue_turtle',
+      name: 'Ocean Prince Turtle',
+      assetPath: 'assets/fish/cute_blue_turtle.png',
+      maxHp: 28,
+      multiplier: 45,
+      size: 116,
+      speed: 1.35,
+      fallbackColor: Color(0xFF0284C7),
+    ),
+    _FishSpecies(
+      id: 'dolphin',
+      name: 'Azure Dolphin',
+      assetPath: 'assets/fish/dolphin.png',
+      maxHp: 30,
       multiplier: 50,
+      size: 124,
+      speed: 1.9,
+      fallbackColor: Color(0xFF2563EB),
+    ),
+
+    // Tier 5: Mega Bosses (HP 32 - 55)
+    _FishSpecies(
+      id: 'orange_octopus',
+      name: 'Coral Tentacle Octopus',
+      assetPath: 'assets/fish/orange_octopus.png',
+      maxHp: 32,
+      multiplier: 55,
+      size: 126,
+      speed: 1.25,
+      fallbackColor: Color(0xFFEA580C),
+    ),
+    _FishSpecies(
+      id: 'spotted_octopus',
+      name: 'Golden Spot Octopus',
+      assetPath: 'assets/fish/spotted_octopus.png',
+      maxHp: 35,
+      multiplier: 60,
+      size: 128,
+      speed: 1.2,
+      fallbackColor: Color(0xFFC2410C),
+    ),
+    _FishSpecies(
+      id: 'cosmic_octopus',
+      name: 'Abyssal Cosmic Octopus',
+      assetPath: 'assets/fish/cosmic_octopus.png',
+      maxHp: 38,
+      multiplier: 70,
+      size: 132,
+      speed: 1.15,
+      fallbackColor: Color(0xFF4C1D95),
+    ),
+    _FishSpecies(
+      id: 'giant_kraken',
+      name: 'Colossal Kraken',
+      assetPath: 'assets/fish/giant_kraken.png',
+      maxHp: 42,
+      multiplier: 80,
       size: 138,
-      speed: 1.05,
+      speed: 1.1,
+      fallbackColor: Color(0xFFD97706),
+    ),
+    _FishSpecies(
+      id: 'blue_shark',
+      name: 'Great Blue Shark',
+      assetPath: 'assets/fish/blue_shark.png',
+      maxHp: 46,
+      multiplier: 90,
+      size: 142,
+      speed: 1.35,
       fallbackColor: Color(0xFF1E3A8A),
+    ),
+    _FishSpecies(
+      id: 'whale_shark',
+      name: 'Titan Whale Shark',
+      assetPath: 'assets/fish/whale_shark.png',
+      maxHp: 55,
+      multiplier: 120,
+      size: 156,
+      speed: 1.0,
+      fallbackColor: Color(0xFF0F766E),
     ),
   ];
 
@@ -204,7 +492,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
 
   Timer? _loopTimer;
   Timer? _spawnTimer;
-  double _cannonAngle = 0.0; // 0 = straight up
+  double _cannonAngle = 0.0;
   Size _arenaSize = Size.zero;
   int _tickCount = 0;
 
@@ -222,10 +510,10 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   void initState() {
     super.initState();
     _loadInitialCoins();
-    _loopTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
+    _loopTimer = Timer.periodic(const Duration(milliseconds: 28), (_) {
       _updateGameTick();
     });
-    _spawnTimer = Timer.periodic(const Duration(milliseconds: 1100), (_) {
+    _spawnTimer = Timer.periodic(const Duration(milliseconds: 650), (_) {
       _spawnFish();
     });
     _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
@@ -273,48 +561,88 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   }
 
   void _spawnFish() {
-    if (_arenaSize == Size.zero || _fishes.length >= 14) return;
-    // Weighted pick: smaller fish appear more frequently than shark/turtle
+    if (_arenaSize == Size.zero || _fishes.length >= 24) return;
+
+    // Weighted selection across all 36 species
     final roll = _rng.nextInt(100);
     int idx;
-    if (roll < 16) {
-      idx = 0; // Starfish
-    } else if (roll < 32) {
-      idx = 1; // Baby Fish
-    } else if (roll < 47) {
-      idx = 2; // Cute Blue
-    } else if (roll < 61) {
-      idx = 3; // Blue Tang
-    } else if (roll < 73) {
-      idx = 4; // Goldfish
-    } else if (roll < 83) {
-      idx = 5; // Silver Carp
-    } else if (roll < 90) {
-      idx = 6; // Rainbow Fish
-    } else if (roll < 95) {
-      idx = 7; // Golden Koi
-    } else if (roll < 98) {
-      idx = 8; // Sea Turtle
+    if (roll < 32) {
+      // Tier 1 (0..5)
+      idx = _rng.nextInt(6);
+    } else if (roll < 62) {
+      // Tier 2 (6..12)
+      idx = 6 + _rng.nextInt(7);
+    } else if (roll < 82) {
+      // Tier 3 (13..20)
+      idx = 13 + _rng.nextInt(8);
+    } else if (roll < 94) {
+      // Tier 4 (21..29)
+      idx = 21 + _rng.nextInt(9);
     } else {
-      idx = 9; // Blue Shark
+      // Tier 5 Bosses (30..35)
+      idx = 30 + _rng.nextInt(6);
     }
 
     final species = _speciesList[idx];
-    final bool movingRight = _rng.nextBool();
+    final patterns = _SwimPattern.values;
+    final pattern = patterns[_rng.nextInt(patterns.length)];
+
     final double minY = 75;
-    final double maxY = max(140, _arenaSize.height - 170);
-    final double y = minY + _rng.nextDouble() * (maxY - minY);
-    final double startX =
-        movingRight ? -species.size : _arenaSize.width + species.size;
+    final double maxY = max(160, _arenaSize.height - 165);
+    double startX = 0;
+    double startY = minY + _rng.nextDouble() * (maxY - minY);
+    double vx = species.speed;
+    double vy = 0;
+
+    switch (pattern) {
+      case _SwimPattern.leftToRight:
+        startX = -species.size * 0.7;
+        vx = species.speed * (0.9 + _rng.nextDouble() * 0.35);
+        vy = (_rng.nextDouble() - 0.5) * 0.7;
+        break;
+      case _SwimPattern.rightToLeft:
+        startX = _arenaSize.width + species.size * 0.7;
+        vx = -species.speed * (0.9 + _rng.nextDouble() * 0.35);
+        vy = (_rng.nextDouble() - 0.5) * 0.7;
+        break;
+      case _SwimPattern.topDiagonal:
+        final goRight = _rng.nextBool();
+        startX = goRight
+            ? _rng.nextDouble() * (_arenaSize.width * 0.45)
+            : _arenaSize.width * (0.55 + _rng.nextDouble() * 0.45);
+        startY = 65;
+        vx = (goRight ? 1 : -1) * species.speed * 0.85;
+        vy = species.speed * (0.55 + _rng.nextDouble() * 0.45);
+        break;
+      case _SwimPattern.bottomDiagonal:
+        final goRight = _rng.nextBool();
+        startX = goRight
+            ? _rng.nextDouble() * (_arenaSize.width * 0.45)
+            : _arenaSize.width * (0.55 + _rng.nextDouble() * 0.45);
+        startY = maxY;
+        vx = (goRight ? 1 : -1) * species.speed * 0.85;
+        vy = -species.speed * (0.55 + _rng.nextDouble() * 0.45);
+        break;
+      case _SwimPattern.zigzagChaos:
+        final goRight = _rng.nextBool();
+        startX = goRight ? -species.size * 0.6 : _arenaSize.width + species.size * 0.6;
+        vx = (goRight ? 1 : -1) * species.speed * 1.05;
+        vy = (_rng.nextBool() ? 1 : -1) * species.speed * 0.75;
+        break;
+    }
 
     _fishes.add(
       _ActiveFish(
-        uid: "${DateTime.now().microsecondsSinceEpoch}_${_rng.nextInt(999)}",
+        uid: "${DateTime.now().microsecondsSinceEpoch}_${_rng.nextInt(9999)}",
         species: species,
         x: startX,
-        y: y,
-        movingRight: movingRight,
+        y: startY,
+        vx: vx,
+        vy: vy,
+        pattern: pattern,
         waveOffset: _rng.nextDouble() * pi * 2,
+        waveFreq: 0.05 + _rng.nextDouble() * 0.05,
+        waveAmp: 0.6 + _rng.nextDouble() * 1.1,
       ),
     );
   }
@@ -326,7 +654,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
     final dx = target.dx - cannonOrigin.dx;
     final dy = target.dy - cannonOrigin.dy;
     double angle = atan2(dx, -dy);
-    angle = angle.clamp(-1.32, 1.32);
+    angle = angle.clamp(-1.35, 1.35);
 
     if (_localCoins < _currentBet) {
       setState(() => _autoFire = false);
@@ -340,7 +668,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
     }
 
     HapticFeedback.selectionClick();
-    const double speed = 15.0;
+    const double speed = 16.0;
     final vx = sin(angle) * speed;
     final vy = -cos(angle) * speed;
 
@@ -365,22 +693,56 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
     if (!mounted || _arenaSize == Size.zero) return;
     _tickCount++;
 
-    if (_autoFire && _tickCount % 7 == 0) {
+    // Keep ocean lively with initial crowd
+    if (_fishes.length < 14 && _tickCount % 6 == 0) {
+      _spawnFish();
+    }
+
+    if (_autoFire && _tickCount % 6 == 0) {
       final target = _lastAimTarget ??
           Offset(_arenaSize.width / 2, _arenaSize.height * 0.35);
       _aimAndShoot(target);
     }
 
+    final double minY = 68;
+    final double maxY = max(165, _arenaSize.height - 155);
+
     setState(() {
-      // Move fish
       for (final fish in _fishes) {
-        fish.x += fish.movingRight ? fish.species.speed : -fish.species.speed;
-        fish.y += sin((_tickCount * 0.06) + fish.waveOffset) * 0.55;
+        fish.x += fish.vx;
+        fish.y += fish.vy + sin((_tickCount * fish.waveFreq) + fish.waveOffset) * fish.waveAmp;
+
+        // Bounce vertically within safe ocean zone so diagonal/zigzag fish weave smoothly
+        if (fish.y < minY) {
+          fish.y = minY;
+          fish.vy = fish.vy.abs();
+        } else if (fish.y > maxY) {
+          fish.y = maxY;
+          fish.vy = -fish.vy.abs();
+        }
+
+        // Chaotic zigzag direction shifts inside the screen
+        if (fish.pattern == _SwimPattern.zigzagChaos) {
+          if (fish.turnCooldown > 0) {
+            fish.turnCooldown--;
+          } else if (_rng.nextInt(100) < 2 &&
+              fish.x > 60 &&
+              fish.x < _arenaSize.width - 60) {
+            fish.vy = (_rng.nextDouble() - 0.5) * fish.species.speed * 1.8;
+            if (_rng.nextInt(100) < 35) {
+              fish.vx = -fish.vx;
+            }
+            fish.turnCooldown = 45;
+          }
+        }
+
         if (fish.hitFlashFrames > 0) fish.hitFlashFrames--;
       }
+
+      // Remove fish once they swim completely past left or right edges
       _fishes.removeWhere((f) =>
-          (f.movingRight && f.x > _arenaSize.width + f.species.size + 20) ||
-          (!f.movingRight && f.x < -f.species.size - 20));
+          (f.vx > 0 && f.x > _arenaSize.width + f.species.size + 30) ||
+          (f.vx < 0 && f.x < -f.species.size - 30));
 
       // Move projectiles & check collisions
       final List<_Projectile> usedProjectiles = [];
@@ -431,7 +793,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
       _projectiles.removeWhere((p) => usedProjectiles.contains(p));
       _fishes.removeWhere((f) => explodedFish.contains(f));
 
-      // Update burst effects
       for (final b in _bursts) {
         b.life--;
       }
@@ -446,13 +807,14 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
         backgroundColor: const Color(0xFF0B1F3A),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
-          "Fish Multiplier & HP Guide",
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          "All 36 Sea Creatures (HP & Multiplier)",
+          style: TextStyle(
+              color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: SizedBox(
           width: double.maxFinite,
+          height: 360,
           child: ListView.separated(
-            shrinkWrap: true,
             itemCount: _speciesList.length,
             separatorBuilder: (_, __) =>
                 const Divider(color: Colors.white12, height: 10),
@@ -461,16 +823,19 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
               return Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    s.name,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                  Expanded(
+                    child: Text(
+                      "${i + 1}. ${s.name}",
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
                   ),
                   Text(
                     "HP: ${s.maxHp}  |  ${s.multiplier}x",
                     style: const TextStyle(
                       color: Color(0xFFFACC15),
                       fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      fontSize: 12.5,
                     ),
                   ),
                 ],
@@ -495,7 +860,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF041326),
+      backgroundColor: const Color(0xFF03152E),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -506,22 +871,24 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
               onPanUpdate: (d) => _aimAndShoot(d.localPosition),
               child: Stack(
                 children: [
-                  // Ocean background gradient
+                  // Vibrant turquoise & deep-sea gradient water
                   Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0xFF0A4D8C),
-                          Color(0xFF062A54),
-                          Color(0xFF03142B),
+                          Color(0xFF0EA5E9),
+                          Color(0xFF0369A1),
+                          Color(0xFF082F49),
+                          Color(0xFF03152E),
                         ],
+                        stops: [0.0, 0.32, 0.72, 1.0],
                       ),
                     ),
                   ),
 
-                  // Decorative light rays & bubbles
+                  // Sunbeams, water caustics, coral reef & rising bubbles
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _OceanBackdropPainter(_tickCount),
@@ -532,20 +899,22 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                   ..._fishes.map((fish) {
                     final hpRatio =
                         (fish.hp / fish.species.maxHp).clamp(0.0, 1.0);
+                    final tiltAngle =
+                        (fish.vy / (fish.species.speed + 0.5)).clamp(-0.35, 0.35);
+
                     return Positioned(
                       left: fish.x - fish.species.size / 2,
                       top: fish.y - fish.species.size / 2,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Mini HP bar when damaged
                           if (fish.hp < fish.species.maxHp)
                             Container(
                               width: fish.species.size * 0.65,
                               height: 4,
                               margin: const EdgeInsets.only(bottom: 3),
                               decoration: BoxDecoration(
-                                color: Colors.black45,
+                                color: Colors.black54,
                                 borderRadius: BorderRadius.circular(3),
                               ),
                               child: FractionallySizedBox(
@@ -559,41 +928,52 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                                 ),
                               ),
                             ),
-                          Transform(
-                            alignment: Alignment.center,
-                            transform: Matrix4.identity()
-                              ..scale(fish.movingRight ? -1.0 : 1.0, 1.0, 1.0),
-                            child: ColorFiltered(
-                              colorFilter: fish.hitFlashFrames > 0
-                                  ? const ColorFilter.mode(
-                                      Color(0x88FF3B30),
-                                      BlendMode.srcATop,
-                                    )
-                                  : const ColorFilter.mode(
-                                      Colors.transparent,
-                                      BlendMode.dst,
+                          Transform.rotate(
+                            angle: fish.facingRight ? tiltAngle : -tiltAngle,
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..scale(
+                                    fish.facingRight ? -1.0 : 1.0, 1.0, 1.0),
+                              child: ColorFiltered(
+                                colorFilter: fish.hitFlashFrames > 0
+                                    ? const ColorFilter.mode(
+                                        Color(0x88FF3B30),
+                                        BlendMode.srcATop,
+                                      )
+                                    : const ColorFilter.mode(
+                                        Colors.transparent,
+                                        BlendMode.dst,
+                                      ),
+                                child: Image.asset(
+                                  fish.species.assetPath,
+                                  width: fish.species.size,
+                                  height: fish.species.size,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => Container(
+                                    width: fish.species.size * 0.85,
+                                    height: fish.species.size * 0.62,
+                                    decoration: BoxDecoration(
+                                      color: fish.species.fallbackColor,
+                                      borderRadius: BorderRadius.circular(30),
+                                      border: Border.all(
+                                          color: Colors.white70, width: 1.5),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: fish.species.fallbackColor
+                                              .withOpacity(0.5),
+                                          blurRadius: 8,
+                                        ),
+                                      ],
                                     ),
-                              child: Image.asset(
-                                fish.species.assetPath,
-                                width: fish.species.size,
-                                height: fish.species.size,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => Container(
-                                  width: fish.species.size * 0.85,
-                                  height: fish.species.size * 0.6,
-                                  decoration: BoxDecoration(
-                                    color: fish.species.fallbackColor,
-                                    borderRadius: BorderRadius.circular(30),
-                                    border: Border.all(
-                                        color: Colors.white54, width: 1.5),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      "${fish.species.multiplier}x",
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
+                                    child: Center(
+                                      child: Text(
+                                        "${fish.species.multiplier}x",
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 11.5,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -606,7 +986,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                     );
                   }),
 
-                  // Projectiles
+                  // Glowing Projectiles
                   ..._projectiles.map((p) {
                     return Positioned(
                       left: p.x - 8,
@@ -621,7 +1001,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF38BDF8).withOpacity(0.85),
+                              color: const Color(0xFF38BDF8).withOpacity(0.9),
                               blurRadius: 10,
                               spreadRadius: 2,
                             ),
@@ -633,10 +1013,10 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
 
                   // Coin Burst Popups
                   ..._bursts.map((b) {
-                    final progress = 1.0 - (b.life / 28.0);
+                    final progress = 1.0 - (b.life / 30.0);
                     return Positioned(
-                      left: b.x - 55,
-                      top: b.y - 25 - (progress * 36),
+                      left: b.x - 60,
+                      top: b.y - 26 - (progress * 38),
                       child: Opacity(
                         opacity: (1.0 - progress).clamp(0.0, 1.0),
                         child: Column(
@@ -658,6 +1038,9 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                                 color: Colors.white,
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
+                                shadows: [
+                                  Shadow(color: Colors.black, blurRadius: 4),
+                                ],
                               ),
                             ),
                           ],
@@ -687,7 +1070,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        // Coin Balance Pill
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 6),
@@ -714,7 +1096,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        // Session Won Pill
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 6),
@@ -733,7 +1114,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           ),
                         ),
                         const Spacer(),
-                        // Info / Multiplier Table
                         InkWell(
                           onTap: _showRulesDialog,
                           child: Container(
@@ -760,7 +1140,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        // Decrease Bet Button
                         _circleControlBtn(
                           icon: Icons.remove_rounded,
                           onTap: () {
@@ -771,8 +1150,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           },
                         ),
                         const SizedBox(width: 14),
-
-                        // Rotating Turret Cannon
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -798,7 +1175,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                                   boxShadow: [
                                     BoxShadow(
                                       color: const Color(0xFF38BDF8)
-                                          .withOpacity(0.6),
+                                          .withOpacity(0.65),
                                       blurRadius: 12,
                                     ),
                                   ],
@@ -836,9 +1213,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                             ),
                           ],
                         ),
-
                         const SizedBox(width: 14),
-                        // Increase Bet Button
                         _circleControlBtn(
                           icon: Icons.add_rounded,
                           onTap: () {
@@ -849,7 +1224,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           },
                         ),
                         const SizedBox(width: 14),
-                        // Auto-Fire Toggle Button
                         InkWell(
                           onTap: () => setState(() => _autoFire = !_autoFire),
                           child: Container(
@@ -914,30 +1288,47 @@ class _OceanBackdropPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Shimmering sunlight rays from surface
     final rayPaint = Paint()
-      ..color = Colors.white.withOpacity(0.05)
+      ..color = Colors.white.withOpacity(0.07)
       ..style = PaintingStyle.fill;
 
-    for (int i = 0; i < 4; i++) {
-      final startX = size.width * (0.15 + i * 0.22);
+    for (int i = 0; i < 5; i++) {
+      final sway = sin(tick * 0.02 + i) * 14;
+      final startX = size.width * (0.08 + i * 0.21) + sway;
       final path = Path()
         ..moveTo(startX, 0)
-        ..lineTo(startX + 45, 0)
-        ..lineTo(startX + 120, size.height * 0.75)
-        ..lineTo(startX - 40, size.height * 0.75)
+        ..lineTo(startX + 42, 0)
+        ..lineTo(startX + 135, size.height * 0.8)
+        ..lineTo(startX - 45, size.height * 0.8)
         ..close();
       canvas.drawPath(path, rayPaint);
     }
 
-    final bubblePaint = Paint()
-      ..color = Colors.white.withOpacity(0.18)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
+    // Seabed coral & kelp silhouettes along the bottom
+    final coralPaint1 = Paint()..color = const Color(0xFF075985).withOpacity(0.55);
+    final coralPaint2 = Paint()..color = const Color(0xFF0F766E).withOpacity(0.45);
+    for (int i = 0; i < 9; i++) {
+      final cx = size.width * (i / 8.0);
+      final radius = 34.0 + (i % 3) * 16.0;
+      canvas.drawCircle(
+        Offset(cx, size.height - 6),
+        radius,
+        i.isEven ? coralPaint1 : coralPaint2,
+      );
+    }
 
-    for (int i = 0; i < 12; i++) {
-      final bx = ((i * 73) % size.width.toInt()).toDouble();
-      final by = size.height - (((tick * 1.4) + i * 65) % size.height);
-      canvas.drawCircle(Offset(bx, by), (i % 3 + 3).toDouble(), bubblePaint);
+    // Floating rising bubbles
+    final bubblePaint = Paint()
+      ..color = Colors.white.withOpacity(0.24)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+
+    for (int i = 0; i < 18; i++) {
+      final wobble = sin(tick * 0.05 + i) * 8;
+      final bx = (((i * 67) % max(1, size.width.toInt())) + wobble).toDouble();
+      final by = size.height - (((tick * 1.5) + i * 58) % size.height);
+      canvas.drawCircle(Offset(bx, by), (i % 4 + 2.5).toDouble(), bubblePaint);
     }
   }
 
