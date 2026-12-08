@@ -1,9 +1,12 @@
-name: Build Play Store AAB & APK
+name: Build Direct Download APK (50-60 MB)
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,27 +28,24 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Aggressive Asset & Media Compression (~50-60 MB Target)
+      - name: Compress All Media Assets (Target 50-60 MB)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg pngquant optipng jpegoptim
           mkdir -p assets/images
 
-          # 1. Compress all MP4 gift animations heavily (360p, CRF 35, no audio) & extract light thumbnails
           find assets -type f -iname "*.mp4" | while read -r f; do
             n=$(basename "$f" .mp4)
-            ffmpeg -y -i "$f" -vframes 1 -vf "scale='min(240,iw)':-2" -q:v 6 "assets/images/$n.jpg" || true
-            ffmpeg -y -i "$f" -vf "scale='min(360,iw)':-2" -c:v libx264 -crf 35 -preset veryfast -an "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
+            ffmpeg -y -i "$f" -vframes 1 -vf "scale='min(160,iw)':-2" -q:v 8 "assets/images/$n.jpg" || true
+            ffmpeg -y -i "$f" -vf "scale='min(240,iw)':-2" -c:v libx264 -crf 38 -preset veryfast -an "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
           done
 
-          # 2. Compress all MP3/WAV audio files to 64kbps mono MP3
           find assets -type f \( -iname "*.mp3" -o -iname "*.wav" \) | while read -r f; do
-            ffmpeg -y -i "$f" -ac 1 -b:a 64k "${f}.tmp.mp3" && mv "${f}.tmp.mp3" "$f" || true
+            ffmpeg -y -i "$f" -ac 1 -b:a 48k "${f}.tmp.mp3" && mv "${f}.tmp.mp3" "$f" || true
           done
 
-          # 3. Compress all PNG and JPG images inside assets
-          find assets -type f -iname "*.png" -exec pngquant --force --ext .png --quality=55-75 {} + || true
-          find assets -type f \( -iname "*.jpg" -o -iname "*.jpeg" \) -exec jpegoptim --max=70 --strip-all {} + || true
+          find assets -type f -iname "*.png" -exec pngquant --force --ext .png --quality=45-65 {} + || true
+          find assets -type f \( -iname "*.jpg" -o -iname "*.jpeg" \) -exec jpegoptim --max=60 --strip-all {} + || true
 
       - name: Backup Firebase Config
         run: find . -name "*google-services*.json" -exec cp {} /tmp/google-services.json \; || true
@@ -62,7 +62,6 @@ jobs:
           mkdir -p android/app
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/app/nile-release.jks
-            echo "Loaded permanent keystore from GitHub Secrets."
           else
             keytool -genkeypair -v \
               -keystore android/app/nile-release.jks \
@@ -73,10 +72,9 @@ jobs:
               -storepass nilelive2026 \
               -keypass nilelive2026 \
               -dname "CN=NILE Live, OU=Mobile, O=NILE, L=Dessie, S=Amhara, C=ET"
-            echo "Generated new release keystore."
           fi
 
-      - name: Configure Firebase, SDK 35, Signing & Permissions
+      - name: Configure Firebase, SDK 35, Compression & Permissions
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
@@ -92,7 +90,6 @@ jobs:
               sp.write_text(st)
 
           bp = pathlib.Path("android/app/build.gradle")
-
           bt = bp.read_text()
           if "com.google.gms.google-services" not in bt:
               bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
@@ -101,7 +98,10 @@ jobs:
           bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
 
           signing_block = """
-          android {
+           android {
+              defaultConfig {
+                  resConfigs "en"
+              }
               packagingOptions {
                   jniLibs {
                       useLegacyPackaging = true
@@ -134,32 +134,16 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Split Lightweight APKs (~50-60 MB)
-        run: flutter build apk --release --split-per-abi --tree-shake-icons --split-debug-info=build/debug-info
+      - name: Build Lightweight 64-bit APK (~50-60 MB)
+        run: |
+          flutter build apk --release --split-per-abi --tree-shake-icons --split-debug-info=build/debug-info
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk NILE-Live.apk
+          ls -lh NILE-Live.apk
 
-      - name: Build Google Play Release App Bundle (.aab)
-        run: flutter build appbundle --release --tree-shake-icons --split-debug-info=build/debug-info
-
-      - name: Upload 64-bit Lightweight APK (Modern Phones ~50-60 MB)
-        uses: actions/upload-artifact@v4
+      - name: Publish Direct Download APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: nile-live-arm64-light-apk
-          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-
-      - name: Upload 32-bit Lightweight APK (Older Phones)
-        uses: actions/upload-artifact@v4
-        with:
-          name: nile-live-arm32-light-apk
-          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-
-      - name: Upload Google Play Release AAB (.aab)
-        uses: actions/upload-artifact@v4
-        with:
-          name: nile-live-playstore-aab
-          path: build/app/outputs/bundle/release/app-release.aab
-
-      - name: Upload Release Keystore (Keep Safe)
-        uses: actions/upload-artifact@v4
-        with:
-          name: nile-release-keystore
-          path: android/app/nile-release.jks
+          tag_name: v1.0-latest
+          name: NILE Live (Direct Phone Download)
+          prerelease: false
+          files: NILE-Live.apk
