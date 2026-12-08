@@ -25,14 +25,36 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Extract Gift Images
+      - name: Configure Gradle Google Mirror (Fix 429)
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' > ~/.gradle/init.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      google()
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                      mavenCentral()
+                  }
+              }
+              repositories {
+                  google()
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  mavenCentral()
+              }
+          }
+          EOF
+
+      - name: Optimize Gift Videos & Extract Thumbnails (Reduce App Size)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
           mkdir -p assets/images
           for f in assets/svga/*.mp4; do
+            [ -e "$f" ] || continue
             n=$(basename "$f" .mp4)
-            ffmpeg -y -i "$f" -vframes 1 "assets/images/$n.jpg" || true
+            ffmpeg -y -i "$f" -vframes 1 -q:v 4 "assets/images/$n.jpg" || true
+            ffmpeg -y -i "$f" -vf "scale='min(480,iw)':-2" -c:v libx264 -crf 32 -preset fast -an "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
           done
 
       - name: Backup Firebase Config
@@ -64,36 +86,49 @@ jobs:
             echo "Generated new release keystore."
           fi
 
-      - name: Configure Firebase, SDK 35, Mirrors, Signing & Permissions
+      - name: Configure Firebase, SDK 35, Signing & Permissions
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
           printf '%s\n' '-keep class io.agora. { *; }' '-dontwarn io.agora.' '-keep class com.google.mlkit. { *; }' '-dontwarn com.google.mlkit.' '-keep class com.opensource.svgaplayer. { *; }' '-dontwarn com.opensource.svgaplayer.' > android/app/proguard-rules.pro
 
-          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/settings.gradle android/build.gradle || true
-          sed -i '0,/apply false/s//apply false\n    id "com.google.gms.google-services" version "4.4.1" apply false/' android/settings.gradle
-          sed -i '0,/id "com.android.application"/s//id "com.android.application"\n    id "com.google.gms.google-services"/' android/app/build.gradle
-          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g; s/minSdk = flutter.minSdkVersion/minSdk = 23/g; s/targetSdk = flutter.targetSdkVersion/targetSdk = 35/g' android/app/build.gradle
+          python3 - << 'EOF'
+          import pathlib
+
+          sp = pathlib.Path("android/settings.gradle")
+          st = sp.read_text()
+          if "com.google.gms.google-services" not in st:
+              st = st.replace('id "org.jetbrains.kotlin.android"', 'id "com.google.gms.google-services" version "4.4.1" apply false\n    id "org.jetbrains.kotlin.android"')
+              sp.write_text(st)
+
+          bp = pathlib.Path("android/app/build.gradle")
+          bt = bp.read_text()
+          if "com.google.gms.google-services" not in bt:
+              bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
+          bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+          bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+          bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+          bp.write_text(bt)
+          EOF
 
           printf '\n%s\n' 'android {' '    signingConfigs {' '        release {' '            storeFile file("nile-release.jks")' '            storePassword "nilelive2026"' '            keyAlias "nilekey"' '            keyPassword "nilelive2026"' '        }' '    }' '    buildTypes {' '        release {' '            signingConfig signingConfigs.release' '            minifyEnabled true' '            shrinkResources true' '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' '        }' '    }' '}' >> android/app/build.gradle
 
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
-
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
 
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Universal Release APK (For Direct Sharing)
-        run: flutter build apk --release --tree-shake-icons
+      - name: Build Lightweight 64-bit APK (~50-60 MB)
+        run: flutter build apk --release --target-platform android-arm64 --tree-shake-icons --split-debug-info=build/debug-info
 
       - name: Build Google Play Release App Bundle (.aab)
-        run: flutter build appbundle --release --tree-shake-icons
+        run: flutter build appbundle --release --tree-shake-icons --split-debug-info=build/debug-info
 
-      - name: Upload Universal Release APK (All Phones - Share Directly)
+      - name: Upload Lightweight APK (For Direct Sharing ~50-60 MB)
         uses: actions/upload-artifact@v4
         with:
-          name: nile-live-universal-apk
+          name: nile-live-light-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload Google Play Release AAB (.aab)
