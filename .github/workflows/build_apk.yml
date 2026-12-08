@@ -88,12 +88,30 @@ jobs:
           bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
           bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
           bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
-          bp.write_text(bt)
+
+          signing_block = """
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("nile-release.jks")
+                      storePassword "nilelive2026"
+
+            keyAlias "nilekey"
+                      keyPassword "nilelive2026"
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled true
+                      shrinkResources true
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+          }
+          """
+          bp.write_text(bt + "\n" + signing_block)
           EOF
-
-          printf '\n%s\n' 'android {' '    signingConfigs {' '        release {' '            storeFile file("nile-release.jks")' '            storePassword "nilelive2026"' '            keyAlias "nilekey"' '            keyPassword "nilelive2026"' '        }' '    }' '    buildTypes {' '        release {' '            signingConfig signingConfigs.release' '            minifyEnabled true' '            shrinkResources true' '            proguardFiles
-
-          getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' '        }' '    }' '}' >> android/app/build.gradle
 
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
