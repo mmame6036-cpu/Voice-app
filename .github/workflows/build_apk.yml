@@ -25,26 +25,6 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Configure Gradle Google Mirror (Fix 429)
-        run: |
-          mkdir -p ~/.gradle
-          cat << 'EOF' > ~/.gradle/init.gradle
-          allprojects {
-              buildscript {
-                  repositories {
-                      google()
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
-                      mavenCentral()
-                  }
-              }
-              repositories {
-                  google()
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
-                  mavenCentral()
-              }
-          }
-          EOF
-
       - name: Optimize Gift Videos & Extract Thumbnails (Reduce App Size)
         run: |
           sudo apt-get update -qq
@@ -111,7 +91,9 @@ jobs:
           bp.write_text(bt)
           EOF
 
-          printf '\n%s\n' 'android {' '    signingConfigs {' '        release {' '            storeFile file("nile-release.jks")' '            storePassword "nilelive2026"' '            keyAlias "nilekey"' '            keyPassword "nilelive2026"' '        }' '    }' '    buildTypes {' '        release {' '            signingConfig signingConfigs.release' '            minifyEnabled true' '            shrinkResources true' '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' '        }' '    }' '}' >> android/app/build.gradle
+          printf '\n%s\n' 'android {' '    signingConfigs {' '        release {' '            storeFile file("nile-release.jks")' '            storePassword "nilelive2026"' '            keyAlias "nilekey"' '            keyPassword "nilelive2026"' '        }' '    }' '    buildTypes {' '        release {' '            signingConfig signingConfigs.release' '            minifyEnabled true' '            shrinkResources true' '            proguardFiles
+
+          getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"' '        }' '    }' '}' >> android/app/build.gradle
 
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
