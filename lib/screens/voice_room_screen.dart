@@ -167,6 +167,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   final List<String> _seatFrames = List.filled(30, 'default');
   final List<int> _seatVipLevels = List.filled(30, 0);
   final List<String> _seatAvatars = List.filled(30, '');
+  final List<int> _seatLastUpdated = List.filled(30, 0);
   final List<int> _seatActiveEmoji = List.filled(30, 0);
   final List<Timer?> _seatEmojiTimers = List.filled(30, null);
   final Map<String, ImageProvider> _avatarCache = {};
@@ -544,25 +545,48 @@ try {
 
   Future<void> _clearMyPreviousSeatOnFreshEnter() async {
     final String uid = _resolvedUid;
-    if (uid.isEmpty) return;
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    const int kSeatTimeoutMs = 40000;
     try {
       final roomRef =
           FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
       final snap = await roomRef.get();
       if (!snap.exists || snap.data() == null) return;
       final data = snap.data()!;
+      final Map<String, dynamic> removals = {};
+
       if (data['activeSeats'] is Map) {
-        final Map<String, dynamic> removals = {};
         (data['activeSeats'] as Map).forEach((k, v) {
-          if (v is Map && (v['uid'] ?? '').toString() == uid) {
-            if (k.toString() == '0' && _isRoomOwner) return;
-            removals['activeSeats.$k'] = FieldValue.delete();
-            removals['seatGifts.$k'] = 0;
+          if (v is Map) {
+            final String kStr = k.toString();
+            final String seatUid = (v['uid'] ?? '').toString();
+            final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
+            final bool isExpired = upd == 0 || (nowMs - upd) > kSeatTimeoutMs;
+            final bool isMyOldSeat = uid.isNotEmpty && seatUid == uid;
+
+            if (isExpired || isMyOldSeat) {
+              if (kStr == '0' && _isRoomOwner && !isExpired) return;
+              removals['activeSeats.$kStr'] = FieldValue.delete();
+              removals['seatGifts.$kStr'] = 0;
+            }
           }
         });
-        if (removals.isNotEmpty) {
-          await roomRef.update(removals);
-        }
+      }
+
+      if (data['onlineUsers'] is Map) {
+        (data['onlineUsers'] as Map).forEach((k, v) {
+          if (v is Map) {
+            final String uKey = k.toString();
+            final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
+            if (upd == 0 || (nowMs - upd) > kSeatTimeoutMs) {
+              removals['onlineUsers.$uKey'] = FieldValue.delete();
+            }
+          }
+        });
+      }
+
+      if (removals.isNotEmpty) {
+        await roomRef.update(removals);
       }
     } catch (_) {}
   }
@@ -1118,22 +1142,46 @@ if (remCount == 1) {
   void _startSeatHeartbeat() {
     _syncMyRoomPresence();
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 12), (_) async {
       if (_hasCleanedUp) return;
       if (_isMinimizing) return;
       if (!mounted) return;
 
-      _syncMyRoomPresence();
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      const int kSeatTimeoutMs = 40000;
+      final roomRef =
+          FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
+
+      final Map<String, dynamic> updates = {
+        'onlineUsers.$_resolvedUid': _buildMyPresencePayload(),
+      };
 
       if (_mySeatIndex != null) {
         final idx = _mySeatIndex!;
-        FirebaseFirestore.instance
-            .collection('rooms')
-            .doc(widget.roomId)
-            .set({
-          'activeSeats': {'$idx': _buildMySeatPayload()}
-        }, SetOptions(merge: true)).catchError((_) {});
+        updates['activeSeats.$idx'] = _buildMySeatPayload();
       }
+
+      // Sweep any ghost seats or offline users whose heartbeat stopped (>40s)
+      for (int i = 0; i < 30; i++) {
+        if (i == _mySeatIndex) continue;
+        final String? sUid = _seatUids[i];
+        if (sUid != null && sUid.isNotEmpty) {
+          final int lastSeen = _seatLastUpdated[i];
+          if (lastSeen > 0 && (nowMs - lastSeen) > kSeatTimeoutMs) {
+            updates['activeSeats.$i'] = FieldValue.delete();
+            updates['seatGifts.$i'] = 0;
+            updates['onlineUsers.$sUid'] = FieldValue.delete();
+          }
+        }
+      }
+
+      roomRef.update(updates).catchError((_) {
+        roomRef.set({
+          'onlineUsers': {'$_resolvedUid': _buildMyPresencePayload()},
+          if (_mySeatIndex != null)
+            'activeSeats': {'${_mySeatIndex!}': _buildMySeatPayload()},
+        }, SetOptions(merge: true)).catchError((_) {});
+      });
     });
   }
 
@@ -1272,12 +1320,13 @@ if (snapshot.exists && snapshot.data() != null) {
           }
         }
 
-        // 24/7 Persistent Seats: No time expiration, and enforce 1 seat per user (auto-clean duplicates)
+        // Real-time Active Seats: Auto-evict ghost seats inactive >40s & enforce 1 seat per user
         final Map<String, dynamic> duplicateCleanup = {};
         final Map<String, String> bestKeyForUid = {};
         final Map<String, int> bestTsForUid = {};
 
         final int checkNowMs = DateTime.now().millisecondsSinceEpoch;
+        const int kSeatTimeoutMs = 40000;
         if (data['activeSeats'] is Map) {
           final raw = data['activeSeats'] as Map;
           raw.forEach((key, value) {
@@ -1285,9 +1334,12 @@ if (snapshot.exists && snapshot.data() != null) {
               final String kStr = key.toString();
               final String uid = (value['uid'] ?? '').toString();
               final int upd = (value['updatedAt'] as num?)?.toInt() ?? 0;
+              if (uid.isEmpty || upd == 0 || (checkNowMs - upd) > kSeatTimeoutMs) {
+                duplicateCleanup['activeSeats.$kStr'] = FieldValue.delete();
+                duplicateCleanup['seatGifts.$kStr'] = 0;
+                return;
+              }
               if (uid.isNotEmpty) {
-                // 24/7 Permanent Seats: NO time limit / NO timestamp expiration!
-                // Only clear my own leftover seat if I entered fresh and have NOT tapped a seat yet.
                 if (uid == _resolvedUid && !_userExplicitlySeated) {
                   if (kStr == '0' && _isRoomOwner) {
                     _userExplicitlySeated = true;
@@ -1344,10 +1396,13 @@ if (snapshot.exists && snapshot.data() != null) {
         if (data['onlineUsers'] is Map) {
           (data['onlineUsers'] as Map).forEach((k, v) {
             if (v is Map) {
+              final String rawKey = k.toString();
               final String uKey = (v['uid'] ?? k).toString();
               final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
-              if (uKey.isNotEmpty && (nowMs - upd) < 45000) {
+              if (uKey.isNotEmpty && (nowMs - upd) < 40000) {
                 membersByUid[uKey] = Map<String, dynamic>.from(v);
+              } else if (rawKey.isNotEmpty) {
+                duplicateCleanup['onlineUsers.$rawKey'] = FieldValue.delete();
               }
             }
           });
@@ -1424,6 +1479,7 @@ if (snapshot.exists && snapshot.data() != null) {
 
 _seatUids[i] = uid;
               _seatNumericIds[i] = numId;
+              _seatLastUpdated[i] = (entry['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
               _seatMutes[i] = muted;
               _seatFrames[i] = frame;
               _seatVipLevels[i] =
@@ -1454,6 +1510,7 @@ _seatUids[i] = uid;
                 _seats[i] = null;
                 _seatUids[i] = null;
                 _seatNumericIds[i] = 0;
+                _seatLastUpdated[i] = 0;
                 _seatGifts[i] = dbGifts;
                 _seatMutes[i] = false;
                 _seatFrames[i] = 'default';
