@@ -7,7 +7,7 @@ import 'package:video_player/video_player.dart';
 import 'wallet_screen.dart';
 import 'vip_screen.dart';
 import 'level_screen.dart';
-import 'fish_shooter_game.dart';
+import '../widgets/fish_shooter_game.dart';
 import '../widgets/lucky_wheel_dialog.dart';
 import '../widgets/teen_patti_dialog.dart';
 import '../widgets/room_control_sheets.dart';
