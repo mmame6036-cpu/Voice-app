@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:video_player/video_player.dart';
 import 'wallet_screen.dart';
 import 'vip_screen.dart';
 import 'level_screen.dart';
+import 'fish_shooter_game.dart';
 import '../widgets/lucky_wheel_dialog.dart';
 import '../widgets/teen_patti_dialog.dart';
 import '../widgets/room_control_sheets.dart';
@@ -200,11 +202,11 @@ String _resolveRoomUserAgencyGrade(Map<String, dynamic> data) {
 }
 
 Color _resolveRoomUserAgencyColor(String grade) {
-  if (grade == 'S') return const Color(0xFFD97706); // Gold
-  if (grade == 'A') return const Color(0xFFDC2626); // Red
-  if (grade == 'B') return const Color(0xFF16A34A); // Green
-  if (grade == 'C') return const Color(0xFF78350F); // Brown
-  return const Color(0xFF2563EB); // D -> Blue
+  if (grade == 'S') return const Color(0xFFD97706);
+  if (grade == 'A') return const Color(0xFFDC2626);
+  if (grade == 'B') return const Color(0xFF16A34A);
+  if (grade == 'C') return const Color(0xFF78350F);
+  return const Color(0xFF2563EB);
 }
 
 class RoomScreen extends StatefulWidget {
@@ -218,7 +220,7 @@ class RoomScreen extends StatefulWidget {
     required this.roomTitle,
     required this.initialCoins,
     required this.onCoinUpdate,
-    this.seatCount = 12,
+    this.seatCount = 30,
   });
 
   @override
@@ -226,7 +228,7 @@ class RoomScreen extends StatefulWidget {
 }
 
 class _RoomScreenState extends State<RoomScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final User? _currentUser = FirebaseAuth.instance.currentUser;
   final AgoraService _agoraService = AgoraService();
 
@@ -236,6 +238,8 @@ class _RoomScreenState extends State<RoomScreen>
   int? _mySeatIndex;
   late List<String?> _seats;
   late List<String?> _seatUids;
+  late List<int> _seatAgoraUids;
+  late List<int> _seatHeartbeats;
   late List<int> _seatGiftsCount;
 
   bool _isAllSeatsTargeted = false;
@@ -268,6 +272,7 @@ class _RoomScreenState extends State<RoomScreen>
   late RoomSettingsData _roomSettings;
 
   Timer? _micTrackerTimer;
+  Timer? _seatHeartbeatTimer;
   StreamSubscription<DocumentSnapshot>? _roomSubscription;
   StreamSubscription<QuerySnapshot>? _chatSubscription;
 
@@ -278,7 +283,6 @@ class _RoomScreenState extends State<RoomScreen>
   static const Color borderColor = Color(0xFFE2D6C5);
   static const Color buttonDark = Color(0xFF4A3528);
 
-  // Daily reset cycle key: resets every night at 21:00 EAT (9:00 PM EAT)
   String _getDailyResetCycleKey() {
     final cycleNow = DateTime.now().toUtc().add(const Duration(hours: 6));
     final String y = cycleNow.year.toString();
@@ -365,10 +369,13 @@ class _RoomScreenState extends State<RoomScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentCoins = widget.initialCoins;
     _activeSeatCount = widget.seatCount;
     _seats = List<String?>.filled(_activeSeatCount, null);
     _seatUids = List<String?>.filled(_activeSeatCount, null);
+    _seatAgoraUids = List<int>.filled(_activeSeatCount, 0);
+    _seatHeartbeats = List<int>.filled(_activeSeatCount, 0);
     _seatGiftsCount = List<int>.filled(_activeSeatCount, 0);
 
     if (_currentUser != null) {
@@ -404,10 +411,20 @@ class _RoomScreenState extends State<RoomScreen>
     _bootRoom();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // If user closes/kills the app without pressing exit, vacate seat immediately
+    if (state == AppLifecycleState.detached) {
+      _vacateMySeatInFirestore();
+    }
+  }
+
   Future<void> _bootRoom() async {
     await _fetchUserProfile();
     await _initVoiceEngine();
+    await _cleanStaleGhostSeatsOnJoin();
     _syncRoomWithFirestore();
+    _startSeatHeartbeat();
     _listenToLiveRoomChats();
   }
 
@@ -459,6 +476,207 @@ class _RoomScreenState extends State<RoomScreen>
     }
   }
 
+  /// Automatically removes ghost seats older than 30 seconds or owned by current user on entry
+  Future<void> _cleanStaleGhostSeatsOnJoin() async {
+    final roomRef =
+        FirebaseFirestore.instance.collection('rooms').doc(channelName);
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(roomRef);
+        if (!snap.exists) return;
+        final data = snap.data() ?? <String, dynamic>{};
+        final List rawSeats = List.from((data['seats'] as List?) ?? []);
+        final List rawUids = List.from((data['seatUids'] as List?) ?? []);
+        final List rawAgoraUids =
+            List.from((data['seatAgoraUids'] as List?) ?? []);
+        final List rawHeartbeats =
+            List.from((data['seatHeartbeats'] as List?) ?? []);
+        final List rawGifts = List.from((data['seatGifts'] as List?) ?? []);
+
+        final int nowMs = DateTime.now().millisecondsSinceEpoch;
+        const int staleTimeoutMs = 30000; // 30 seconds max ghost lifetime
+        bool changed = false;
+
+        for (int i = 0; i < rawSeats.length; i++) {
+          final String seatName = (rawSeats[i] ?? '').toString().trim();
+          if (seatName.isEmpty) continue;
+
+          final String uid =
+              i < rawUids.length ? (rawUids[i] ?? '').toString().trim() : '';
+          final int lastBeat = i < rawHeartbeats.length
+              ? ((rawHeartbeats[i] as num?)?.toInt() ?? 0)
+              : 0;
+
+          final bool isMyOldGhost =
+              _currentUser != null && uid == _currentUser!.uid;
+          final bool isExpiredGhost =
+              lastBeat == 0 || (nowMs - lastBeat) > staleTimeoutMs;
+
+          if (isMyOldGhost || isExpiredGhost) {
+            rawSeats[i] = null;
+            if (i < rawUids.length) rawUids[i] = null;
+            if (i < rawAgoraUids.length) rawAgoraUids[i] = 0;
+            if (i < rawHeartbeats.length) rawHeartbeats[i] = 0;
+            if (i < rawGifts.length) rawGifts[i] = 0;
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          tx.set(
+              roomRef,
+              {
+                'seats': rawSeats,
+                'seatUids': rawUids,
+                'seatAgoraUids': rawAgoraUids,
+                'seatHeartbeats': rawHeartbeats,
+                'seatGifts': rawGifts,
+              },
+              SetOptions(merge: true));
+        }
+      });
+    } catch (e) {
+      debugPrint("Clean stale seats error: $e");
+    }
+  }
+
+  /// Sends heartbeat every 12s while seated & sweeps any disconnected users (>30s inactive)
+  void _startSeatHeartbeat() {
+    _seatHeartbeatTimer?.cancel();
+    _seatHeartbeatTimer =
+        Timer.periodic(const Duration(seconds: 12), (_) async {
+      final roomRef =
+          FirebaseFirestore.instance.collection('rooms').doc(channelName);
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      const int staleTimeoutMs = 30000;
+
+      try {
+        await FirebaseFirestore.instance.runTransaction((tx) async {
+          final snap = await tx.get(roomRef);
+          if (!snap.exists) return;
+          final data = snap.data() ?? <String, dynamic>{};
+
+          final int len = _activeSeatCount;
+          final List<dynamic> sList = List<dynamic>.generate(
+              len,
+              (i) => (data['seats'] is List && i < (data['seats'] as List).length)
+                  ? (data['seats'] as List)[i]
+                  : null);
+          final List<dynamic> uList = List<dynamic>.generate(
+              len,
+              (i) => (data['seatUids'] is List &&
+                      i < (data['seatUids'] as List).length)
+                  ? (data['seatUids'] as List)[i]
+                  : null);
+          final List<int> aList = List<int>.generate(
+              len,
+              (i) => (data['seatAgoraUids'] is List &&
+                      i < (data['seatAgoraUids'] as List).length)
+                  ? (((data['seatAgoraUids'] as List)[i] as num?)?.toInt() ?? 0)
+                  : 0);
+          final List<int> hList = List<int>.generate(
+              len,
+              (i) => (data['seatHeartbeats'] is List &&
+                      i < (data['seatHeartbeats'] as List).length)
+                  ? (((data['seatHeartbeats'] as List)[i] as num?)?.toInt() ?? 0)
+                  : 0);
+          final List<int> gList = List<int>.generate(
+              len,
+              (i) => (data['seatGifts'] is List &&
+                      i < (data['seatGifts'] as List).length)
+                  ? (((data['seatGifts'] as List)[i] as num?)?.toInt() ?? 0)
+                  : 0);
+
+          bool changed = false;
+
+          // Update my own active heartbeat if seated
+          if (_mySeatIndex != null &&
+              _mySeatIndex! >= 0 &&
+              _mySeatIndex! < len &&
+              _currentUser != null &&
+              uList[_mySeatIndex!] == _currentUser!.uid) {
+            hList[_mySeatIndex!] = nowMs;
+            aList[_mySeatIndex!] = _myUid;
+            changed = true;
+          }
+
+          // Evict any other seat whose owner stopped sending heartbeats (>30s)
+          for (int i = 0; i < len; i++) {
+            if (i == _mySeatIndex) continue;
+            final String name = (sList[i] ?? '').toString().trim();
+            if (name.isEmpty) continue;
+            if (hList[i] == 0 || (nowMs - hList[i]) > staleTimeoutMs) {
+              sList[i] = null;
+              uList[i] = null;
+              aList[i] = 0;
+              hList[i] = 0;
+              gList[i] = 0;
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            tx.set(
+                roomRef,
+                {
+                  'seats': sList,
+                  'seatUids': uList,
+                  'seatAgoraUids': aList,
+                  'seatHeartbeats': hList,
+                  'seatGifts': gList,
+                },
+                SetOptions(merge: true));
+          }
+        });
+      } catch (_) {}
+    });
+  }
+
+  /// Immediately clears a seat when Agora reports remoteUid went offline
+  Future<void> _vacateSeatByAgoraUid(int offlineAgoraUid) async {
+    if (offlineAgoraUid <= 0) return;
+    final roomRef =
+        FirebaseFirestore.instance.collection('rooms').doc(channelName);
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(roomRef);
+        if (!snap.exists) return;
+        final data = snap.data() ?? <String, dynamic>{};
+        final List sList = List.from((data['seats'] as List?) ?? []);
+        final List uList = List.from((data['seatUids'] as List?) ?? []);
+        final List aList = List.from((data['seatAgoraUids'] as List?) ?? []);
+        final List hList = List.from((data['seatHeartbeats'] as List?) ?? []);
+        final List gList = List.from((data['seatGifts'] as List?) ?? []);
+
+        bool changed = false;
+        for (int i = 0; i < aList.length; i++) {
+          final int aUid = (aList[i] as num?)?.toInt() ?? 0;
+          if (aUid == offlineAgoraUid) {
+            if (i < sList.length) sList[i] = null;
+            if (i < uList.length) uList[i] = null;
+            aList[i] = 0;
+            if (i < hList.length) hList[i] = 0;
+            if (i < gList.length) gList[i] = 0;
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          tx.set(
+              roomRef,
+              {
+                'seats': sList,
+                'seatUids': uList,
+                'seatAgoraUids': aList,
+                'seatHeartbeats': hList,
+                'seatGifts': gList,
+              },
+              SetOptions(merge: true));
+        }
+      });
+    } catch (_) {}
+  }
+
   void _syncRoomWithFirestore() {
     final roomRef =
         FirebaseFirestore.instance.collection('rooms').doc(channelName);
@@ -470,6 +688,8 @@ class _RoomScreenState extends State<RoomScreen>
       if (data['seats'] is List) {
         final List incomingSeats = data['seats'] as List;
         final List incomingUids = (data['seatUids'] as List?) ?? [];
+        final List incomingAgoraUids = (data['seatAgoraUids'] as List?) ?? [];
+        final List incomingHeartbeats = (data['seatHeartbeats'] as List?) ?? [];
         final List incomingGifts = (data['seatGifts'] as List?) ?? [];
 
         if (mounted) {
@@ -483,12 +703,20 @@ class _RoomScreenState extends State<RoomScreen>
               if (cleanSeat.isEmpty) {
                 _seats[i] = null;
                 _seatUids[i] = null;
+                _seatAgoraUids[i] = 0;
+                _seatHeartbeats[i] = 0;
                 _seatGiftsCount[i] = 0;
               } else {
                 _seats[i] = cleanSeat;
                 final rawUid = i < incomingUids.length ? incomingUids[i] : null;
                 final String cleanUid = (rawUid ?? '').toString().trim();
                 _seatUids[i] = cleanUid.isEmpty ? null : cleanUid;
+                _seatAgoraUids[i] = i < incomingAgoraUids.length
+                    ? ((incomingAgoraUids[i] as num?)?.toInt() ?? 0)
+                    : 0;
+                _seatHeartbeats[i] = i < incomingHeartbeats.length
+                    ? ((incomingHeartbeats[i] as num?)?.toInt() ?? 0)
+                    : 0;
                 if (i < incomingGifts.length) {
                   _seatGiftsCount[i] = (incomingGifts[i] as num?)?.toInt() ?? 0;
                 } else {
@@ -578,7 +806,6 @@ class _RoomScreenState extends State<RoomScreen>
         final snap = await userRef.get();
         final data = snap.data() ?? <String, dynamic>{};
 
-        // 24-hour daily cycle resets at 9:00 PM EAT (21:00 EAT)
         final String todayKey = _getDailyResetCycleKey();
 
         final String storedKey =
@@ -649,7 +876,9 @@ class _RoomScreenState extends State<RoomScreen>
             });
           }
         },
-        onUserOffline: (uid) {
+        onUserOffline: (uid) async {
+          // Immediately clear any seat occupied by the user who left Agora
+          await _vacateSeatByAgoraUid(uid);
           if (mounted) {
             setState(() {
               _chatMessages.add("System: User $uid left audio");
@@ -663,16 +892,14 @@ class _RoomScreenState extends State<RoomScreen>
               for (var speaker in speakers) {
                 final int vol = speaker.volume ?? 0;
                 if (vol > 4) {
-                  bool isLocalSpeaker = false;
-                  if (speaker.uid == 0) {
-                    isLocalSpeaker = true;
-                  } else if (speaker.uid == _myUid) {
-                    isLocalSpeaker = true;
-                  }
-
-                  if (isLocalSpeaker) {
+                  if (speaker.uid == 0 || speaker.uid == _myUid) {
                     if (_mySeatIndex != null) {
                       _speakingSeatIndices.add(_mySeatIndex!);
+                    }
+                  } else if (speaker.uid != null) {
+                    final int idx = _seatAgoraUids.indexOf(speaker.uid!);
+                    if (idx != -1) {
+                      _speakingSeatIndices.add(idx);
                     }
                   }
                 }
@@ -724,14 +951,20 @@ class _RoomScreenState extends State<RoomScreen>
       }
     }
 
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+
     if (_seats[index] == null) {
       if (_mySeatIndex != null) {
         _seats[_mySeatIndex!] = null;
         _seatUids[_mySeatIndex!] = null;
+        _seatAgoraUids[_mySeatIndex!] = 0;
+        _seatHeartbeats[_mySeatIndex!] = 0;
         _seatGiftsCount[_mySeatIndex!] = 0;
       }
       _seats[index] = _myDisplayName;
       _seatUids[index] = _currentUser?.uid;
+      _seatAgoraUids[index] = _myUid;
+      _seatHeartbeats[index] = nowMs;
       _seatGiftsCount[index] = 0;
       _mySeatIndex = index;
       _isMicMuted = false;
@@ -742,6 +975,8 @@ class _RoomScreenState extends State<RoomScreen>
     } else if (_mySeatIndex == index) {
       _seats[index] = null;
       _seatUids[index] = null;
+      _seatAgoraUids[index] = 0;
+      _seatHeartbeats[index] = 0;
       _seatGiftsCount[index] = 0;
       _mySeatIndex = null;
       _isMicMuted = true;
@@ -757,6 +992,8 @@ class _RoomScreenState extends State<RoomScreen>
         .set(<String, dynamic>{
       'seats': _seats,
       'seatUids': _seatUids,
+      'seatAgoraUids': _seatAgoraUids,
+      'seatHeartbeats': _seatHeartbeats,
       'seatGifts': _seatGiftsCount,
     }, SetOptions(merge: true));
   }
@@ -2277,6 +2514,8 @@ class _RoomScreenState extends State<RoomScreen>
     if (localIdx != null && localIdx >= 0 && localIdx < _seats.length) {
       _seats[localIdx] = null;
       _seatUids[localIdx] = null;
+      _seatAgoraUids[localIdx] = 0;
+      _seatHeartbeats[localIdx] = 0;
       _seatGiftsCount[localIdx] = 0;
       changed = true;
     }
@@ -2285,6 +2524,8 @@ class _RoomScreenState extends State<RoomScreen>
         if (_seatUids[i] == uid) {
           _seats[i] = null;
           _seatUids[i] = null;
+          _seatAgoraUids[i] = 0;
+          _seatHeartbeats[i] = 0;
           _seatGiftsCount[i] = 0;
           changed = true;
         }
@@ -2301,6 +2542,8 @@ class _RoomScreenState extends State<RoomScreen>
             .set(<String, dynamic>{
           'seats': _seats,
           'seatUids': _seatUids,
+          'seatAgoraUids': _seatAgoraUids,
+          'seatHeartbeats': _seatHeartbeats,
           'seatGifts': _seatGiftsCount,
         }, SetOptions(merge: true));
       } catch (_) {}
@@ -2309,6 +2552,8 @@ class _RoomScreenState extends State<RoomScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _seatHeartbeatTimer?.cancel();
     _stopMicMinutesTracking();
     _vacateMySeatInFirestore();
     final mgr = RoomSessionManager.instance;
@@ -2403,6 +2648,22 @@ class _RoomScreenState extends State<RoomScreen>
                   const SizedBox(width: 6),
                   const Icon(Icons.lock, color: accentGold, size: 12),
                 ],
+                if (_roomSettings.isPkActive) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text("PK LIVE",
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold)),
+                  ),
+                ],
               ],
             ),
           ],
@@ -2410,7 +2671,13 @@ class _RoomScreenState extends State<RoomScreen>
         actions: [
           IconButton(
             icon: const Icon(Icons.share, color: primaryBrown),
-            onPressed: () {},
+            onPressed: () {
+              Clipboard.setData(ClipboardData(
+                  text: "Join my NILE Live room: ${_roomSettings.roomName}"));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text("Room link copied to share!")),
+              );
+            },
           ),
           IconButton(
             icon: const Icon(Icons.power_settings_new, color: Colors.redAccent),
@@ -2812,6 +3079,34 @@ class _RoomScreenState extends State<RoomScreen>
                                             );
                                           },
                                         ),
+                                        const Divider(
+                                            height: 1, color: borderColor),
+                                        ListTile(
+                                          leading: const CircleAvatar(
+                                            backgroundColor: bgColor,
+                                            child: Text("🦈",
+                                                style: TextStyle(fontSize: 20)),
+                                          ),
+                                          title: const Text(
+                                            "Fish Shooter (36 Species)",
+                                            style: TextStyle(
+                                                color: primaryBrown,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13),
+                                          ),
+                                          trailing: const Icon(
+                                              Icons.chevron_right,
+                                              color: primaryBrown),
+                                          onTap: () {
+                                            Navigator.pop(context);
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      const FishShooterGamePage()),
+                                            );
+                                          },
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -2840,6 +3135,69 @@ class _RoomScreenState extends State<RoomScreen>
                               onOpenPasswordDialog: _openPasswordDialog,
                               onOpenAdminSheet: _openAdminSheet,
                               onOpenRedPacket: _openRedPacketDialog,
+                              onOpenDragonTiger: () {
+                                _recordMiniGamePlay('DRAGON');
+                                showModalBottomSheet(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  backgroundColor: Colors.transparent,
+                                  builder: (_) => LuckyWheelDialog(
+                                    currentCoins: _currentCoins,
+                                    onCoinsUpdated: (newCoins) {
+                                      setState(() => _currentCoins = newCoins);
+                                      widget.onCoinUpdate(newCoins);
+                                    },
+                                  ),
+                                );
+                              },
+                              onOpenFishShooter: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          const FishShooterGamePage()),
+                                );
+                              },
+                              onOpenMusicSheet: () {
+                                setState(() {
+                                  _roomSettings.activeMusicTrack =
+                                      _roomSettings.activeMusicTrack == null
+                                          ? "NILE Party Beat"
+                                          : null;
+                                });
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                        _roomSettings.activeMusicTrack != null
+                                            ? "Playing BGM: NILE Party Beat"
+                                            : "Music Stopped"),
+                                  ),
+                                );
+                              },
+                              onOpenBackpack: _openGiftSheet,
+                              onTogglePk: () {
+                                setState(() {
+                                  _roomSettings.isPkActive =
+                                      !_roomSettings.isPkActive;
+                                });
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(_roomSettings.isPkActive
+                                        ? "PK Battle Started!"
+                                        : "PK Battle Ended"),
+                                  ),
+                                );
+                              },
+                              onShareRoom: () {
+                                Clipboard.setData(ClipboardData(
+                                    text:
+                                        "Join my NILE Live room: ${_roomSettings.roomName}"));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content:
+                                          Text("Room link copied to share!")),
+                                );
+                              },
                               onOpenRoomSettings: () {
                                 Navigator.push(
                                   context,
@@ -2851,6 +3209,8 @@ class _RoomScreenState extends State<RoomScreen>
                                         setState(() {
                                           _seats[idx] = null;
                                           _seatUids[idx] = null;
+                                          _seatAgoraUids[idx] = 0;
+                                          _seatHeartbeats[idx] = 0;
                                           _seatGiftsCount[idx] = 0;
                                         });
                                         await FirebaseFirestore.instance
@@ -2859,19 +3219,50 @@ class _RoomScreenState extends State<RoomScreen>
                                             .set(<String, dynamic>{
                                           'seats': _seats,
                                           'seatUids': _seatUids,
+                                          'seatAgoraUids': _seatAgoraUids,
+                                          'seatHeartbeats': _seatHeartbeats,
                                           'seatGifts': _seatGiftsCount,
                                         }, SetOptions(merge: true));
                                       },
                                       onUpdateSettings: (newSet) {
                                         setState(() {
                                           _roomSettings = newSet;
+                                          final oldSeats =
+                                              List<String?>.from(_seats);
+                                          final oldUids =
+                                              List<String?>.from(_seatUids);
+                                          final oldAgora =
+                                              List<int>.from(_seatAgoraUids);
+                                          final oldBeats =
+                                              List<int>.from(_seatHeartbeats);
+                                          final oldGifts =
+                                              List<int>.from(_seatGiftsCount);
                                           _activeSeatCount = newSet.seatCount;
-                                          _seats = List<String?>.filled(
-                                              _activeSeatCount, null);
-                                          _seatUids = List<String?>.filled(
-                                              _activeSeatCount, null);
-                                          _seatGiftsCount =
-                                              List<int>.filled(_activeSeatCount, 0);
+                                          _seats = List<String?>.generate(
+                                              _activeSeatCount,
+                                              (i) => i < oldSeats.length
+                                                  ? oldSeats[i]
+                                                  : null);
+                                          _seatUids = List<String?>.generate(
+                                              _activeSeatCount,
+                                              (i) => i < oldUids.length
+                                                  ? oldUids[i]
+                                                  : null);
+                                          _seatAgoraUids = List<int>.generate(
+                                              _activeSeatCount,
+                                              (i) => i < oldAgora.length
+                                                  ? oldAgora[i]
+                                                  : 0);
+                                          _seatHeartbeats = List<int>.generate(
+                                              _activeSeatCount,
+                                              (i) => i < oldBeats.length
+                                                  ? oldBeats[i]
+                                                  : 0);
+                                          _seatGiftsCount = List<int>.generate(
+                                              _activeSeatCount,
+                                              (i) => i < oldGifts.length
+                                                  ? oldGifts[i]
+                                                  : 0);
                                         });
                                       },
                                     ),
