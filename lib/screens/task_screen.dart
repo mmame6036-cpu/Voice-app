@@ -262,7 +262,7 @@ class _TaskScreenState extends State<TaskScreen>
 
     if (isStarterPeriod) {
       return {
-        "currentReward": max(1000, tierReward),
+        "currentReward": tierReward,
         "currentLevel": "Starter ($tierLevel)",
         "nextReq": nextReq,
         "stillNeed": stillNeed,
@@ -1254,6 +1254,12 @@ class _TaskScreenState extends State<TaskScreen>
               dragonPlays = 0;
             }
 
+            int todayFollowCount =
+                (userData['todayFollowCount'] as num?)?.toInt() ?? 0;
+            if (userData['todayFollowDate'] != cycleKey) {
+              todayFollowCount = 0;
+            }
+
             int giftIncomeLast7Days =
                 (userData['giftIncomeLast7Days'] as num?)?.toInt() ?? 0;
             if (giftIncomeLast7Days == 0) {
@@ -1391,6 +1397,7 @@ class _TaskScreenState extends State<TaskScreen>
                           todayGiftSentCoins: todayGiftSentCoins,
                           teenPattiPlays: teenPattiPlays,
                           dragonPlays: dragonPlays,
+                          todayFollowCount: todayFollowCount,
                           claimedKeys: claimedKeys,
                         ),
                       ],
@@ -1412,7 +1419,7 @@ class _TaskScreenState extends State<TaskScreen>
     required bool isLiveOnMicNow,
     required bool isStarterPeriod,
   }) {
-    final double targetSeconds = isStarterPeriod ? 3600.0 : 7200.0;
+    const double targetSeconds = 7200.0;
     final double goalProgress =
         (totalTodaySeconds / targetSeconds).clamp(0.0, 1.0);
     final bool isCounting = isLiveOnMicNow;
@@ -1659,16 +1666,26 @@ class _TaskScreenState extends State<TaskScreen>
     required int stillNeed,
     required Map claimedKeys,
   }) {
-    final int requiredMins = isStarterPeriod ? 60 : 120;
-    final int requiredSecs = requiredMins * 60;
-    final bool isActivityDone = micMinutes >= requiredMins;
-    final int minDisplay = micMinutes.clamp(0, requiredMins);
-    final String timerText =
-        _formatDurationHms(totalTodaySeconds.clamp(0, requiredSecs));
+    // 7-Day Starter Period:
+    // 1) 2 Hours (120 mins) daily for 7 consecutive days -> 7,000 Pts Claim
+    // 2) 1 Hour (60 mins) daily dynamic tier reward starting at 500 Pts/hr (grows with 7d activity)
+    // After 7 Days:
+    // - 2 Hours (120 mins) daily dynamic tier reward (500 to 180,000 Pts)
+    final bool is2HrDone = micMinutes >= 120;
+    final int minDisplay2Hr = micMinutes.clamp(0, 120);
+    final String timerText2Hr =
+        _formatDurationHms(totalTodaySeconds.clamp(0, 7200));
+
+    final int tierReqMins = isStarterPeriod ? 60 : 120;
+    final int tierReqSecs = tierReqMins * 60;
+    final bool isTierActivityDone = micMinutes >= tierReqMins;
+    final int tierMinDisplay = micMinutes.clamp(0, tierReqMins);
+    final String tierTimerText =
+        _formatDurationHms(totalTodaySeconds.clamp(0, tierReqSecs));
 
     int streakDisplay = consecutiveDays.clamp(0, 7);
 
-    final String fixed7DayKey = "${cycleKey}_fixed_7day_8000";
+    final String fixed7DayKey = "${cycleKey}_fixed_7day_7000";
     final bool isFixed7DayClaimed = claimedKeys[fixed7DayKey] == true;
 
     final String activityTierKey = "${cycleKey}_tier_activity_salary";
@@ -1715,18 +1732,18 @@ class _TaskScreenState extends State<TaskScreen>
           const SizedBox(height: 8),
           _buildTaskActionCard(
             icon: Icons.mic,
-            title: "7-Day Consecutive Daily Bonus (1 Hour)",
+            title: "7-Day Consecutive Daily Bonus (2 Hours)",
             subtitle:
-                "Timer: $timerText ($minDisplay / 60 mins) • Days 1-7 Bonus",
-            rewardText: "8000 Pts",
+                "Timer: $timerText2Hr ($minDisplay2Hr / 120 mins) • 7,000 Pts/Day for 7 Days",
+            rewardText: "7000 Pts",
             isVerified: isFaceVerified,
-            isCompleted: isActivityDone,
+            isCompleted: is2HrDone,
             isClaimed: isFixed7DayClaimed,
             onGo: () => _navigateToMyOwnRoom(userData),
             onClaim: () => _claimReward(
               claimKey: fixed7DayKey,
-              rewardAmount: 8000,
-              taskTitle: "7-Day Starter Daily Bonus",
+              rewardAmount: 7000,
+              taskTitle: "7-Day Starter 2h Daily Bonus",
               isNewDay: isNewDay,
               incrementStreak: true,
             ),
@@ -1734,18 +1751,18 @@ class _TaskScreenState extends State<TaskScreen>
           const SizedBox(height: 10),
           _buildTaskActionCard(
             icon: Icons.trending_up,
-            title: "Starter 1-Hour Daily Reward ($currentLevel)",
+            title: "Hourly Activity Tier Reward ($currentLevel)",
             subtitle:
-                "Timer: $timerText ($minDisplay / 60 mins) • Switches to 2h after Day 7",
+                "Timer: $tierTimerText ($tierMinDisplay / 60 mins) • Starts 500 Pts/hr (2h after Day 7)",
             rewardText: "$currentActivityReward Pts",
             isVerified: isFaceVerified,
-            isCompleted: isActivityDone,
+            isCompleted: isTierActivityDone,
             isClaimed: isActivityTierClaimed,
             onGo: () => _navigateToMyOwnRoom(userData),
             onClaim: () => _claimReward(
               claimKey: activityTierKey,
               rewardAmount: currentActivityReward,
-              taskTitle: "Starter 1-Hour Daily Reward",
+              taskTitle: "Starter Hourly Activity Tier ($currentLevel)",
               isNewDay: isNewDay,
             ),
           ),
@@ -1776,10 +1793,10 @@ class _TaskScreenState extends State<TaskScreen>
             icon: Icons.trending_up,
             title: "2-Hour Activity Tier Reward (Level $currentLevel)",
             subtitle:
-                "Timer: $timerText ($minDisplay / 120 mins) • Moves with 7d Activity",
+                "Timer: $tierTimerText ($tierMinDisplay / 120 mins) • 500 to 180,000 Pts",
             rewardText: "$currentActivityReward Pts",
             isVerified: isFaceVerified,
-            isCompleted: isActivityDone,
+            isCompleted: isTierActivityDone,
             isClaimed: isActivityTierClaimed,
             onGo: () => _navigateToMyOwnRoom(userData),
             onClaim: () => _claimReward(
@@ -1901,6 +1918,7 @@ class _TaskScreenState extends State<TaskScreen>
     required int todayGiftSentCoins,
     required int teenPattiPlays,
     required int dragonPlays,
+    required int todayFollowCount,
     required Map claimedKeys,
   }) {
     final bool stayDone = micMinutes >= 10;
@@ -1921,7 +1939,6 @@ class _TaskScreenState extends State<TaskScreen>
     final String gift500kKey = "${cycleKey}_daily_gift_500k";
     final bool gift500kClaimed = claimedKeys[gift500kKey] == true;
 
-    // Require at least 5 rounds on Teen Patti and 5 rounds on Dragon Game
     final bool teenPattiDone = teenPattiPlays >= 5;
     final String teenPattiKey = "${cycleKey}_daily_teenpatti_100";
     final bool teenPattiClaimed = claimedKeys[teenPattiKey] == true;
@@ -1930,6 +1947,10 @@ class _TaskScreenState extends State<TaskScreen>
     final String dragonKey = "${cycleKey}_daily_dragon_200";
     final bool dragonClaimed = claimedKeys[dragonKey] == true;
 
+    final bool follow3Done = todayFollowCount >= 3;
+    final String follow3Key = "${cycleKey}_daily_follow_3_users";
+    final bool follow3Claimed = claimedKeys[follow3Key] == true;
+
     return ListView(
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1937,7 +1958,7 @@ class _TaskScreenState extends State<TaskScreen>
         const Padding(
           padding: EdgeInsets.only(bottom: 8),
           child: Text(
-            "Gift & Mini-Game Rewards (Open 24h • Resets 21:00 EAT)",
+            "Gift, Mini-Game & Follow Rewards (Resets 21:00 EAT)",
             style: TextStyle(
               color: Color(0xFF1A1A1A),
               fontSize: 13.5,
@@ -1952,10 +1973,11 @@ class _TaskScreenState extends State<TaskScreen>
               "Progress: ${giftSentProgress.clamp(0, 100000)} / 100,000 Coins • 24h Renewal",
           rewardText: "5000 Pts",
           highlightClaim: true,
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: gift100kDone,
           isClaimed: gift100kClaimed,
-          onGo: () => _navigateToMyOwnRoom(userData),
+          onGo: () {},
           onClaim: () => _claimReward(
             claimKey: gift100kKey,
             rewardAmount: 5000,
@@ -1971,10 +1993,11 @@ class _TaskScreenState extends State<TaskScreen>
               "Progress: ${giftSentProgress.clamp(0, 500000)} / 500,000 Coins • 24h Renewal",
           rewardText: "10000 Pts",
           highlightClaim: true,
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: gift500kDone,
           isClaimed: gift500kClaimed,
-          onGo: () => _navigateToMyOwnRoom(userData),
+          onGo: () {},
           onClaim: () => _claimReward(
             claimKey: gift500kKey,
             rewardAmount: 10000,
@@ -1990,10 +2013,12 @@ class _TaskScreenState extends State<TaskScreen>
               "Progress: ${teenPattiPlays.clamp(0, 5)} / 5 Rounds • 24h Renewal",
           rewardText: "100 Coins",
           isCoinReward: true,
+          highlightClaim: true,
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: teenPattiDone,
           isClaimed: teenPattiClaimed,
-          onGo: () => _openTeenPattiForTask(userCoins),
+          onGo: () {},
           onClaim: () => _claimReward(
             claimKey: teenPattiKey,
             rewardAmount: 100,
@@ -2010,16 +2035,38 @@ class _TaskScreenState extends State<TaskScreen>
               "Progress: ${dragonPlays.clamp(0, 5)} / 5 Rounds • 24h Renewal",
           rewardText: "200 Coins",
           isCoinReward: true,
+          highlightClaim: true,
+          claimOnlyMode: true,
           isVerified: true,
           isCompleted: dragonDone,
           isClaimed: dragonClaimed,
-          onGo: () => _openDragonGameForTask(userData),
+          onGo: () {},
           onClaim: () => _claimReward(
             claimKey: dragonKey,
             rewardAmount: 200,
             taskTitle: "Play Dragon 5 Rounds",
             isNewDay: isNewDay,
             isCoinReward: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        _buildTaskActionCard(
+          icon: Icons.person_add_alt_1_rounded,
+          title: "Follow 3 Users Today",
+          subtitle:
+              "Progress: ${todayFollowCount.clamp(0, 3)} / 3 Followed • 24h Renewal",
+          rewardText: "200 Pts",
+          highlightClaim: true,
+          claimOnlyMode: true,
+          isVerified: true,
+          isCompleted: follow3Done,
+          isClaimed: follow3Claimed,
+          onGo: () {},
+          onClaim: () => _claimReward(
+            claimKey: follow3Key,
+            rewardAmount: 200,
+            taskTitle: "Daily Follow 3 Users",
+            isNewDay: isNewDay,
           ),
         ),
         const SizedBox(height: 14),
@@ -2097,16 +2144,19 @@ class _TaskScreenState extends State<TaskScreen>
     required String rewardText,
     bool isCoinReward = false,
     bool highlightClaim = false,
+    bool claimOnlyMode = false,
     required bool isVerified,
     required bool isCompleted,
     required bool isClaimed,
     required VoidCallback onGo,
     required VoidCallback onClaim,
   }) {
-    Color btnBg = const Color(0xFF4A3528);
-    Color btnFg = Colors.white;
-    String btnLabel = "Go";
-    VoidCallback? btnAction = onGo;
+    Color btnBg = claimOnlyMode
+        ? const Color(0xFFE5E7EB).withOpacity(0.75)
+        : const Color(0xFF4A3528);
+    Color btnFg = claimOnlyMode ? Colors.black38 : Colors.white;
+    String btnLabel = claimOnlyMode ? "Claim" : "Go";
+    VoidCallback? btnAction = claimOnlyMode ? null : onGo;
     final bool showRadiantClaim =
         highlightClaim && isVerified && isCompleted && !isClaimed;
 
@@ -2123,7 +2173,7 @@ class _TaskScreenState extends State<TaskScreen>
     } else if (isCompleted) {
       btnBg = const Color(0xFF107C41);
       btnFg = Colors.white;
-      btnLabel = showRadiantClaim ? "CLAIM!" : "Claim";
+      btnLabel = showRadiantClaim ? "CLAIM" : "Claim";
       btnAction = onClaim;
     }
 
