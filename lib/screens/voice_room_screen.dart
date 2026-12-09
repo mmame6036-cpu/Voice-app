@@ -261,6 +261,7 @@ Map<String, dynamic>? _activeRedPacket;
   Timer? _transientMarqueeTimer;
 
   int _chatFilterIndex = 0;
+  bool _isChatExpanded = false;
 
   final Set<int> _speakingSeatIndices = {};
   final List<int> _allowedSeatOptions = [6, 12, 20, 25, 30];
@@ -1832,16 +1833,18 @@ _seatUids[i] = uid;
         },
       );
 
-final String cleanChannelId = widget.roomId.trim();
+      final String cleanChannelId = widget.roomId.trim();
 
-      await _agoraService.joinRoom(
-        channelId: cleanChannelId,
-        uid: effectiveUid,
-        isSpeaker: _mySeatIndex != null,
-        roomTitle: widget.roomTitle,
-        seatCount: _totalSeats,
-      );
-      _ensureSpeakerLoud();
+      if (_agoraService.engine != null) {
+        await _agoraService.joinRoom(
+          channelId: cleanChannelId,
+          uid: effectiveUid,
+          isSpeaker: _mySeatIndex != null,
+          roomTitle: widget.roomTitle,
+          seatCount: _totalSeats,
+        );
+        _ensureSpeakerLoud();
+      }
     } catch (_) {}
 
     if (mounted) setState(() => _isConnecting = false);
@@ -5532,167 +5535,67 @@ final int seatIdx = regularStart +
                         },
                       ),
                     ),
-                    Expanded(
-                      flex: 3,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 4, 12, 4),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _buildChatFilterPill("All", 0),
-                                _buildChatFilterPill("Room", 1),
-                                _buildChatFilterPill("Chat", 2),
+                    if (!_isChatExpanded)
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _isChatExpanded = true;
+                          });
+                        },
+                        child: Container(
+                          margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                const Color(0xFF1F2B3E).withOpacity(0.92),
+                                const Color(0xFF111A28).withOpacity(0.92),
                               ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 6,
-                              child: ListView.builder(
-                                controller: _chatScrollController,
-                                physics: const BouncingScrollPhysics(),
-                                padding: const EdgeInsets.only(bottom: 6),
-                                itemCount: filteredMessages.length,
-                                itemBuilder: (context, index) {
-                                  final item = filteredMessages[index];
-                                  return Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Container(
-                                      margin: const EdgeInsets.symmetric(
-                                          vertical: 2.5),
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10.0, vertical: 5.0),
-                                      decoration: BoxDecoration(
-                                        color: item.isSystem
-                                            ? const Color(0xFF281F12)
-                                                .withOpacity(0.88)
-                                            : Colors.black.withOpacity(0.42),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: item.isSystem
-                                              ? kGoldBright.withOpacity(0.75)
-                                              : Colors.white.withOpacity(0.16),
-                                          width: 0.9,
-                                        ),
-                                      ),
-                                      child: RichText(
-                                        text: TextSpan(
-                                          children: [
-                                            if (item.isSystem)
-                                              const WidgetSpan(
-                                                child: Padding(
-                                                  padding: EdgeInsets.only(
-                                                      right: 4.0),
-                                                  child: Icon(
-                                                    Icons.campaign,
-                                                    color: kGoldBright,
-                                                    size: 13.5,
-                                                  ),
-                                                ),
-                                              ),
-                                            TextSpan(
-                                              text: "${item.sender}: ",
-                                              style: TextStyle(
-                                                color: item.isSystem
-                                                    ? kGoldBright
-                                                    : kMintLive,
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                            TextSpan(
-                                              text: item.message,
-                                              style: TextStyle(
-                                                color: item.isSystem
-                                                    ? const Color(0xFFFFF3D1)
-                                                    : Colors.white,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: kGoldBright.withOpacity(0.65),
+                              width: 1.0,
                             ),
-                            if (!_isGiftPlayingNow) ...[
-                              const SizedBox(width: 8),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.campaign_rounded,
+                                  color: kGoldBright, size: 16),
+                              const SizedBox(width: 6),
                               Expanded(
-                                flex: 4,
-                                child: Container(
-                                  margin: const EdgeInsets.only(bottom: 4),
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xFF1F2B3E),
-                                        Color(0xFF111A28),
-                                      ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                    ),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: kGoldBright.withOpacity(0.85),
-                                      width: 1.2,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.4),
-                                        blurRadius: 8,
-                                      ),
-                                    ],
+                                child: Text(
+                                  filteredMessages.isNotEmpty
+                                      ? "${filteredMessages.last.sender}: ${filteredMessages.last.message}"
+                                      : "Announcement: $announcementBody",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Row(
-                                        children: [
-                                          Icon(Icons.campaign_rounded,
-                                              color: kGoldBright, size: 15),
-                                          SizedBox(width: 4),
-                                          Text(
-                                            "Announcement",
-                                            style: TextStyle(
-                                              color: kGoldBright,
-                                              fontWeight: FontWeight.w900,
-                                              fontSize: 11.5,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const Divider(
-                                          height: 8, color: Colors.white12),
-                                      Expanded(
-                                        child: SingleChildScrollView(
-                                          physics:
-                                              const BouncingScrollPhysics(),
-                                          child: Text(
-                                            announcementBody,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 11.5,
-                                              height: 1.3,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: kGoldBright.withOpacity(0.2),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.keyboard_arrow_up_rounded,
+                                  color: kGoldBright,
+                                  size: 16,
                                 ),
                               ),
                             ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
                     _buildBottomActionDock(),
                   ],
                 ),
@@ -5975,6 +5878,209 @@ final int seatIdx = regularStart +
                           ),
                   );
                 }),
+                if (_isChatExpanded)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 36,
+                    bottom: 58,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 10),
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A1422).withOpacity(0.95),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: kGoldBright.withOpacity(0.75),
+                          width: 1.2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.65),
+                            blurRadius: 18,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildChatFilterPill("All", 0),
+                              _buildChatFilterPill("Room", 1),
+                              _buildChatFilterPill("Chat", 2),
+                              const Spacer(),
+                              GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _isChatExpanded = false;
+                                  });
+                                },
+                                child: Container(
+                                  width: 44,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: kGoldBright,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    color: Colors.black,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _isChatExpanded = false;
+                                });
+                              },
+                              child: ListView.builder(
+                                controller: _chatScrollController,
+                                physics: const BouncingScrollPhysics(),
+                                padding: const EdgeInsets.only(bottom: 8),
+                                itemCount: filteredMessages.length + 1,
+                                itemBuilder: (context, index) {
+                                  if (index == 0) {
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF281D12),
+                                            Color(0xFF141E2E),
+                                          ],
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: kGoldBright.withOpacity(0.8),
+                                          width: 1.1,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              const Icon(
+                                                  Icons.campaign_rounded,
+                                                  color: kGoldBright,
+                                                  size: 16),
+                                              const SizedBox(width: 5),
+                                              const Text(
+                                                "Announcement",
+                                                style: TextStyle(
+                                                  color: kGoldBright,
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              Text(
+                                                "ID ${widget.roomId}",
+                                                style: const TextStyle(
+                                                  color: Colors.white54,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            announcementBody,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 12.5,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }
+
+                                  final item = filteredMessages[index - 1];
+                                  return Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Container(
+                                      margin: const EdgeInsets.symmetric(
+                                          vertical: 3.0),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 11.0, vertical: 6.0),
+                                      decoration: BoxDecoration(
+                                        color: item.isSystem
+                                            ? const Color(0xFF281F12)
+                                                .withOpacity(0.92)
+                                            : Colors.white.withOpacity(0.10),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: item.isSystem
+                                              ? kGoldBright.withOpacity(0.75)
+                                              : Colors.white.withOpacity(0.16),
+                                          width: 0.9,
+                                        ),
+                                      ),
+                                      child: RichText(
+                                        text: TextSpan(
+                                          children: [
+                                            if (item.isSystem)
+                                              const WidgetSpan(
+                                                child: Padding(
+                                                  padding: EdgeInsets.only(
+                                                      right: 4.0),
+                                                  child: Icon(
+                                                    Icons.campaign,
+                                                    color: kGoldBright,
+                                                    size: 13.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            TextSpan(
+                                              text: "${item.sender}: ",
+                                              style: TextStyle(
+                                                color: item.isSystem
+                                                    ? kGoldBright
+                                                    : kMintLive,
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                            TextSpan(
+                                              text: item.message,
+                                              style: TextStyle(
+                                                color: item.isSystem
+                                                    ? const Color(0xFFFFF3D1)
+                                                    : Colors.white,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 FullscreenGiftAnimator(
                   giftStream: _fullscreenAnimStreamController.stream,
                 ),
