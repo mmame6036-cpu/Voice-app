@@ -1,4 +1,4 @@
-name: Build Direct Download APK (50-60 MB)
+name: Build Universal Lightweight APK (All Phones)
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Compress All Media Assets (Target 50-60 MB)
+      - name: Compress All Media Assets
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg pngquant optipng jpegoptim
@@ -74,7 +74,7 @@ jobs:
               -dname "CN=NILE Live, OU=Mobile, O=NILE, L=Dessie, S=Amhara, C=ET"
           fi
 
-      - name: Configure Firebase, SDK 35, Compression & Permissions
+      - name: Configure Firebase, SDK 35, Universal Compatibility & Permissions
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
@@ -94,13 +94,16 @@ jobs:
           if "com.google.gms.google-services" not in bt:
               bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
           bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
-          bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+          bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
           bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
 
           signing_block = """
-           android {
+          android {
               defaultConfig {
                   resConfigs "en"
+                  ndk {
+                      abiFilters "arm64-v8a", "armeabi-v7a"
+                  }
               }
               packagingOptions {
                   jniLibs {
@@ -134,16 +137,16 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Lightweight 64-bit APK (~50-60 MB)
+      - name: Build Universal APK (Works on All Android Phones)
         run: |
-          flutter build apk --release --split-per-abi --tree-shake-icons --split-debug-info=build/debug-info
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk NILE-Live.apk
-          ls -lh NILE-Live.apk
+          flutter build apk --release --tree-shake-icons --split-debug-info=build/debug-info
+          cp build/app/outputs/flutter-apk/app-release.apk NILE-Live-Universal.apk
+          ls -lh NILE-Live-Universal.apk
 
-      - name: Publish Direct Download APK to GitHub Releases
+      - name: Publish Universal APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0-latest
-          name: NILE Live (Direct Phone Download)
+          name: NILE Live (All Android Phones)
           prerelease: false
-          files: NILE-Live.apk
+          files: NILE-Live-Universal.apk
