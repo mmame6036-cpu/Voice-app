@@ -17,6 +17,7 @@ import '../widgets/dragon_tiger_sheet.dart';
 import '../widgets/royal_battle_sheet.dart';
 import '../widgets/teen_patti_dialog.dart';
 import '../widgets/lucky_wheel_dialog.dart';
+import '../widgets/fish_shooter_game.dart';
 import 'messages_screen.dart';
 import 'vip_screen.dart';
 import 'level_screen.dart';
@@ -2446,6 +2447,61 @@ userNumericId: activeNumId,
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const FishShooterGamePage(),
+                    ),
+                  );
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0369A1), Color(0xFF0F766E)],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: kGoldBright, width: 1.5),
+                  ),
+                  child: const Row(
+                    children: [
+                      Text("🦈", style: TextStyle(fontSize: 30)),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Fish Shooter",
+                              style: TextStyle(
+                                color: kGoldBright,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              "36 Sea Creatures • Up to 120X Boss Rewards",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text("🐠", style: TextStyle(fontSize: 30)),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
