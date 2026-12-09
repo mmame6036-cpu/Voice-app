@@ -1,12 +1,9 @@
-name: Build Direct APK (~100 MB)
+name: Build APK in Actions (~100 MB)
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
@@ -77,7 +74,7 @@ jobs:
             echo "Generated new release keystore."
           fi
 
-      - name: Configure Firebase, SDK 35, Mirrors, Signing & Permissions
+      - name: Configure Firebase, SDK 35, Signing & Permissions
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
@@ -96,7 +93,6 @@ jobs:
           bt = bp.read_text()
           if "com.google.gms.google-services" not in bt:
               bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
-
           bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
           bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
           bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
@@ -130,16 +126,11 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Universal Release APK (Same as Before ~100 MB)
-        run: |
-          flutter build apk --release --tree-shake-icons
-          cp build/app/outputs/flutter-apk/app-release.apk NILE-Live.apk
-          ls -lh NILE-Live.apk
+      - name: Build Universal Release APK (~100 MB)
+        run: flutter build apk --release --tree-shake-icons
 
-      - name: Publish Direct Download APK to GitHub Releases
-        uses: softprops/action-gh-release@v2
+      - name: Upload Universal Release APK (In Actions Artifacts)
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v1.0-latest
-          name: NILE Live (Direct Phone Download)
-          prerelease: false
-          files: NILE-Live.apk
+          name: nile-live-universal-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
