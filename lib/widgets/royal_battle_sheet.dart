@@ -95,7 +95,7 @@ class RoyalBattleSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black26, // የላይኛው የሩም መቀመጫዎች በግልጽ እንዲታዩ
+      barrierColor: Colors.black26,
       builder: (_) => RoyalBattleSheet(
         roomId: roomId,
         userName: userName,
@@ -142,10 +142,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   int _selectedChipIndex = 0;
   int _secondsLeft = 15;
   bool _soundOn = true;
-  bool _isStartingBanner = true; // 'Start' ባነር ለ1.5 ሰከንድ
+  bool _isStartingBanner = true;
   bool _isRevealing = false;
-  int _revealedCardCount = 0; // 0, 1, 2, 3 (ካርዶች አንድ በአንድ እንዲገለጡ)
-  bool _showResultSummary = false; // 'Your Prize' & 'Top Winner' ሰሌዳ
+  int _revealedCardCount = 0;
+  bool _showResultSummary = false;
   bool _isPlacingBet = false;
 
   final Map<String, int> _myBets = {
@@ -185,12 +185,11 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   List<_PlayingCard> _redCards = [];
   _HandEval? _blueEval;
   _HandEval? _redEval;
-  String _winnerSide = ''; // 'BLUE' or 'RED'
+  String _winnerSide = '';
   List<String> _winningZones = [];
   int _lastRoundWinCoins = 0;
   int _lastRoundTotalBet = 0;
 
-  // History of winners: 'B' or 'R' (newest at index 0)
   final List<String> _history = ['B', 'R', 'B', 'B', 'R', 'B', 'R', 'R', 'B', 'R'];
 
   List<Map<String, dynamic>> _topWinners = [
@@ -274,14 +273,12 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       }
     });
 
-    // '⚔️ Start ⚔️' ምልክት ከ1.4 ሰከንድ በኋላ ይጠፋል
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) {
         setState(() => _isStartingBanner = false);
       }
     });
 
-    // የሌሎች ተጫዋቾች የውርርድ ቺፕ እንቅስቃሴ
     _botBetTimer = Timer.periodic(const Duration(milliseconds: 1100), (_) {
       if (!mounted || _isRevealing) return;
       final keys = _totalPoolBets.keys.toList();
@@ -517,13 +514,11 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       _playSound(heavy: true);
     }
 
-    // 2ኛ ካርድ መገለጥ
     await Future.delayed(const Duration(milliseconds: 450));
     if (!mounted) return;
     setState(() => _revealedCardCount = 2);
     _playSound(heavy: true);
 
-    // 3ኛ ካርድ መገለጥ እና የሳንቲሞች መብረር
     await Future.delayed(const Duration(milliseconds: 450));
     if (!mounted) return;
     setState(() {
@@ -535,7 +530,6 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     });
     _playSound(heavy: true);
 
-    // የተሸናፊው ጎን ሳንቲሞች ወደ አሸናፊው ጎን ሲበሩ
     _flyLosingChipsToWinner(winSide);
 
     if (payout > 0) {
@@ -568,7 +562,6 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       }
     }
 
-    // ከ1.1 ሰከንድ በኋላ የ'Your Prize' & 'Top Winner' ሰሌዳን ማሳየት
     await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted) return;
     setState(() {
@@ -955,40 +948,33 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           side: const BorderSide(color: kGoldBright, width: 1.6),
         ),
         title: const Text(
-          "Royal Battle Rules",
+          'Royal Battle Rules',
           style: TextStyle(color: kGoldBright, fontWeight: FontWeight.w900),
         ),
         content: const Text(
-          "1. Select a chip (10, 100, 1K, 10K, 100K) and place your bet.
-
-"
-          "2. Main Sides:
-"
-          "   • BLUE King: 1.95X
-"
-          "   • RED Queen: 1.95X
-
-"
-          "3. Special Winning Hand Bonuses:
-"
-          "   • PAIR: 3.5X
-"
-          "   • COLOR: 10X
-"
-          "   • SEQUENCE: 15X
-"
-          "   • PURE SEQ: 100X
-"
-          "   • SET: 100X",
+          '1. Select a chip (10, 100, 1K, 10K, 100K) and place your bet.\n\n'
+          '2. Main Sides:\n'
+          '   • BLUE King: 1.95X\n'
+          '   • RED Queen: 1.95X\n\n'
+          '3. Special Winning Hand Bonuses:\n'
+          '   • PAIR: 3.5X\n'
+          '   • COLOR: 10X\n'
+          '   • SEQUENCE: 15X\n'
+          '   • PURE SEQ: 100X\n'
+          '   • SET: 100X',
           style: TextStyle(color: Colors.white, fontSize: 12.5, height: 1.45),
         ),
         actions: [
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: kGoldDeep),
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("OK",
-                style: TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text(
+              'OK',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
