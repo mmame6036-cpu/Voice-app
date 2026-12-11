@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -122,54 +123,164 @@ class _BurstEffect {
   });
 }
 
+/// የJPG ምስሎችን ዳራ (Background) በራሱ አጥፍቶ አሳውን ብቻ ነጥሎ የሚያወጣ Cache እና Processor
+class _TransparentSpriteCache {
+  static final Map<String, ui.Image?> _cache = {};
+  static final Set<String> _loading = {};
+
+  static ui.Image? getSprite(String assetPath, VoidCallback onLoaded) {
+    if (_cache.containsKey(assetPath)) {
+      return _cache[assetPath];
+    }
+    if (!_loading.contains(assetPath)) {
+      _loading.add(assetPath);
+      _processAsset(assetPath, onLoaded);
+    }
+    return null;
+  }
+
+  static Future<void> _processAsset(
+      String assetPath, VoidCallback onLoaded) async {
+    try {
+      final ByteData data = await rootBundle.load(assetPath);
+      final ui.Codec codec = await ui.instantiateImageCodec(
+        data.buffer.asUint8List(),
+        targetWidth: 220, // ፈጣን እና ጥራት ያለው ፕሮሰሲንግ
+      );
+      final ui.FrameInfo frame = await codec.getNextFrame();
+      final ui.Image srcImg = frame.image;
+      final int w = srcImg.width;
+      final int h = srcImg.height;
+
+      final ByteData? rgbaData =
+          await srcImg.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (rgbaData == null) {
+        _cache[assetPath] = srcImg;
+        onLoaded();
+        return;
+      }
+
+      final Uint8List pixels = rgbaData.buffer.asUint8List();
+
+      // የ4ቱን ማዕዘኖች ቀለም በመውሰድ የዳራውን (Background) ቀለም ማወቅ
+      final List<List<int>> corners = [
+        _getPixel(pixels, w, 2, 2),
+        _getPixel(pixels, w, w - 3, 2),
+        _getPixel(pixels, w, 2, h - 3),
+        _getPixel(pixels, w, w - 3, h - 3),
+      ];
+
+      int bgR = 0, bgG = 0, bgB = 0;
+      for (final c in corners) {
+        bgR += c[0];
+        bgG += c[1];
+        bgB += c[2];
+      }
+      bgR ~/= 4;
+      bgG ~/= 4;
+      bgB ~/= 4;
+
+      // ከዳራው ጋር የሚመሳሰሉ ፒክስሎችን (እና ነጭ/ጥቁር ዳራዎችን) ወደ Transparent መቀየር
+      for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+          final int idx = (y * w + x) * 4;
+          final int r = pixels[idx];
+          final int g = pixels[idx + 1];
+          final int b = pixels[idx + 2];
+
+          final double distCorner = sqrt(
+            pow(r - bgR, 2) + pow(g - bgG, 2) + pow(b - bgB, 2),
+          );
+
+          // ጠርዝ አካባቢ ላሉ ፒክስሎች የበለጠ ማጽጃ
+          final double edgeFactor = (x < 8 || x > w - 9 || y < 8 || y > h - 9)
+              ? 1.35
+              : 1.0;
+
+          if (distCorner < 58 * edgeFactor) {
+            pixels[idx + 3] = 0; // ሙሉ በሙሉ አጥፋው (Transparent)
+          } else if (distCorner < 82 * edgeFactor) {
+            // ለስላሳ ጠርዝ (Anti-aliased soft edge)
+            final double alphaRatio =
+                ((distCorner - 58 * edgeFactor) / (24 * edgeFactor))
+                    .clamp(0.0, 1.0);
+            pixels[idx + 3] = (alphaRatio * 255).toInt();
+          }
+        }
+      }
+
+      final Completer<ui.Image> completer = Completer();
+      ui.decodeImageFromPixels(
+        pixels,
+        w,
+        h,
+        ui.PixelFormat.rgba8888,
+        (ui.Image result) => completer.complete(result),
+      );
+      final ui.Image processed = await completer.future;
+      _cache[assetPath] = processed;
+      onLoaded();
+    } catch (_) {
+      _cache[assetPath] = null;
+    } finally {
+      _loading.remove(assetPath);
+    }
+  }
+
+  static List<int> _getPixel(Uint8List pixels, int width, int x, int y) {
+    final int idx = (y * width + x) * 4;
+    return [pixels[idx], pixels[idx + 1], pixels[idx + 2]];
+  }
+}
+
 class _FishShooterGamePageState extends State<FishShooterGamePage> {
   final User? _user = FirebaseAuth.instance.currentUser;
   final Random _rng = Random();
 
-  // Exact filenames uploaded to assets/fish/ (case-sensitive!)
+  // Exact filenames uploaded to assets/fish/ (A.jpg - Am.jpg)
   static const List<_FishSpecies> _speciesList = [
     // Tier 1: Smallest / Fast Reef Creatures (A.jpg - G.jpg)
-    _FishSpecies(id: 'A', name: 'Coral Reef Star', assetPath: 'assets/fish/A.jpg', maxHp: 2, multiplier: 2, size: 58, speed: 1.6, fallbackColor: Color(0xFF38BDF8), secondaryColor: Color(0xFF1D4ED8), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'B', name: 'Pearl Conch Shell', assetPath: 'assets/fish/B.jpg', maxHp: 3, multiplier: 3, size: 60, speed: 1.4, fallbackColor: Color(0xFFF472B6), secondaryColor: Color(0xFFBE185D), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'C', name: 'Baby Reef Guppy', assetPath: 'assets/fish/C.jpg', maxHp: 3, multiplier: 3, size: 64, speed: 2.3, fallbackColor: Color(0xFF38BDF8), secondaryColor: Color(0xFF0284C7), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'D', name: 'Azure Minnow', assetPath: 'assets/fish/D.jpg', maxHp: 4, multiplier: 4, size: 66, speed: 2.2, fallbackColor: Color(0xFF2563EB), secondaryColor: Color(0xFF93C5FD), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'E', name: 'Blue Tang', assetPath: 'assets/fish/E.jpg', maxHp: 4, multiplier: 4, size: 68, speed: 2.1, fallbackColor: Color(0xFF0284C7), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'F', name: 'Crystal Jellyfish', assetPath: 'assets/fish/F.jpg', maxHp: 5, multiplier: 5, size: 70, speed: 1.6, fallbackColor: Color(0xFF60A5FA), secondaryColor: Color(0xFFDBEAFE), shape: _CreatureShape.jellyfish),
-    _FishSpecies(id: 'G', name: 'Sunburst Goldfish', assetPath: 'assets/fish/G.jpg', maxHp: 6, multiplier: 6, size: 74, speed: 1.9, fallbackColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFDE047), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'A', name: 'Coral Reef Star', assetPath: 'assets/fish/A.jpg', maxHp: 2, multiplier: 2, size: 64, speed: 1.6, fallbackColor: Color(0xFF38BDF8), secondaryColor: Color(0xFF1D4ED8), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'B', name: 'Pearl Conch Shell', assetPath: 'assets/fish/B.jpg', maxHp: 3, multiplier: 3, size: 66, speed: 1.4, fallbackColor: Color(0xFFF472B6), secondaryColor: Color(0xFFBE185D), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'C', name: 'Baby Reef Guppy', assetPath: 'assets/fish/C.jpg', maxHp: 3, multiplier: 3, size: 70, speed: 2.3, fallbackColor: Color(0xFF38BDF8), secondaryColor: Color(0xFF0284C7), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'D', name: 'Azure Minnow', assetPath: 'assets/fish/D.jpg', maxHp: 4, multiplier: 4, size: 72, speed: 2.2, fallbackColor: Color(0xFF2563EB), secondaryColor: Color(0xFF93C5FD), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'E', name: 'Blue Tang', assetPath: 'assets/fish/E.jpg', maxHp: 4, multiplier: 4, size: 74, speed: 2.1, fallbackColor: Color(0xFF0284C7), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'F', name: 'Crystal Jellyfish', assetPath: 'assets/fish/F.jpg', maxHp: 5, multiplier: 5, size: 76, speed: 1.6, fallbackColor: Color(0xFF60A5FA), secondaryColor: Color(0xFFDBEAFE), shape: _CreatureShape.jellyfish),
+    _FishSpecies(id: 'G', name: 'Sunburst Goldfish', assetPath: 'assets/fish/G.jpg', maxHp: 6, multiplier: 6, size: 80, speed: 1.9, fallbackColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFDE047), shape: _CreatureShape.koi),
 
     // Tier 2: Colorful & Betta Species (H.jpg - O.jpg)
-    _FishSpecies(id: 'H', name: 'Electric Cichlid', assetPath: 'assets/fish/H.jpg', maxHp: 7, multiplier: 7, size: 78, speed: 2.0, fallbackColor: Color(0xFF1E40AF), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'I', name: 'Silver Carp', assetPath: 'assets/fish/I.jpg', maxHp: 8, multiplier: 8, size: 80, speed: 1.8, fallbackColor: Color(0xFFE2E8F0), secondaryColor: Color(0xFF64748B), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'J', name: 'Crimson Crown Betta', assetPath: 'assets/fish/J.jpg', maxHp: 8, multiplier: 9, size: 84, speed: 1.7, fallbackColor: Color(0xFFDC2626), secondaryColor: Color(0xFFFCA5A5), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'K', name: 'Sakura Pink Betta', assetPath: 'assets/fish/K.jpg', maxHp: 9, multiplier: 10, size: 86, speed: 1.7, fallbackColor: Color(0xFFEC4899), secondaryColor: Color(0xFFFBCFE8), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'L', name: 'Violet Silk Betta', assetPath: 'assets/fish/L.jpg', maxHp: 9, multiplier: 10, size: 88, speed: 1.75, fallbackColor: Color(0xFF9333EA), secondaryColor: Color(0xFFD8B4FE), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'M', name: 'Rainbow Coral Fish', assetPath: 'assets/fish/M.jpg', maxHp: 10, multiplier: 12, size: 88, speed: 1.85, fallbackColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFEC4899), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'N', name: 'Prism Fin Betta', assetPath: 'assets/fish/N.jpg', maxHp: 12, multiplier: 14, size: 92, speed: 1.65, fallbackColor: Color(0xFF10B981), secondaryColor: Color(0xFFA7F3D0), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'O', name: 'Galaxy Neon Betta', assetPath: 'assets/fish/O.jpg', maxHp: 14, multiplier: 16, size: 96, speed: 1.6, fallbackColor: Color(0xFF6366F1), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'H', name: 'Electric Cichlid', assetPath: 'assets/fish/H.jpg', maxHp: 7, multiplier: 7, size: 84, speed: 2.0, fallbackColor: Color(0xFF1E40AF), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'I', name: 'Silver Carp', assetPath: 'assets/fish/I.jpg', maxHp: 8, multiplier: 8, size: 86, speed: 1.8, fallbackColor: Color(0xFFE2E8F0), secondaryColor: Color(0xFF64748B), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'J', name: 'Crimson Crown Betta', assetPath: 'assets/fish/J.jpg', maxHp: 8, multiplier: 9, size: 90, speed: 1.7, fallbackColor: Color(0xFFDC2626), secondaryColor: Color(0xFFFCA5A5), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'K', name: 'Sakura Pink Betta', assetPath: 'assets/fish/K.jpg', maxHp: 9, multiplier: 10, size: 92, speed: 1.7, fallbackColor: Color(0xFFEC4899), secondaryColor: Color(0xFFFBCFE8), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'L', name: 'Violet Silk Betta', assetPath: 'assets/fish/L.jpg', maxHp: 9, multiplier: 10, size: 94, speed: 1.75, fallbackColor: Color(0xFF9333EA), secondaryColor: Color(0xFFD8B4FE), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'M', name: 'Rainbow Coral Fish', assetPath: 'assets/fish/M.jpg', maxHp: 10, multiplier: 12, size: 94, speed: 1.85, fallbackColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFEC4899), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'N', name: 'Prism Fin Betta', assetPath: 'assets/fish/N.jpg', maxHp: 12, multiplier: 14, size: 98, speed: 1.65, fallbackColor: Color(0xFF10B981), secondaryColor: Color(0xFFA7F3D0), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'O', name: 'Galaxy Neon Betta', assetPath: 'assets/fish/O.jpg', maxHp: 14, multiplier: 16, size: 102, speed: 1.6, fallbackColor: Color(0xFF6366F1), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.koi),
 
     // Tier 3: Exotic Glowing Bettas, Jellyfish & Koi (P.jpg - W.jpg)
-    _FishSpecies(id: 'P', name: 'Twin Flame Betta', assetPath: 'assets/fish/P.jpg', maxHp: 15, multiplier: 18, size: 98, speed: 1.55, fallbackColor: Color(0xFFE11D48), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'Q', name: 'Pearl Coral Betta', assetPath: 'assets/fish/Q.jpg', maxHp: 15, multiplier: 18, size: 98, speed: 1.5, fallbackColor: Color(0xFFF8FAFC), secondaryColor: Color(0xFFFB7185), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'S', name: 'Cyan Glow Jellyfish', assetPath: 'assets/fish/S.jpg', maxHp: 16, multiplier: 20, size: 100, speed: 1.4, fallbackColor: Color(0xFF06B6D4), secondaryColor: Color(0xFFCFFAFE), shape: _CreatureShape.jellyfish),
-    _FishSpecies(id: 'T', name: 'Aurora Jellyfish', assetPath: 'assets/fish/T.jpg', maxHp: 17, multiplier: 22, size: 102, speed: 1.35, fallbackColor: Color(0xFFA855F7), secondaryColor: Color(0xFFF472B6), shape: _CreatureShape.jellyfish),
-    _FishSpecies(id: 'U', name: 'Imperial Golden Koi', assetPath: 'assets/fish/U.jpg', maxHp: 18, multiplier: 25, size: 112, speed: 1.5, fallbackColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFFFFFFF), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'V', name: 'Lotus Tricolor Koi', assetPath: 'assets/fish/V.jpg', maxHp: 20, multiplier: 28, size: 116, speed: 1.5, fallbackColor: Color(0xFFFAFAFA), secondaryColor: Color(0xFFFF3D00), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'W', name: 'Ruby Reef Octopus', assetPath: 'assets/fish/W.jpg', maxHp: 21, multiplier: 30, size: 110, speed: 1.45, fallbackColor: Color(0xFFF43F5E), secondaryColor: Color(0xFFFDA4AF), shape: _CreatureShape.octopus),
+    _FishSpecies(id: 'P', name: 'Twin Flame Betta', assetPath: 'assets/fish/P.jpg', maxHp: 15, multiplier: 18, size: 104, speed: 1.55, fallbackColor: Color(0xFFE11D48), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'Q', name: 'Pearl Coral Betta', assetPath: 'assets/fish/Q.jpg', maxHp: 15, multiplier: 18, size: 104, speed: 1.5, fallbackColor: Color(0xFFF8FAFC), secondaryColor: Color(0xFFFB7185), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'S', name: 'Cyan Glow Jellyfish', assetPath: 'assets/fish/S.jpg', maxHp: 16, multiplier: 20, size: 106, speed: 1.4, fallbackColor: Color(0xFF06B6D4), secondaryColor: Color(0xFFCFFAFE), shape: _CreatureShape.jellyfish),
+    _FishSpecies(id: 'T', name: 'Aurora Jellyfish', assetPath: 'assets/fish/T.jpg', maxHp: 17, multiplier: 22, size: 108, speed: 1.35, fallbackColor: Color(0xFFA855F7), secondaryColor: Color(0xFFF472B6), shape: _CreatureShape.jellyfish),
+    _FishSpecies(id: 'U', name: 'Imperial Golden Koi', assetPath: 'assets/fish/U.jpg', maxHp: 18, multiplier: 25, size: 118, speed: 1.5, fallbackColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFFFFFFF), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'V', name: 'Lotus Tricolor Koi', assetPath: 'assets/fish/V.jpg', maxHp: 20, multiplier: 28, size: 122, speed: 1.5, fallbackColor: Color(0xFFFAFAFA), secondaryColor: Color(0xFFFF3D00), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'W', name: 'Ruby Reef Octopus', assetPath: 'assets/fish/W.jpg', maxHp: 21, multiplier: 30, size: 116, speed: 1.45, fallbackColor: Color(0xFFF43F5E), secondaryColor: Color(0xFFFDA4AF), shape: _CreatureShape.octopus),
 
     // Tier 4: Rays, Turtles & Dolphins (X.jpg - Ad.jpg)
-    _FishSpecies(id: 'X', name: 'Amethyst Smile Ray', assetPath: 'assets/fish/X.jpg', maxHp: 22, multiplier: 32, size: 112, speed: 1.55, fallbackColor: Color(0xFF8B5CF6), secondaryColor: Color(0xFFDDD6FE), shape: _CreatureShape.ray),
-    _FishSpecies(id: 'Y', name: 'Emerald Spot Stingray', assetPath: 'assets/fish/Y.jpg', maxHp: 24, multiplier: 35, size: 114, speed: 1.5, fallbackColor: Color(0xFF0D9488), secondaryColor: Color(0xFF5EEAD4), shape: _CreatureShape.ray),
-    _FishSpecies(id: 'Z', name: 'Starlight Eagle Ray', assetPath: 'assets/fish/Z.jpg', maxHp: 25, multiplier: 38, size: 118, speed: 1.6, fallbackColor: Color(0xFF1D4ED8), secondaryColor: Color(0xFFBAE6FD), shape: _CreatureShape.ray),
-    _FishSpecies(id: 'AB', name: 'Emerald Sea Turtle', assetPath: 'assets/fish/AB.jpg', maxHp: 26, multiplier: 40, size: 120, speed: 1.3, fallbackColor: Color(0xFF16A34A), secondaryColor: Color(0xFF86EFAC), shape: _CreatureShape.turtle),
-    _FishSpecies(id: 'Ac', name: 'Sapphire Sea Turtle', assetPath: 'assets/fish/Ac.jpg', maxHp: 28, multiplier: 45, size: 122, speed: 1.3, fallbackColor: Color(0xFF0369A1), secondaryColor: Color(0xFF7DD3FC), shape: _CreatureShape.turtle),
-    _FishSpecies(id: 'Ad', name: 'Azure Dolphin', assetPath: 'assets/fish/Ad.jpg', maxHp: 30, multiplier: 50, size: 130, speed: 1.9, fallbackColor: Color(0xFF2563EB), secondaryColor: Color(0xFFE0F2FE), shape: _CreatureShape.dolphin),
+    _FishSpecies(id: 'X', name: 'Amethyst Smile Ray', assetPath: 'assets/fish/X.jpg', maxHp: 22, multiplier: 32, size: 118, speed: 1.55, fallbackColor: Color(0xFF8B5CF6), secondaryColor: Color(0xFFDDD6FE), shape: _CreatureShape.ray),
+    _FishSpecies(id: 'Y', name: 'Emerald Spot Stingray', assetPath: 'assets/fish/Y.jpg', maxHp: 24, multiplier: 35, size: 120, speed: 1.5, fallbackColor: Color(0xFF0D9488), secondaryColor: Color(0xFF5EEAD4), shape: _CreatureShape.ray),
+    _FishSpecies(id: 'Z', name: 'Starlight Eagle Ray', assetPath: 'assets/fish/Z.jpg', maxHp: 25, multiplier: 38, size: 124, speed: 1.6, fallbackColor: Color(0xFF1D4ED8), secondaryColor: Color(0xFFBAE6FD), shape: _CreatureShape.ray),
+    _FishSpecies(id: 'AB', name: 'Emerald Sea Turtle', assetPath: 'assets/fish/AB.jpg', maxHp: 26, multiplier: 40, size: 126, speed: 1.3, fallbackColor: Color(0xFF16A34A), secondaryColor: Color(0xFF86EFAC), shape: _CreatureShape.turtle),
+    _FishSpecies(id: 'Ac', name: 'Sapphire Sea Turtle', assetPath: 'assets/fish/Ac.jpg', maxHp: 28, multiplier: 45, size: 128, speed: 1.3, fallbackColor: Color(0xFF0369A1), secondaryColor: Color(0xFF7DD3FC), shape: _CreatureShape.turtle),
+    _FishSpecies(id: 'Ad', name: 'Azure Dolphin', assetPath: 'assets/fish/Ad.jpg', maxHp: 30, multiplier: 50, size: 136, speed: 1.9, fallbackColor: Color(0xFF2563EB), secondaryColor: Color(0xFFE0F2FE), shape: _CreatureShape.dolphin),
 
     // Tier 5: Mega Bosses (Ae.jpg - Am.jpg)
-    _FishSpecies(id: 'Ae', name: 'Coral Tentacle Octopus', assetPath: 'assets/fish/Ae.jpg', maxHp: 34, multiplier: 60, size: 132, speed: 1.25, fallbackColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFED7AA), shape: _CreatureShape.octopus),
-    _FishSpecies(id: 'Af', name: 'Abyssal Cosmic Octopus', assetPath: 'assets/fish/Af.jpg', maxHp: 38, multiplier: 70, size: 136, speed: 1.15, fallbackColor: Color(0xFF6D28D9), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.octopus),
-    _FishSpecies(id: 'Ag', name: 'Colossal Golden Kraken', assetPath: 'assets/fish/Ag.jpg', maxHp: 42, multiplier: 80, size: 142, speed: 1.1, fallbackColor: Color(0xFFD97706), secondaryColor: Color(0xFFFEF08A), shape: _CreatureShape.octopus),
-    _FishSpecies(id: 'Ah', name: 'Great Blue Shark', assetPath: 'assets/fish/Ah.jpg', maxHp: 48, multiplier: 95, size: 148, speed: 1.35, fallbackColor: Color(0xFF1E3A8A), secondaryColor: Color(0xFFE2E8F0), shape: _CreatureShape.shark),
-    _FishSpecies(id: 'Am', name: 'Titan Whale Shark', assetPath: 'assets/fish/Am.jpg', maxHp: 55, multiplier: 120, size: 162, speed: 1.0, fallbackColor: Color(0xFF0F766E), secondaryColor: Color(0xFFCCFBF1), shape: _CreatureShape.shark),
+    _FishSpecies(id: 'Ae', name: 'Coral Tentacle Octopus', assetPath: 'assets/fish/Ae.jpg', maxHp: 34, multiplier: 60, size: 138, speed: 1.25, fallbackColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFED7AA), shape: _CreatureShape.octopus),
+    _FishSpecies(id: 'Af', name: 'Abyssal Cosmic Octopus', assetPath: 'assets/fish/Af.jpg', maxHp: 38, multiplier: 70, size: 142, speed: 1.15, fallbackColor: Color(0xFF6D28D9), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.octopus),
+    _FishSpecies(id: 'Ag', name: 'Colossal Golden Kraken', assetPath: 'assets/fish/Ag.jpg', maxHp: 42, multiplier: 80, size: 148, speed: 1.1, fallbackColor: Color(0xFFD97706), secondaryColor: Color(0xFFFEF08A), shape: _CreatureShape.octopus),
+    _FishSpecies(id: 'Ah', name: 'Great Blue Shark', assetPath: 'assets/fish/Ah.jpg', maxHp: 48, multiplier: 95, size: 154, speed: 1.35, fallbackColor: Color(0xFF1E3A8A), secondaryColor: Color(0xFFE2E8F0), shape: _CreatureShape.shark),
+    _FishSpecies(id: 'Am', name: 'Titan Whale Shark', assetPath: 'assets/fish/Am.jpg', maxHp: 55, multiplier: 120, size: 168, speed: 1.0, fallbackColor: Color(0xFF0F766E), secondaryColor: Color(0xFFCCFBF1), shape: _CreatureShape.shark),
   ];
 
   static const List<int> _cannonLevels = [10, 50, 100, 500];
@@ -250,21 +361,20 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   }
 
   void _spawnFish() {
-    if (_arenaSize == Size.zero || _fishes.length >= 24) return;
+    if (_arenaSize == Size.zero || _fishes.length >= 22) return;
 
-    // Weighted selection across all 33 uploaded species (0..32)
     final roll = _rng.nextInt(100);
     int idx;
     if (roll < 32) {
-      idx = _rng.nextInt(7); // 0..6 (Tier 1)
+      idx = _rng.nextInt(7);
     } else if (roll < 62) {
-      idx = 7 + _rng.nextInt(8); // 7..14 (Tier 2)
+      idx = 7 + _rng.nextInt(8);
     } else if (roll < 82) {
-      idx = 15 + _rng.nextInt(7); // 15..21 (Tier 3)
+      idx = 15 + _rng.nextInt(7);
     } else if (roll < 94) {
-      idx = 22 + _rng.nextInt(6); // 22..27 (Tier 4)
+      idx = 22 + _rng.nextInt(6);
     } else {
-      idx = 28 + _rng.nextInt(5); // 28..32 (Tier 5 Bosses)
+      idx = 28 + _rng.nextInt(5);
     }
 
     final species = _speciesList[idx];
@@ -378,7 +488,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
     if (!mounted || _arenaSize == Size.zero) return;
     _tickCount++;
 
-    if (_fishes.length < 14 && _tickCount % 6 == 0) {
+    if (_fishes.length < 13 && _tickCount % 6 == 0) {
       _spawnFish();
     }
 
@@ -558,7 +668,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
               onPanUpdate: (d) => _aimAndShoot(d.localPosition),
               child: Stack(
                 children: [
-                  // Vibrant turquoise & deep-sea gradient water
+                  // 1. ጥልቅ ሰማያዊ የባህር ዳራ (Gradient Fallback)
                   Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -575,14 +685,26 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                     ),
                   ),
 
-                  // Sunbeams, water caustics, lotus & rising bubbles
+                  // 2. የሚንቀሳቀስ የባህር ውስጥ GIF ዳራ (assets/fish/ocean_bg.gif ካለ በቀጥታ ያጫውታል)
+                  Positioned.fill(
+                    child: Opacity(
+                      opacity: 0.78,
+                      child: Image.asset(
+                        'assets/fish/ocean_bg.gif',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+
+                  // 3. የፀሐይ ጨረሮች እና አረፋዎች
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _OceanBackdropPainter(_tickCount),
                     ),
                   ),
 
-                  // Swimming Fish (Loads uploaded .jpg assets cleanly!)
+                  // 4. ዳራቸው ተቆርጦ አሳው ብቻ ነጥሎ የሚዋኝባቸው 33 አሳዎች
                   ..._fishes.map((fish) {
                     final hpRatio =
                         (fish.hp / fish.species.maxHp).clamp(0.0, 1.0);
@@ -590,6 +712,15 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                         .clamp(-0.35, 0.35);
                     final double swimPhase =
                         (_tickCount * 0.25) + fish.waveOffset;
+                    final double swimWobble = sin(swimPhase) * 0.04;
+
+                    final ui.Image? cutoutSprite =
+                        _TransparentSpriteCache.getSprite(
+                      fish.species.assetPath,
+                      () {
+                        if (mounted) setState(() {});
+                      },
+                    );
 
                     return Positioned(
                       left: fish.x - fish.species.size / 2,
@@ -618,7 +749,8 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                               ),
                             ),
                           Transform.rotate(
-                            angle: fish.facingRight ? tiltAngle : -tiltAngle,
+                            angle: (fish.facingRight ? tiltAngle : -tiltAngle) +
+                                swimWobble,
                             child: Transform(
                               alignment: Alignment.center,
                               transform: Matrix4.identity()
@@ -637,47 +769,30 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                                 child: Stack(
                                   alignment: Alignment.center,
                                   children: [
-                                    // Smooth rounded frame so .jpg images blend seamlessly into the ocean
-                                    Container(
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(
-                                            fish.species.size * 0.35),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black
-                                                .withOpacity(0.28),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ],
-                                      ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(
-                                            fish.species.size * 0.35),
-                                        child: Image.asset(
-                                          fish.species.assetPath,
-                                          width: fish.species.size,
-                                          height: fish.species.size * 0.78,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) =>
-                                              SizedBox(
-                                            width: fish.species.size,
-                                            height: fish.species.size * 0.65,
-                                            child: CustomPaint(
-                                              painter:
-                                                  _RealisticCreaturePainter(
-                                                species: fish.species,
-                                                swimPhase: swimPhase,
-                                                facingRight: fish.facingRight,
-                                              ),
-                                            ),
+                                    // ዳራው የጠፋ እውነተኛ አሳ (Cutout Sprite)
+                                    if (cutoutSprite != null)
+                                      RawImage(
+                                        image: cutoutSprite,
+                                        width: fish.species.size,
+                                        height: fish.species.size * 0.85,
+                                        fit: BoxFit.contain,
+                                      )
+                                    else
+                                      SizedBox(
+                                        width: fish.species.size,
+                                        height: fish.species.size * 0.65,
+                                        child: CustomPaint(
+                                          painter: _RealisticCreaturePainter(
+                                            species: fish.species,
+                                            swimPhase: swimPhase,
+                                            facingRight: fish.facingRight,
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    // Multiplier tag on fish
+
+                                    // የአሳው ዋጋ (2x .. 120x)
                                     Positioned(
-                                      bottom: 2,
+                                      bottom: 0,
                                       child: Transform(
                                         alignment: Alignment.center,
                                         transform: Matrix4.identity()
@@ -687,7 +802,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                                               1.0),
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(
-                                              horizontal: 5, vertical: 1),
+                                              horizontal: 6, vertical: 1),
                                           decoration: BoxDecoration(
                                             color: Colors.black54,
                                             borderRadius:
@@ -697,7 +812,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                                             "${fish.species.multiplier}x",
                                             style: const TextStyle(
                                               color: Color(0xFFFACC15),
-                                              fontSize: 10,
+                                              fontSize: 10.5,
                                               fontWeight: FontWeight.w900,
                                             ),
                                           ),
@@ -1172,7 +1287,7 @@ class _OceanBackdropPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rayPaint = Paint()
-      ..color = Colors.white.withOpacity(0.07)
+      ..color = Colors.white.withOpacity(0.06)
       ..style = PaintingStyle.fill;
 
     for (int i = 0; i < 5; i++) {
@@ -1185,24 +1300,6 @@ class _OceanBackdropPainter extends CustomPainter {
         ..lineTo(startX - 45, size.height * 0.8)
         ..close();
       canvas.drawPath(path, rayPaint);
-    }
-
-    final padPaint = Paint()..color = const Color(0xFF16A34A).withOpacity(0.45);
-    canvas.drawCircle(const Offset(24, 95), 28, padPaint);
-    canvas.drawCircle(Offset(size.width - 24, size.height * 0.65), 30, padPaint);
-
-    final coralPaint1 =
-        Paint()..color = const Color(0xFF075985).withOpacity(0.55);
-    final coralPaint2 =
-        Paint()..color = const Color(0xFF0F766E).withOpacity(0.45);
-    for (int i = 0; i < 9; i++) {
-      final cx = size.width * (i / 8.0);
-      final radius = 34.0 + (i % 3) * 16.0;
-      canvas.drawCircle(
-        Offset(cx, size.height - 6),
-        radius,
-        i.isEven ? coralPaint1 : coralPaint2,
-      );
     }
 
     final bubblePaint = Paint()
