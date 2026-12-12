@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -2877,8 +2878,8 @@ class _RoomScreenState extends State<RoomScreen>
       showDialog(
         context: context,
         builder: (_) => TeenPattiDialog(
-          coins: _currentCoins,
-          onCoinsChanged: (next) {
+          initialCoins: _currentCoins,
+          onCoinUpdate: (next) {
             setState(() => _currentCoins = next);
             widget.onCoinUpdate(next);
           },
@@ -2889,8 +2890,8 @@ class _RoomScreenState extends State<RoomScreen>
       showDialog(
         context: context,
         builder: (_) => LuckyWheelDialog(
-          coins: _currentCoins,
-          onCoinsChanged: (next) {
+          initialCoins: _currentCoins,
+          onCoinUpdate: (next) {
             setState(() => _currentCoins = next);
             widget.onCoinUpdate(next);
           },
