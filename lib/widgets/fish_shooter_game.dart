@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -73,12 +72,11 @@ enum _CreatureShape {
 class _FishSpecies {
   final String id;
   final String name;
-  final String assetPath;
   final int maxHp;
   final int multiplier;
   final double size;
   final double speed;
-  final Color fallbackColor;
+  final Color primaryColor;
   final Color secondaryColor;
   final _CreatureShape shape;
   final bool hasBubbleShield;
@@ -86,12 +84,11 @@ class _FishSpecies {
   const _FishSpecies({
     required this.id,
     required this.name,
-    required this.assetPath,
     required this.maxHp,
     required this.multiplier,
     required this.size,
     required this.speed,
-    required this.fallbackColor,
+    required this.primaryColor,
     required this.secondaryColor,
     this.shape = _CreatureShape.reefFish,
     this.hasBubbleShield = false,
@@ -171,158 +168,53 @@ class _BurstEffect {
   });
 }
 
-/// የJPG ምስሎችን ዳራ (Background) አጥፍቶ አሳውን ብቻ ነጥሎ የሚያወጣ Cache
-class _TransparentSpriteCache {
-  static final Map<String, ui.Image?> _cache = {};
-  static final Set<String> _loading = {};
-
-  static ui.Image? getSprite(String assetPath, VoidCallback onLoaded) {
-    if (_cache.containsKey(assetPath)) {
-      return _cache[assetPath];
-    }
-    if (!_loading.contains(assetPath)) {
-      _loading.add(assetPath);
-      _processAsset(assetPath, onLoaded);
-    }
-    return null;
-  }
-
-  static Future<void> _processAsset(
-      String assetPath, VoidCallback onLoaded) async {
-    try {
-      final ByteData data = await rootBundle.load(assetPath);
-      final ui.Codec codec = await ui.instantiateImageCodec(
-        data.buffer.asUint8List(),
-        targetWidth: 200,
-      );
-      final ui.FrameInfo frame = await codec.getNextFrame();
-      final ui.Image srcImg = frame.image;
-      final int w = srcImg.width;
-      final int h = srcImg.height;
-
-      final ByteData? rgbaData =
-          await srcImg.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (rgbaData == null) {
-        _cache[assetPath] = srcImg;
-        onLoaded();
-        return;
-      }
-
-      final Uint8List pixels = rgbaData.buffer.asUint8List();
-
-      final List<List<int>> corners = [
-        _getPixel(pixels, w, 2, 2),
-        _getPixel(pixels, w, w - 3, 2),
-        _getPixel(pixels, w, 2, h - 3),
-        _getPixel(pixels, w, w - 3, h - 3),
-      ];
-
-      int bgR = 0, bgG = 0, bgB = 0;
-      for (final c in corners) {
-        bgR += c[0];
-        bgG += c[1];
-        bgB += c[2];
-      }
-      bgR ~/= 4;
-      bgG ~/= 4;
-      bgB ~/= 4;
-
-      for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-          final int idx = (y * w + x) * 4;
-          final int r = pixels[idx];
-          final int g = pixels[idx + 1];
-          final int b = pixels[idx + 2];
-
-          final double distCorner = sqrt(
-            pow(r - bgR, 2) + pow(g - bgG, 2) + pow(b - bgB, 2),
-          );
-
-          final double edgeFactor =
-              (x < 8 || x > w - 9 || y < 8 || y > h - 9) ? 1.35 : 1.0;
-
-          if (distCorner < 58 * edgeFactor) {
-            pixels[idx + 3] = 0;
-          } else if (distCorner < 82 * edgeFactor) {
-            final double alphaRatio =
-                ((distCorner - 58 * edgeFactor) / (24 * edgeFactor))
-                    .clamp(0.0, 1.0);
-            pixels[idx + 3] = (alphaRatio * 255).toInt();
-          }
-        }
-      }
-
-      final Completer<ui.Image> completer = Completer();
-      ui.decodeImageFromPixels(
-        pixels,
-        w,
-        h,
-        ui.PixelFormat.rgba8888,
-        (ui.Image result) => completer.complete(result),
-      );
-      final ui.Image processed = await completer.future;
-      _cache[assetPath] = processed;
-      onLoaded();
-    } catch (_) {
-      _cache[assetPath] = null;
-    } finally {
-      _loading.remove(assetPath);
-    }
-  }
-
-  static List<int> _getPixel(Uint8List pixels, int width, int x, int y) {
-    final int idx = (y * width + x) * 4;
-    return [pixels[idx], pixels[idx + 1], pixels[idx + 2]];
-  }
-}
-
 class _FishShooterGamePageState extends State<FishShooterGamePage> {
   final User? _user = FirebaseAuth.instance.currentUser;
   final Random _rng = Random();
 
   static const List<_FishSpecies> _speciesList = [
-    // Tier 1 (A.jpg - G.jpg)
-    _FishSpecies(id: 'A', name: 'Coral Reef Star', assetPath: 'assets/fish/A.jpg', maxHp: 2, multiplier: 2, size: 54, speed: 1.6, fallbackColor: Color(0xFF38BDF8), secondaryColor: Color(0xFF1D4ED8), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'B', name: 'Pearl Conch Shell', assetPath: 'assets/fish/B.jpg', maxHp: 3, multiplier: 3, size: 56, speed: 1.4, fallbackColor: Color(0xFFF472B6), secondaryColor: Color(0xFFBE185D), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'C', name: 'Baby Reef Guppy', assetPath: 'assets/fish/C.jpg', maxHp: 3, multiplier: 3, size: 60, speed: 2.3, fallbackColor: Color(0xFF38BDF8), secondaryColor: Color(0xFF0284C7), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'D', name: 'Azure Minnow', assetPath: 'assets/fish/D.jpg', maxHp: 4, multiplier: 4, size: 62, speed: 2.2, fallbackColor: Color(0xFF2563EB), secondaryColor: Color(0xFF93C5FD), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'E', name: 'Blue Tang', assetPath: 'assets/fish/E.jpg', maxHp: 4, multiplier: 4, size: 64, speed: 2.1, fallbackColor: Color(0xFF0284C7), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'F', name: 'Crystal Jellyfish', assetPath: 'assets/fish/F.jpg', maxHp: 5, multiplier: 5, size: 66, speed: 1.6, fallbackColor: Color(0xFF60A5FA), secondaryColor: Color(0xFFDBEAFE), shape: _CreatureShape.jellyfish),
-    _FishSpecies(id: 'G', name: 'Sunburst Goldfish', assetPath: 'assets/fish/G.jpg', maxHp: 6, multiplier: 6, size: 70, speed: 1.9, fallbackColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFDE047), shape: _CreatureShape.koi),
+    // Tier 1: Fast Reef Creatures
+    _FishSpecies(id: 'A', name: 'Coral Reef Guppy', maxHp: 2, multiplier: 2, size: 54, speed: 1.8, primaryColor: Color(0xFF38BDF8), secondaryColor: Color(0xFFFDE047), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'B', name: 'Clown Triggerfish', maxHp: 3, multiplier: 3, size: 58, speed: 1.6, primaryColor: Color(0xFFF97316), secondaryColor: Color(0xFFFFFFFF), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'C', name: 'Neon Blue Tang', maxHp: 3, multiplier: 3, size: 60, speed: 2.2, primaryColor: Color(0xFF0284C7), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'D', name: 'Azure Minnow', maxHp: 4, multiplier: 4, size: 62, speed: 2.1, primaryColor: Color(0xFF2563EB), secondaryColor: Color(0xFF93C5FD), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'E', name: 'Emerald Angelfish', maxHp: 4, multiplier: 4, size: 64, speed: 2.0, primaryColor: Color(0xFF10B981), secondaryColor: Color(0xFFA7F3D0), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'F', name: 'Crystal Jellyfish', maxHp: 5, multiplier: 5, size: 68, speed: 1.5, primaryColor: Color(0xFF60A5FA), secondaryColor: Color(0xFFDBEAFE), shape: _CreatureShape.jellyfish),
+    _FishSpecies(id: 'G', name: 'Sunburst Goldfish', maxHp: 6, multiplier: 6, size: 70, speed: 1.8, primaryColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFDE047), shape: _CreatureShape.koi),
 
-    // Tier 2 (H.jpg - O.jpg)
-    _FishSpecies(id: 'H', name: 'Electric Cichlid', assetPath: 'assets/fish/H.jpg', maxHp: 7, multiplier: 7, size: 72, speed: 2.0, fallbackColor: Color(0xFF1E40AF), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'I', name: 'Silver Carp', assetPath: 'assets/fish/I.jpg', maxHp: 8, multiplier: 8, size: 74, speed: 1.8, fallbackColor: Color(0xFFE2E8F0), secondaryColor: Color(0xFF64748B), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'J', name: 'Crimson Crown Betta', assetPath: 'assets/fish/J.jpg', maxHp: 8, multiplier: 9, size: 76, speed: 1.7, fallbackColor: Color(0xFFDC2626), secondaryColor: Color(0xFFFCA5A5), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'K', name: 'Sakura Pink Betta', assetPath: 'assets/fish/K.jpg', maxHp: 9, multiplier: 10, size: 78, speed: 1.7, fallbackColor: Color(0xFFEC4899), secondaryColor: Color(0xFFFBCFE8), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'L', name: 'Violet Silk Betta', assetPath: 'assets/fish/L.jpg', maxHp: 9, multiplier: 10, size: 80, speed: 1.75, fallbackColor: Color(0xFF9333EA), secondaryColor: Color(0xFFD8B4FE), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'M', name: 'Rainbow Coral Fish', assetPath: 'assets/fish/M.jpg', maxHp: 10, multiplier: 12, size: 80, speed: 1.85, fallbackColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFEC4899), shape: _CreatureShape.reefFish),
-    _FishSpecies(id: 'N', name: 'Prism Fin Betta', assetPath: 'assets/fish/N.jpg', maxHp: 12, multiplier: 14, size: 84, speed: 1.65, fallbackColor: Color(0xFF10B981), secondaryColor: Color(0xFFA7F3D0), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'O', name: 'Galaxy Neon Betta', assetPath: 'assets/fish/O.jpg', maxHp: 14, multiplier: 16, size: 86, speed: 1.6, fallbackColor: Color(0xFF6366F1), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.koi),
+    // Tier 2: Koi & Betta Swimmers
+    _FishSpecies(id: 'H', name: 'Electric Cichlid', maxHp: 7, multiplier: 7, size: 72, speed: 1.9, primaryColor: Color(0xFF1E40AF), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'I', name: 'Silver Koi Carp', maxHp: 8, multiplier: 8, size: 76, speed: 1.75, primaryColor: Color(0xFFE2E8F0), secondaryColor: Color(0xFFEF4444), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'J', name: 'Crimson Crown Koi', maxHp: 8, multiplier: 9, size: 78, speed: 1.7, primaryColor: Color(0xFFDC2626), secondaryColor: Color(0xFFFCA5A5), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'K', name: 'Sakura Pink Koi', maxHp: 9, multiplier: 10, size: 80, speed: 1.65, primaryColor: Color(0xFFEC4899), secondaryColor: Color(0xFFFBCFE8), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'L', name: 'Violet Silk Koi', maxHp: 9, multiplier: 10, size: 82, speed: 1.7, primaryColor: Color(0xFF9333EA), secondaryColor: Color(0xFFD8B4FE), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'M', name: 'Rainbow Butterflyfish', maxHp: 10, multiplier: 12, size: 82, speed: 1.8, primaryColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFEC4899), shape: _CreatureShape.reefFish),
+    _FishSpecies(id: 'N', name: 'Jade Fin Koi', maxHp: 12, multiplier: 14, size: 84, speed: 1.6, primaryColor: Color(0xFF059669), secondaryColor: Color(0xFFA7F3D0), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'O', name: 'Galaxy Neon Koi', maxHp: 14, multiplier: 16, size: 86, speed: 1.55, primaryColor: Color(0xFF4F46E5), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.koi),
 
-    // Tier 3 (P.jpg - W.jpg)
-    _FishSpecies(id: 'P', name: 'Twin Flame Betta', assetPath: 'assets/fish/P.jpg', maxHp: 15, multiplier: 18, size: 88, speed: 1.55, fallbackColor: Color(0xFFE11D48), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'Q', name: 'Pearl Coral Betta', assetPath: 'assets/fish/Q.jpg', maxHp: 15, multiplier: 18, size: 88, speed: 1.5, fallbackColor: Color(0xFFF8FAFC), secondaryColor: Color(0xFFFB7185), shape: _CreatureShape.koi),
-    _FishSpecies(id: 'S', name: 'Cyan Glow Jellyfish', assetPath: 'assets/fish/S.jpg', maxHp: 16, multiplier: 20, size: 90, speed: 1.4, fallbackColor: Color(0xFF06B6D4), secondaryColor: Color(0xFFCFFAFE), shape: _CreatureShape.jellyfish),
-    _FishSpecies(id: 'T', name: 'Aurora Jellyfish', assetPath: 'assets/fish/T.jpg', maxHp: 17, multiplier: 22, size: 92, speed: 1.35, fallbackColor: Color(0xFFA855F7), secondaryColor: Color(0xFFF472B6), shape: _CreatureShape.jellyfish),
-    _FishSpecies(id: 'U', name: 'Imperial Golden Koi', assetPath: 'assets/fish/U.jpg', maxHp: 18, multiplier: 25, size: 98, speed: 1.5, fallbackColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFFFFFFF), shape: _CreatureShape.koi, hasBubbleShield: true),
-    _FishSpecies(id: 'V', name: 'Lotus Tricolor Koi', assetPath: 'assets/fish/V.jpg', maxHp: 20, multiplier: 28, size: 102, speed: 1.5, fallbackColor: Color(0xFFFAFAFA), secondaryColor: Color(0xFFFF3D00), shape: _CreatureShape.koi, hasBubbleShield: true),
-    _FishSpecies(id: 'W', name: 'Ruby Reef Octopus', assetPath: 'assets/fish/W.jpg', maxHp: 21, multiplier: 30, size: 96, speed: 1.45, fallbackColor: Color(0xFFF43F5E), secondaryColor: Color(0xFFFDA4AF), shape: _CreatureShape.octopus),
+    // Tier 3: Glowing Jellyfish, Koi & Reef Octopus
+    _FishSpecies(id: 'P', name: 'Twin Flame Koi', maxHp: 15, multiplier: 18, size: 88, speed: 1.5, primaryColor: Color(0xFFE11D48), secondaryColor: Color(0xFFFACC15), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'Q', name: 'Pearl Coral Koi', maxHp: 15, multiplier: 18, size: 88, speed: 1.5, primaryColor: Color(0xFFF8FAFC), secondaryColor: Color(0xFFFB7185), shape: _CreatureShape.koi),
+    _FishSpecies(id: 'S', name: 'Cyan Glow Jellyfish', maxHp: 16, multiplier: 20, size: 90, speed: 1.35, primaryColor: Color(0xFF06B6D4), secondaryColor: Color(0xFFCFFAFE), shape: _CreatureShape.jellyfish),
+    _FishSpecies(id: 'T', name: 'Aurora Jellyfish', maxHp: 17, multiplier: 22, size: 92, speed: 1.3, primaryColor: Color(0xFFA855F7), secondaryColor: Color(0xFFF472B6), shape: _CreatureShape.jellyfish),
+    _FishSpecies(id: 'U', name: 'Imperial Golden Koi', maxHp: 18, multiplier: 25, size: 96, speed: 1.45, primaryColor: Color(0xFFF59E0B), secondaryColor: Color(0xFFFFFFFF), shape: _CreatureShape.koi, hasBubbleShield: true),
+    _FishSpecies(id: 'V', name: 'Lotus Tricolor Koi', maxHp: 20, multiplier: 28, size: 100, speed: 1.45, primaryColor: Color(0xFFFAFAFA), secondaryColor: Color(0xFFFF3D00), shape: _CreatureShape.koi, hasBubbleShield: true),
+    _FishSpecies(id: 'W', name: 'Ruby Reef Octopus', maxHp: 21, multiplier: 30, size: 98, speed: 1.4, primaryColor: Color(0xFFF43F5E), secondaryColor: Color(0xFFFDA4AF), shape: _CreatureShape.octopus),
 
-    // Tier 4 (X.jpg - Ad.jpg)
-    _FishSpecies(id: 'X', name: 'Amethyst Manta Ray', assetPath: 'assets/fish/X.jpg', maxHp: 22, multiplier: 32, size: 98, speed: 1.55, fallbackColor: Color(0xFF8B5CF6), secondaryColor: Color(0xFFDDD6FE), shape: _CreatureShape.ray),
-    _FishSpecies(id: 'Y', name: 'Emerald Spot Stingray', assetPath: 'assets/fish/Y.jpg', maxHp: 24, multiplier: 35, size: 100, speed: 1.5, fallbackColor: Color(0xFF0D9488), secondaryColor: Color(0xFF5EEAD4), shape: _CreatureShape.ray),
-    _FishSpecies(id: 'Z', name: 'Starlight Eagle Ray', assetPath: 'assets/fish/Z.jpg', maxHp: 25, multiplier: 38, size: 104, speed: 1.6, fallbackColor: Color(0xFF1D4ED8), secondaryColor: Color(0xFFBAE6FD), shape: _CreatureShape.ray),
-    _FishSpecies(id: 'AB', name: 'Golden Sea Turtle', assetPath: 'assets/fish/AB.jpg', maxHp: 26, multiplier: 40, size: 104, speed: 1.3, fallbackColor: Color(0xFF16A34A), secondaryColor: Color(0xFF86EFAC), shape: _CreatureShape.turtle, hasBubbleShield: true),
-    _FishSpecies(id: 'Ac', name: 'Sapphire Sea Turtle', assetPath: 'assets/fish/Ac.jpg', maxHp: 28, multiplier: 45, size: 106, speed: 1.3, fallbackColor: Color(0xFF0369A1), secondaryColor: Color(0xFF7DD3FC), shape: _CreatureShape.turtle),
-    _FishSpecies(id: 'Ad', name: 'Azure Dolphin', assetPath: 'assets/fish/Ad.jpg', maxHp: 30, multiplier: 50, size: 112, speed: 1.9, fallbackColor: Color(0xFF2563EB), secondaryColor: Color(0xFFE0F2FE), shape: _CreatureShape.dolphin),
+    // Tier 4: Paddling Sea Turtles, Flapping Stingrays & Dolphins
+    _FishSpecies(id: 'X', name: 'Amethyst Manta Ray', maxHp: 22, multiplier: 32, size: 100, speed: 1.5, primaryColor: Color(0xFF8B5CF6), secondaryColor: Color(0xFFDDD6FE), shape: _CreatureShape.ray),
+    _FishSpecies(id: 'Y', name: 'Emerald Spot Stingray', maxHp: 24, multiplier: 35, size: 102, speed: 1.45, primaryColor: Color(0xFF0D9488), secondaryColor: Color(0xFF5EEAD4), shape: _CreatureShape.ray),
+    _FishSpecies(id: 'Z', name: 'Starlight Eagle Ray', maxHp: 25, multiplier: 38, size: 104, speed: 1.55, primaryColor: Color(0xFF1D4ED8), secondaryColor: Color(0xFFBAE6FD), shape: _CreatureShape.ray),
+    _FishSpecies(id: 'AB', name: 'Golden Sea Turtle', maxHp: 26, multiplier: 40, size: 106, speed: 1.25, primaryColor: Color(0xFFD97706), secondaryColor: Color(0xFFFDE047), shape: _CreatureShape.turtle, hasBubbleShield: true),
+    _FishSpecies(id: 'Ac', name: 'Emerald Sea Turtle', maxHp: 28, multiplier: 45, size: 108, speed: 1.25, primaryColor: Color(0xFF16A34A), secondaryColor: Color(0xFF86EFAC), shape: _CreatureShape.turtle),
+    _FishSpecies(id: 'Ad', name: 'Azure Bottlenose Dolphin', maxHp: 30, multiplier: 50, size: 112, speed: 1.85, primaryColor: Color(0xFF2563EB), secondaryColor: Color(0xFFE0F2FE), shape: _CreatureShape.dolphin),
 
-    // Tier 5 Mega Bosses (Ae.jpg - Am.jpg)
-    _FishSpecies(id: 'Ae', name: 'Coral Tentacle Octopus', assetPath: 'assets/fish/Ae.jpg', maxHp: 34, multiplier: 60, size: 114, speed: 1.25, fallbackColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFED7AA), shape: _CreatureShape.octopus, hasBubbleShield: true),
-    _FishSpecies(id: 'Af', name: 'Abyssal Cosmic Octopus', assetPath: 'assets/fish/Af.jpg', maxHp: 38, multiplier: 70, size: 116, speed: 1.15, fallbackColor: Color(0xFF6D28D9), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.octopus, hasBubbleShield: true),
-    _FishSpecies(id: 'Ag', name: 'Colossal Golden Kraken', assetPath: 'assets/fish/Ag.jpg', maxHp: 42, multiplier: 80, size: 120, speed: 1.1, fallbackColor: Color(0xFFD97706), secondaryColor: Color(0xFFFEF08A), shape: _CreatureShape.octopus, hasBubbleShield: true),
-    _FishSpecies(id: 'Ah', name: 'Great Blue Shark', assetPath: 'assets/fish/Ah.jpg', maxHp: 48, multiplier: 95, size: 126, speed: 1.35, fallbackColor: Color(0xFF1E3A8A), secondaryColor: Color(0xFFE2E8F0), shape: _CreatureShape.shark, hasBubbleShield: true),
-    _FishSpecies(id: 'Am', name: 'Titan Whale Shark', assetPath: 'assets/fish/Am.jpg', maxHp: 55, multiplier: 120, size: 136, speed: 1.0, fallbackColor: Color(0xFF0F766E), secondaryColor: Color(0xFFCCFBF1), shape: _CreatureShape.shark, hasBubbleShield: true),
+    // Tier 5: Mega Bosses (Tentacle Krakens & Great Sharks)
+    _FishSpecies(id: 'Ae', name: 'Coral Tentacle Octopus', maxHp: 34, multiplier: 60, size: 116, speed: 1.2, primaryColor: Color(0xFFEA580C), secondaryColor: Color(0xFFFED7AA), shape: _CreatureShape.octopus, hasBubbleShield: true),
+    _FishSpecies(id: 'Af', name: 'Abyssal Cosmic Octopus', maxHp: 38, multiplier: 70, size: 118, speed: 1.15, primaryColor: Color(0xFF6D28D9), secondaryColor: Color(0xFF38BDF8), shape: _CreatureShape.octopus, hasBubbleShield: true),
+    _FishSpecies(id: 'Ag', name: 'Colossal Golden Kraken', maxHp: 42, multiplier: 80, size: 122, speed: 1.1, primaryColor: Color(0xFFD97706), secondaryColor: Color(0xFFFEF08A), shape: _CreatureShape.octopus, hasBubbleShield: true),
+    _FishSpecies(id: 'Ah', name: 'Great Blue Shark', maxHp: 48, multiplier: 95, size: 128, speed: 1.35, primaryColor: Color(0xFF1E3A8A), secondaryColor: Color(0xFFE2E8F0), shape: _CreatureShape.shark, hasBubbleShield: true),
+    _FishSpecies(id: 'Am', name: 'Titan Whale Shark', maxHp: 55, multiplier: 120, size: 138, speed: 1.0, primaryColor: Color(0xFF0F766E), secondaryColor: Color(0xFFCCFBF1), shape: _CreatureShape.shark, hasBubbleShield: true),
   ];
 
   static const List<int> _cannonLevels = [10, 50, 100, 500];
@@ -355,7 +247,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   void initState() {
     super.initState();
     _loadInitialCoins();
-    _loopTimer = Timer.periodic(const Duration(milliseconds: 28), (_) {
+    _loopTimer = Timer.periodic(const Duration(milliseconds: 26), (_) {
       _updateGameTick();
     });
     _spawnTimer = Timer.periodic(const Duration(milliseconds: 650), (_) {
@@ -384,7 +276,8 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
       final data = doc.data();
       if (data != null && mounted) {
         final raw = data['coins'] ?? data['balance'] ?? 5000;
-        final name = data['name'] ?? data['username'] ?? _user?.displayName ?? 'Player';
+        final name =
+            data['name'] ?? data['username'] ?? _user?.displayName ?? 'Player';
         setState(() {
           _localCoins = (raw is num) ? raw.toInt() : 5000;
           _playerName = name.toString();
@@ -563,7 +456,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
       _spawnFish();
     }
 
-    // የመተኮስ ፍጥነት (Fast ሲበራ በእጥፍ ፍጥነት ይተኩሳል)
     final int fireInterval = _fastFire ? 3 : 6;
     if ((_autoFire || _aimLock) && _tickCount % fireInterval == 0) {
       if (_aimLock) {
@@ -636,7 +528,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
 
         for (final fish in _fishes) {
           if (explodedFish.contains(fish)) continue;
-          final hitRadius = fish.species.size * 0.42;
+          final hitRadius = fish.species.size * 0.44;
           final dist = Offset(p.x - fish.x, p.y - fish.y).distance;
           if (dist <= hitRadius) {
             usedProjectiles.add(p);
@@ -742,7 +634,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapDown: (d) {
-              // ተጠቃሚው አንድን አሳ በቀጥታ ከነካው እና Aim በርቶ ከሆነ ያንን አሳ ይቆልፋል
               if (_aimLock) {
                 for (final f in _fishes) {
                   if ((Offset(f.x, f.y) - d.localPosition).distance <
@@ -757,44 +648,26 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
             onPanUpdate: (d) => _aimAndShoot(d.localPosition),
             child: Stack(
               children: [
-                // 1. ወርቃማ የሚያብረቀርቅ የባህር ወለል ዳራ (Caustic Sunlit Seabed)
+                // 1. ወርቃማ የሚያብረቀርቅ የባህር ወለል ዳራ (Sunlit Caustic Seabed)
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _CausticSeabedPainter(_tickCount),
                   ),
                 ),
 
-                // 2. የሚንቀሳቀስ የባህር ውስጥ GIF ዳራ (assets/fish/ocean_bg.gif ካለ)
-                Positioned.fill(
-                  child: Opacity(
-                    opacity: 0.45,
-                    child: Image.asset(
-                      'assets/fish/ocean_bg.gif',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-
-                // 3. ዳራቸው ተቆርጦ አሳው ብቻ ነጥሎ የሚዋኝባቸው 33 አሳዎች
+                // 2. ሙሉ በሙሉ በእግራቸው፣ በክንፋቸውና በጅራታቸው የሚዋኙ 33 የባህር ፍጥረታት
                 ..._fishes.map((fish) {
                   final hpRatio =
                       (fish.hp / fish.species.maxHp).clamp(0.0, 1.0);
                   final tiltAngle = (fish.vy / (fish.species.speed + 0.5))
-                      .clamp(-0.35, 0.35);
+                      .clamp(-0.32, 0.32);
+                  // የመዋኘት ፍጥነት ከፍጥነታቸው ጋር የተሳሰረ እንዲሆን
                   final double swimPhase =
-                      (_tickCount * 0.25) + fish.waveOffset;
-                  final double swimWobble = sin(swimPhase) * 0.04;
+                      (_tickCount * (0.24 + fish.species.speed * 0.08)) +
+                          fish.waveOffset;
+                  final double bodyPitchWobble = sin(swimPhase * 0.5) * 0.035;
                   final bool isLocked =
                       lockedTarget != null && lockedTarget.uid == fish.uid;
-
-                  final ui.Image? cutoutSprite =
-                      _TransparentSpriteCache.getSprite(
-                    fish.species.assetPath,
-                    () {
-                      if (mounted) setState(() {});
-                    },
-                  );
 
                   return Positioned(
                     left: fish.x - fish.species.size / 2,
@@ -804,7 +677,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                       children: [
                         if (fish.hp < fish.species.maxHp)
                           Container(
-                            width: fish.species.size * 0.65,
+                            width: fish.species.size * 0.62,
                             height: 3.5,
                             margin: const EdgeInsets.only(bottom: 2),
                             decoration: BoxDecoration(
@@ -825,76 +698,79 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                         Stack(
                           alignment: Alignment.center,
                           children: [
-                            // ለልዩ Boss አሳዎች የሚያበራ የውሃ አረፋ (Glowing Bubble Shield)
+                            // ለልዩ Boss ፍጥረታት የሚያበራ የውሃ አረፋ ጋሻ (Glowing Bubble Shield)
                             if (fish.species.hasBubbleShield)
                               Container(
-                                width: fish.species.size * 0.96,
-                                height: fish.species.size * 0.96,
+                                width: fish.species.size * 0.98,
+                                height: fish.species.size * 0.98,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   gradient: RadialGradient(
                                     colors: [
                                       Colors.transparent,
                                       const Color(0xFF38BDF8)
-                                          .withOpacity(0.28),
+                                          .withOpacity(0.24),
                                       Colors.white.withOpacity(0.55),
                                     ],
                                     stops: const [0.65, 0.9, 1.0],
                                   ),
                                   border: Border.all(
-                                    color: Colors.cyanAccent.withOpacity(0.65),
+                                    color: Colors.cyanAccent.withOpacity(0.75),
                                     width: 1.5,
                                   ),
                                 ),
                               ),
 
-                            // የአሳው ምስል
+                            // በእግራቸው፣ በክንፋቸውና በጅራታቸው የሚዋኙ ፍጥረታት (Articulated Swimming Painter)
                             Transform.rotate(
                               angle:
                                   (fish.facingRight ? tiltAngle : -tiltAngle) +
-                                      swimWobble,
+                                      bodyPitchWobble,
                               child: Transform(
                                 alignment: Alignment.center,
                                 transform: Matrix4.identity()
                                   ..scale(
                                       fish.facingRight ? 1.0 : -1.0, 1.0, 1.0),
-                                child: ColorFiltered(
-                                  colorFilter: fish.hitFlashFrames > 0
-                                      ? const ColorFilter.mode(
-                                          Color(0x88FF3B30),
-                                          BlendMode.srcATop,
-                                        )
-                                      : const ColorFilter.mode(
-                                          Colors.transparent,
-                                          BlendMode.dst,
-                                        ),
-                                  child: cutoutSprite != null
-                                      ? RawImage(
-                                          image: cutoutSprite,
-                                          width: fish.species.size,
-                                          height: fish.species.size * 0.85,
-                                          fit: BoxFit.contain,
-                                        )
-                                      : SizedBox(
-                                          width: fish.species.size,
-                                          height: fish.species.size * 0.65,
-                                          child: CustomPaint(
-                                            painter: _RealisticCreaturePainter(
-                                              species: fish.species,
-                                              swimPhase: swimPhase,
-                                              facingRight: fish.facingRight,
-                                            ),
-                                          ),
-                                        ),
+                                child: SizedBox(
+                                  width: fish.species.size,
+                                  height: fish.species.size * 0.78,
+                                  child: CustomPaint(
+                                    painter: _ArticulatedSwimmingCreaturePainter(
+                                      species: fish.species,
+                                      swimPhase: swimPhase,
+                                      isHit: fish.hitFlashFrames > 0,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
 
-                            // Aim ሲበራ የሚታይ ቀይ የዒላማ መቆለፊያ ምልክት (Target Reticle)
+                            // የዋጋ ማሳያ ባጅ (2x .. 120x)
+                            Positioned(
+                              bottom: 1,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5, vertical: 0.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  "${fish.species.multiplier}x",
+                                  style: const TextStyle(
+                                    color: Color(0xFFFACC15),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            // Aim ሲበራ የሚታይ ቀይ የዒላማ መቆለፊያ ምልክት
                             if (isLocked)
                               Container(
-                                width: fish.species.size * 0.72,
-                                height: fish.species.size * 0.72,
+                                width: fish.species.size * 0.75,
+                                height: fish.species.size * 0.75,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   border: Border.all(
@@ -913,7 +789,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                   );
                 }),
 
-                // 4. የተተኮሱ ጥይቶች (Glowing Laser/Energy Orbs)
+                // 3. የተተኮሱ ጥይቶች (Glowing Plasma Orbs)
                 ..._projectiles.map((p) {
                   return Positioned(
                     left: p.x - 7,
@@ -938,7 +814,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                   );
                 }),
 
-                // 5. Coin Burst Popups
+                // 4. Coin Burst Popups
                 ..._bursts.map((b) {
                   final progress = 1.0 - (b.life / 30.0);
                   return Positioned(
@@ -961,7 +837,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                   );
                 }),
 
-                // 6. የላይኛው አነስተኛ ባር (Rules ?፣ መዝጊያ X)
+                // 5. የላይኛው አነስተኛ ባር (Rules ?፣ መዝጊያ X)
                 Positioned(
                   top: 8,
                   left: 10,
@@ -977,7 +853,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                               Icons.help_outline_rounded, _showRulesDialog),
                         ],
                       ),
-                      // የሩም መጎተቻ መስመር (Drag Handle)
                       Container(
                         width: 40,
                         height: 4,
@@ -992,7 +867,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                   ),
                 ),
 
-                // 7. የታችኛው ባር፦ [Player & Coins] | [- Cannon +] | [Aim | Fast | Auto]
+                // 6. የታችኛው ባር፦ [Player & Coins] | [- Cannon +] | [Aim | Fast | Auto]
                 Positioned(
                   left: 6,
                   right: 6,
@@ -1000,7 +875,6 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      // በግራ በኩል የተጫዋቹ ስም እና የሳንቲም ባላንስ (ልክ እንደ ቪዲዮው)
                       Expanded(
                         flex: 3,
                         child: Container(
@@ -1063,10 +937,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           ),
                         ),
                       ),
-
                       const SizedBox(width: 4),
-
-                      // መሃል ላይ ያለው 3D ወርቃማ/ሐምራዊ መድፍ (- 10 +)
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1119,10 +990,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                           ),
                         ],
                       ),
-
                       const SizedBox(width: 4),
-
-                      // በቀኝ በኩል ያሉት 3 ቁልፎች: Aim | Fast | Auto
                       Expanded(
                         flex: 3,
                         child: Row(
@@ -1247,14 +1115,485 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
   }
 }
 
-/// በቪዲዮው ላይ ያለው አይነት የሚያብረቀርቅ ወርቃማ የባህር ወለል ዳራ (Sunlit Caustic Seabed)
+/// ባለብዙ ክፍል የመዋኘት ሞተር (Articulated Multi-Part Swimming Engine)
+/// - ኤሊዎች 4ቱም እግሮቻቸውን ወደ ፊትና ወደ ኋላ እየቀዘፉ ይዋኛሉ
+/// - ኦክቶፐሶች እና ጄሊፊሾች 8ቱም እግሮቻቸውን (Tentacles) በሞገድ እያጠፉና እየዘረጉ ይዋኛሉ
+/// - ሻርኮች፣ ኮይ እና ዶልፊኖች ሰውነታቸውን በS-ሞገድ እያጠፉ፣ የጎን ክንፎቻቸውንና ጅራታቸውን እያወዛወዙ ይዋኛሉ
+/// - ስቲንግሬዮች ሁለቱን ክንፎቻቸውን እያርገበገቡ ይዋኛሉ
+class _ArticulatedSwimmingCreaturePainter extends CustomPainter {
+  final _FishSpecies species;
+  final double swimPhase;
+  final bool isHit;
+
+  _ArticulatedSwimmingCreaturePainter({
+    required this.species,
+    required this.swimPhase,
+    required this.isHit,
+  });
+
+  Color _tint(Color c) {
+    if (!isHit) return c;
+    return Color.lerp(c, const Color(0xFFFF3B30), 0.65) ?? c;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double h = size.height;
+    final double cx = w / 2;
+    final double cy = h / 2;
+
+    canvas.save();
+    canvas.translate(cx, cy);
+
+    switch (species.shape) {
+      case _CreatureShape.turtle:
+        _drawSwimmingTurtle(canvas, w, h);
+        break;
+      case _CreatureShape.octopus:
+        _drawSwimmingOctopus(canvas, w, h);
+        break;
+      case _CreatureShape.jellyfish:
+        _drawSwimmingJellyfish(canvas, w, h);
+        break;
+      case _CreatureShape.ray:
+        _drawFlappingRay(canvas, w, h);
+        break;
+      case _CreatureShape.shark:
+        _drawSwimmingShark(canvas, w, h);
+        break;
+      case _CreatureShape.dolphin:
+        _drawSwimmingDolphin(canvas, w, h);
+        break;
+      case _CreatureShape.koi:
+        _drawSwimmingKoi(canvas, w, h);
+        break;
+      case _CreatureShape.reefFish:
+        _drawSwimmingReefFish(canvas, w, h);
+        break;
+    }
+
+    canvas.restore();
+  }
+
+  /// 1. ባለ 4 እግር ቀዛፊ የባህር ኤሊ (Paddling Sea Turtle with 4 Articulated Flippers)
+  void _drawSwimmingTurtle(Canvas canvas, double w, double h) {
+    final double strokeAngle = sin(swimPhase) * 0.58; // የፊት እግሮች መቅዘፊያ አንግል
+    final double rearKick = cos(swimPhase) * 0.35; // የኋላ እግሮች መግፊያ አንግል
+    final double headBob = sin(swimPhase) * 1.8;
+
+    final flipperPaint = Paint()
+      ..shader = LinearGradient(
+        colors: [_tint(species.secondaryColor), _tint(species.primaryColor)],
+      ).createShader(Rect.fromCenter(center: Offset.zero, width: w, height: h));
+
+    // የኋላ እግሮች (Rear Flippers)
+    for (final side in [-1.0, 1.0]) {
+      canvas.save();
+      canvas.translate(-w * 0.24, side * h * 0.22);
+      canvas.rotate(side * (0.45 + rearKick));
+      final rearPath = Path()
+        ..moveTo(0, 0)
+        ..quadraticBezierTo(-w * 0.14, side * h * 0.18, -w * 0.22, side * h * 0.08)
+        ..quadraticBezierTo(-w * 0.12, -side * h * 0.04, 0, 0)
+        ..close();
+      canvas.drawPath(rearPath, flipperPaint);
+      canvas.restore();
+    }
+
+    // የፊት ረጃጅም መቅዘፊያ እግሮች (Front Paddling Flippers)
+    for (final side in [-1.0, 1.0]) {
+      canvas.save();
+      canvas.translate(w * 0.12, side * h * 0.24);
+      canvas.rotate(side * strokeAngle);
+      final frontPath = Path()
+        ..moveTo(0, 0)
+        ..quadraticBezierTo(w * 0.14, side * h * 0.36, -w * 0.12, side * h * 0.42)
+        ..quadraticBezierTo(-w * 0.16, side * h * 0.20, 0, 0)
+        ..close();
+      canvas.drawPath(frontPath, flipperPaint);
+      canvas.restore();
+    }
+
+    // ጭንቅላት እና ዓይኖች (Head)
+    canvas.save();
+    canvas.translate(w * 0.36, headBob * 0.3);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: w * 0.22, height: h * 0.22),
+      flipperPaint,
+    );
+    canvas.drawCircle(Offset(w * 0.05, -h * 0.05), 2.2, Paint()..color = Colors.black);
+    canvas.drawCircle(Offset(w * 0.05, h * 0.05), 2.2, Paint()..color = Colors.black);
+    canvas.restore();
+
+    // ባለ 3D ዛጎል (3D Shell with Hexagon Pattern)
+    final shellRect = Rect.fromCenter(center: Offset.zero, width: w * 0.56, height: h * 0.58);
+    canvas.drawOval(
+      shellRect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.2, -0.2),
+          colors: [
+            _tint(species.secondaryColor),
+            _tint(species.primaryColor),
+            const Color(0xFF1E293B),
+          ],
+        ).createShader(shellRect),
+    );
+    canvas.drawOval(
+      shellRect,
+      Paint()
+        ..color = _tint(species.secondaryColor)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+    // የዛጎል ጌጥ መስመሮች
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: w * 0.32, height: h * 0.34),
+      Paint()
+        ..color = Colors.white.withOpacity(0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+  }
+
+  /// 2. ባለ 8 እግር ተንቀሳቃሽ ኦክቶፐስ (8-Tentacle Waving Octopus)
+  void _drawSwimmingOctopus(Canvas canvas, double w, double h) {
+    final double pulse = sin(swimPhase) * 0.12; // የጭንቅላት መተንፈስ (Mantle Pulse)
+
+    // 8 ተንቀሳቃሽ እግሮች (8 Articulated Waving Tentacles)
+    for (int i = 0; i < 8; i++) {
+      final double spread = (i - 3.5) / 3.5; // -1.0 .. +1.0
+      final double phaseShift = i * 0.75;
+      final double wave1 = sin(swimPhase + phaseShift) * (h * 0.16);
+      final double wave2 = cos(swimPhase * 1.2 + phaseShift) * (h * 0.22);
+
+      final tentaclePaint = Paint()
+        ..color = _tint(i.isEven ? species.primaryColor : species.secondaryColor)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (w * 0.048).clamp(2.4, 5.5)
+        ..strokeCap = StrokeCap.round;
+
+      final path = Path()
+        ..moveTo(-w * 0.04, spread * h * 0.18)
+        ..cubicTo(
+          -w * 0.22,
+          spread * h * 0.26 + wave1,
+          -w * 0.36,
+          spread * h * 0.22 - wave2,
+          -w * 0.50,
+          spread * h * 0.30 + wave2,
+        );
+      canvas.drawPath(path, tentaclePaint);
+    }
+
+    // የኦክቶፐስ ጭንቅላት (Pulsing Bulbous Head)
+    canvas.save();
+    canvas.scale(1.0 + pulse * 0.5, 1.0 - pulse * 0.4);
+    final headRect = Rect.fromCenter(
+        center: Offset(w * 0.16, 0), width: w * 0.48, height: h * 0.56);
+    canvas.drawOval(
+      headRect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0.2, -0.3),
+          colors: [
+            _tint(species.secondaryColor),
+            _tint(species.primaryColor),
+          ],
+        ).createShader(headRect),
+    );
+    // የሚያበሩ ዓይኖች
+    canvas.drawCircle(Offset(w * 0.24, -h * 0.12), h * 0.075, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(w * 0.26, -h * 0.12), h * 0.04, Paint()..color = Colors.black);
+    canvas.drawCircle(Offset(w * 0.24, h * 0.12), h * 0.075, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(w * 0.26, h * 0.12), h * 0.04, Paint()..color = Colors.black);
+    canvas.restore();
+  }
+
+  /// 3. የሚንሳፈፍ ጄሊፊሽ (Pulsing Jellyfish with Flowing Tentacles)
+  void _drawSwimmingJellyfish(Canvas canvas, double w, double h) {
+    final double bellContract = sin(swimPhase) * 0.15;
+
+    for (int i = -3; i <= 3; i++) {
+      final double wave = sin(swimPhase + i * 0.9) * (h * 0.14);
+      final path = Path()
+        ..moveTo(-w * 0.02, i * h * 0.09)
+        ..quadraticBezierTo(-w * 0.26, i * h * 0.11 + wave, -w * 0.48, i * h * 0.12 - wave);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = _tint(species.secondaryColor).withOpacity(0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    canvas.save();
+    canvas.scale(1.0 + bellContract * 0.4, 1.0 - bellContract * 0.5);
+    final domePath = Path()
+      ..moveTo(w * 0.02, -h * 0.36)
+      ..quadraticBezierTo(w * 0.46, -h * 0.36, w * 0.46, 0)
+      ..quadraticBezierTo(w * 0.46, h * 0.36, w * 0.02, h * 0.36)
+      ..quadraticBezierTo(w * 0.10, 0, w * 0.02, -h * 0.36)
+      ..close();
+    canvas.drawPath(
+      domePath,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [_tint(species.secondaryColor), _tint(species.primaryColor)],
+        ).createShader(Rect.fromCenter(center: Offset(w * 0.22, 0), width: w * 0.5, height: h * 0.7)),
+    );
+    canvas.restore();
+  }
+
+  /// 4. ክንፎቹን እያርገበገበ የሚዋኝ ስቲንግሬይ (Flapping Wing Manta Ray)
+  void _drawFlappingRay(Canvas canvas, double w, double h) {
+    final double wingFlap = sin(swimPhase) * (h * 0.24);
+    final double tailWave = cos(swimPhase) * (h * 0.16);
+
+    // ረጅም ተወዛዋዥ ጅራት
+    final tailPath = Path()
+      ..moveTo(-w * 0.22, 0)
+      ..quadraticBezierTo(-w * 0.40, tailWave, -w * 0.55, -tailWave * 0.8);
+    canvas.drawPath(
+      tailPath,
+      Paint()
+        ..color = _tint(species.secondaryColor)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // የሚርገበገቡ ክንፎች (Flapping Wings)
+    final wingPath = Path()
+      ..moveTo(w * 0.42, 0)
+      ..quadraticBezierTo(w * 0.05, -h * 0.56 + wingFlap, -w * 0.28, -h * 0.10)
+      ..lineTo(-w * 0.22, 0)
+      ..lineTo(-w * 0.28, h * 0.10)
+      ..quadraticBezierTo(w * 0.05, h * 0.56 - wingFlap, w * 0.42, 0)
+      ..close();
+
+    canvas.drawPath(
+      wingPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            _tint(species.secondaryColor),
+            _tint(species.primaryColor),
+            _tint(species.secondaryColor),
+          ],
+        ).createShader(Rect.fromCenter(center: Offset.zero, width: w, height: h)),
+    );
+
+    canvas.drawCircle(Offset(w * 0.24, -h * 0.09), 2.3, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(w * 0.24, h * 0.09), 2.3, Paint()..color = Colors.white);
+  }
+
+  /// 5. ጅራቱን እና ክንፎቹን እያወዛወዘ የሚዋኝ ሻርክ (Articulated Swimming Shark)
+  void _drawSwimmingShark(Canvas canvas, double w, double h) {
+    final double tailSwing = sin(swimPhase) * (h * 0.28);
+    final double finRow = cos(swimPhase) * 0.35;
+
+    // 1. የጎን መቅዘፊያ ክንፎች (Pectoral Fins)
+    canvas.save();
+    canvas.translate(w * 0.05, h * 0.18);
+    canvas.rotate(finRow);
+    final pecFin = Path()
+      ..moveTo(0, 0)
+      ..lineTo(-w * 0.16, h * 0.28)
+      ..lineTo(-w * 0.22, h * 0.06)
+      ..close();
+    canvas.drawPath(pecFin, Paint()..color = _tint(species.primaryColor));
+    canvas.restore();
+
+    // 2. የላይኛው የሻርክ ክንፍ (Dorsal Fin)
+    final dorsalFin = Path()
+      ..moveTo(w * 0.08, -h * 0.18)
+      ..quadraticBezierTo(-w * 0.02, -h * 0.48, -w * 0.12, -h * 0.18)
+      ..close();
+    canvas.drawPath(dorsalFin, Paint()..color = _tint(species.primaryColor));
+
+    // 3. የሚወዛወዝ የሻርክ ጅራት (Swinging Shark Tail)
+    final tailPath = Path()
+      ..moveTo(-w * 0.26, 0)
+      ..lineTo(-w * 0.52, -h * 0.38 + tailSwing)
+      ..lineTo(-w * 0.42, tailSwing * 0.5)
+      ..lineTo(-w * 0.50, h * 0.32 + tailSwing)
+      ..close();
+    canvas.drawPath(tailPath, Paint()..color = _tint(species.primaryColor));
+
+    // 4. የሻርክ ሰውነት እና ነጭ ሆድ
+    final bodyPath = Path()
+      ..moveTo(w * 0.48, 0)
+      ..quadraticBezierTo(w * 0.15, -h * 0.30, -w * 0.30, 0)
+      ..quadraticBezierTo(w * 0.15, h * 0.28, w * 0.48, 0)
+      ..close();
+    canvas.drawPath(
+      bodyPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_tint(species.primaryColor), _tint(species.secondaryColor)],
+          stops: const [0.55, 0.95],
+        ).createShader(Rect.fromCenter(center: Offset.zero, width: w, height: h * 0.6)),
+    );
+
+    // ዓይን እና ስንጥቆች (Gill Slits)
+    canvas.drawCircle(Offset(w * 0.32, -h * 0.06), 2.6, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(w * 0.33, -h * 0.06), 1.4, Paint()..color = Colors.black);
+  }
+
+  /// 6. የሚዘል እና የሚዋኝ ዶልፊን (Swimming Dolphin)
+  void _drawSwimmingDolphin(Canvas canvas, double w, double h) {
+    final double tailBeat = sin(swimPhase) * (h * 0.26);
+    final flukePath = Path()
+      ..moveTo(-w * 0.28, 0)
+      ..quadraticBezierTo(-w * 0.48, -h * 0.30 + tailBeat, -w * 0.52, -h * 0.22 + tailBeat)
+      ..quadraticBezierTo(-w * 0.42, tailBeat * 0.5, -w * 0.52, h * 0.22 + tailBeat)
+      ..quadraticBezierTo(-w * 0.48, h * 0.30 + tailBeat, -w * 0.28, 0)
+      ..close();
+    canvas.drawPath(flukePath, Paint()..color = _tint(species.primaryColor));
+
+    final bodyPath = Path()
+      ..moveTo(w * 0.48, h * 0.04)
+      ..quadraticBezierTo(w * 0.36, -h * 0.02, w * 0.28, -h * 0.16)
+      ..quadraticBezierTo(w * 0.02, -h * 0.32, -w * 0.32, 0)
+      ..quadraticBezierTo(w * 0.05, h * 0.26, w * 0.48, h * 0.04)
+      ..close();
+    canvas.drawPath(
+      bodyPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_tint(species.primaryColor), _tint(species.secondaryColor)],
+        ).createShader(Rect.fromCenter(center: Offset.zero, width: w, height: h * 0.6)),
+    );
+    canvas.drawCircle(Offset(w * 0.28, -h * 0.04), 2.4, Paint()..color = Colors.black);
+  }
+
+  /// 7. ረጅም ሐር መሰል ጅራቱን እያወዛወዘ የሚዋኝ ኮይ/ቤታ አሳ (Flowing Silk Koi / Betta)
+  void _drawSwimmingKoi(Canvas canvas, double w, double h) {
+    final double tailSwing = sin(swimPhase) * (h * 0.30);
+    final double finFlutter = cos(swimPhase) * 0.4;
+
+    // ረጅም ተወዛዋዥ ጅራት (Flowing Silk Tail)
+    final tailPath = Path()
+      ..moveTo(-w * 0.22, 0)
+      ..cubicTo(
+        -w * 0.38,
+        -h * 0.48 + tailSwing,
+        -w * 0.52,
+        -h * 0.35 + tailSwing * 1.2,
+        -w * 0.56,
+        tailSwing * 0.8,
+      )
+      ..cubicTo(
+        -w * 0.52,
+        h * 0.35 + tailSwing * 1.2,
+        -w * 0.38,
+        h * 0.48 + tailSwing,
+        -w * 0.22,
+        0,
+      )
+      ..close();
+    canvas.drawPath(
+      tailPath,
+      Paint()..color = _tint(species.secondaryColor).withOpacity(0.9),
+    );
+
+    // የጎን ክንፎች (Fluttering Pectoral Fins)
+    for (final side in [-1.0, 1.0]) {
+      canvas.save();
+      canvas.translate(w * 0.06, side * h * 0.16);
+      canvas.rotate(side * finFlutter);
+      canvas.drawOval(
+        Rect.fromCenter(
+            center: Offset(-w * 0.06, side * h * 0.14),
+            width: w * 0.18,
+            height: h * 0.26),
+        Paint()..color = _tint(species.secondaryColor).withOpacity(0.85),
+      );
+      canvas.restore();
+    }
+
+    // የአሳው ሰውነት (Sleek Koi Body)
+    final bodyPath = Path()
+      ..moveTo(w * 0.44, 0)
+      ..quadraticBezierTo(w * 0.14, -h * 0.36, -w * 0.26, 0)
+      ..quadraticBezierTo(w * 0.14, h * 0.36, w * 0.44, 0)
+      ..close();
+    canvas.drawPath(
+      bodyPath,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [_tint(species.primaryColor), _tint(species.secondaryColor)],
+        ).createShader(Rect.fromCenter(center: Offset.zero, width: w * 0.7, height: h * 0.7)),
+    );
+
+    canvas.drawCircle(Offset(w * 0.28, -h * 0.10), 2.8, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(w * 0.29, -h * 0.10), 1.5, Paint()..color = Colors.black);
+  }
+
+  /// 8. በክንፎቹና በጅራቱ የሚዋኝ ባለቀለም የባህር አሳ (Animated Reef Fish)
+  void _drawSwimmingReefFish(Canvas canvas, double w, double h) {
+    final double tailWag = sin(swimPhase) * (h * 0.26);
+    final double finBeat = sin(swimPhase * 1.3) * 0.45;
+
+    // ጅራት (Tail Fin)
+    final tailPath = Path()
+      ..moveTo(-w * 0.24, 0)
+      ..lineTo(-w * 0.48, -h * 0.34 + tailWag)
+      ..lineTo(-w * 0.42, tailWag * 0.5)
+      ..lineTo(-w * 0.48, h * 0.34 + tailWag)
+      ..close();
+    canvas.drawPath(tailPath, Paint()..color = _tint(species.secondaryColor));
+
+    // ሰውነት (Body)
+    final bodyRect = Rect.fromCenter(
+        center: Offset(w * 0.06, 0), width: w * 0.68, height: h * 0.64);
+    canvas.drawOval(
+      bodyRect,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [_tint(species.primaryColor), _tint(species.secondaryColor)],
+        ).createShader(bodyRect),
+    );
+
+    // የሚርገበገብ የጎን ክንፍ (Flapping Side Fin)
+    canvas.save();
+    canvas.translate(w * 0.04, h * 0.06);
+    canvas.rotate(finBeat);
+    canvas.drawOval(
+      Rect.fromCenter(
+          center: Offset(-w * 0.05, h * 0.10),
+          width: w * 0.16,
+          height: h * 0.20),
+      Paint()..color = Colors.white.withOpacity(0.8),
+    );
+    canvas.restore();
+
+    canvas.drawCircle(Offset(w * 0.26, -h * 0.08), 2.8, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(w * 0.27, -h * 0.08), 1.5, Paint()..color = Colors.black);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArticulatedSwimmingCreaturePainter oldDelegate) =>
+      true;
+}
+
+/// የሚያብረቀርቅ ወርቃማ የባህር ወለል ዳራ (Sunlit Caustic Seabed)
 class _CausticSeabedPainter extends CustomPainter {
   final int tick;
   _CausticSeabedPainter(this.tick);
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. ቱርኩይዝ እና ወርቃማ-አረንጓዴ የባህር ወለል ቀለም
     final bgPaint = Paint()
       ..shader = const RadialGradient(
         center: Alignment(0, -0.1),
@@ -1268,7 +1607,6 @@ class _CausticSeabedPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), bgPaint);
 
-    // 2. በውሃው ወለል ላይ የሚያብረቀርቁ ወርቃማ የፀሐይ መረቦች (Golden Water Caustics)
     final causticPaint = Paint()
       ..color = const Color(0xFFFDE047).withOpacity(0.11)
       ..style = PaintingStyle.stroke
@@ -1288,7 +1626,6 @@ class _CausticSeabedPainter extends CustomPainter {
       canvas.drawOval(oval, causticPaint);
     }
 
-    // 3. ዳር እና ዳር ላይ ያሉ የባህር ሳሮች እና ዓለቶች (Seaweed & Reef Rocks)
     final rockPaint = Paint()..color = const Color(0xFF041E30).withOpacity(0.75);
     canvas.drawCircle(Offset(12, size.height * 0.45), 32, rockPaint);
     canvas.drawCircle(Offset(size.width - 10, size.height * 0.42), 36, rockPaint);
@@ -1309,7 +1646,6 @@ class _CausticSeabedPainter extends CustomPainter {
       canvas.drawPath(path, kelpPaint);
     }
 
-    // 4. የሚወጡ አረፋዎች
     final bubblePaint = Paint()
       ..color = Colors.white.withOpacity(0.25)
       ..style = PaintingStyle.stroke
@@ -1339,7 +1675,6 @@ class _Royal3DCannonPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height - 8);
 
-    // ወርቃማ የመድፍ መቀመጫ (Golden Base)
     canvas.drawCircle(
       center,
       20,
@@ -1357,7 +1692,6 @@ class _Royal3DCannonPainter extends CustomPainter {
         ..strokeWidth = 1.8,
     );
 
-    // የሚሽከረከር ሐምራዊ እና ወርቃማ አፈሙዝ
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(angle);
@@ -1385,132 +1719,4 @@ class _Royal3DCannonPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _Royal3DCannonPainter oldDelegate) => true;
-}
-
-class _RealisticCreaturePainter extends CustomPainter {
-  final _FishSpecies species;
-  final double swimPhase;
-  final bool facingRight;
-
-  _RealisticCreaturePainter({
-    required this.species,
-    required this.swimPhase,
-    required this.facingRight,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-    final double cx = w / 2;
-    final double cy = h / 2;
-    final double tailWag = sin(swimPhase) * (h * 0.25);
-
-    canvas.save();
-    canvas.translate(cx, cy);
-
-    if (species.shape == _CreatureShape.jellyfish ||
-        species.shape == _CreatureShape.octopus) {
-      _drawOctopusOrJelly(canvas, w, h, tailWag);
-    } else if (species.shape == _CreatureShape.turtle) {
-      _drawTurtle(canvas, w, h, tailWag);
-    } else if (species.shape == _CreatureShape.ray) {
-      _drawStingray(canvas, w, h, tailWag);
-    } else {
-      _drawKoiOrShark(canvas, w, h, tailWag);
-    }
-
-    canvas.restore();
-  }
-
-  void _drawKoiOrShark(Canvas canvas, double w, double h, double tailWag) {
-    final bool isKoi = species.shape == _CreatureShape.koi;
-    final finPaint = Paint()
-      ..color = isKoi
-          ? Colors.white.withOpacity(0.9)
-          : species.secondaryColor.withOpacity(0.85);
-
-    final tailPath = Path()
-      ..moveTo(-w * 0.30, 0)
-      ..quadraticBezierTo(
-          -w * 0.48, -h * 0.48 + tailWag, -w * 0.54, -h * 0.36 + tailWag)
-      ..quadraticBezierTo(
-          -w * 0.44, tailWag * 0.6, -w * 0.54, h * 0.36 + tailWag)
-      ..quadraticBezierTo(-w * 0.48, h * 0.48 + tailWag, -w * 0.30, 0)
-      ..close();
-    canvas.drawPath(tailPath, finPaint);
-
-    final bodyPath = Path()
-      ..moveTo(w * 0.46, 0)
-      ..quadraticBezierTo(w * 0.18, -h * 0.44, -w * 0.34, 0)
-      ..quadraticBezierTo(w * 0.18, h * 0.44, w * 0.46, 0)
-      ..close();
-    canvas.drawPath(bodyPath, Paint()..color = species.fallbackColor);
-
-    canvas.drawCircle(
-        Offset(w * 0.30, -h * 0.14), h * 0.09, Paint()..color = Colors.white);
-    canvas.drawCircle(
-        Offset(w * 0.31, -h * 0.14), h * 0.05, Paint()..color = Colors.black);
-  }
-
-  void _drawTurtle(Canvas canvas, double w, double h, double tailWag) {
-    final flipperPaint = Paint()..color = species.secondaryColor;
-    canvas.drawOval(
-        Rect.fromCenter(
-            center: Offset(w * 0.12, -h * 0.36 + tailWag * 0.2),
-            width: w * 0.22,
-            height: h * 0.35),
-        flipperPaint);
-    canvas.drawOval(
-        Rect.fromCenter(
-            center: Offset(w * 0.12, h * 0.36 - tailWag * 0.2),
-            width: w * 0.22,
-            height: h * 0.35),
-        flipperPaint);
-    canvas.drawCircle(Offset(w * 0.38, 0), h * 0.16, flipperPaint);
-    canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: w * 0.62, height: h * 0.68),
-        Paint()..color = species.fallbackColor);
-  }
-
-  void _drawStingray(Canvas canvas, double w, double h, double tailWag) {
-    canvas.drawLine(
-      Offset(-w * 0.25, 0),
-      Offset(-w * 0.55, tailWag),
-      Paint()
-        ..color = species.secondaryColor
-        ..strokeWidth = 2.5,
-    );
-    final rayPath = Path()
-      ..moveTo(w * 0.42, 0)
-      ..quadraticBezierTo(0, -h * 0.56, -w * 0.32, 0)
-      ..quadraticBezierTo(0, h * 0.56, w * 0.42, 0)
-      ..close();
-    canvas.drawPath(rayPath, Paint()..color = species.fallbackColor);
-  }
-
-  void _drawOctopusOrJelly(Canvas canvas, double w, double h, double tailWag) {
-    final tentaclePaint = Paint()
-      ..color = species.secondaryColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.round;
-
-    for (int i = -2; i <= 2; i++) {
-      final path = Path()
-        ..moveTo(-w * 0.08, i * h * 0.12)
-        ..quadraticBezierTo(-w * 0.30, i * h * 0.16 + tailWag * 0.6,
-            -w * 0.48, i * h * 0.18 - tailWag * 0.5);
-      canvas.drawPath(path, tentaclePaint);
-    }
-
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: Offset(w * 0.12, 0), width: w * 0.52, height: h * 0.65),
-      Paint()..color = species.fallbackColor,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _RealisticCreaturePainter oldDelegate) => true;
 }
