@@ -11,38 +11,9 @@ import 'services/room_session_manager.dart';
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final ValueNotifier<bool> appOnlineNotifier = ValueNotifier<bool>(true);
 
-void main() {
-  runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
-
-    FlutterError.onError = (FlutterErrorDetails details) {
-      debugPrint("FlutterError: ${details.exceptionAsString()}");
-    };
-
-    try {
-      await Firebase.initializeApp(
-        options: const FirebaseOptions(
-          apiKey: "AIzaSyBO33tukIxbGozgCfIkDAV5i5kyyZ20Ymc",
-          appId: "1:582032682620:android:094d02520856e8a74263f9",
-          messagingSenderId: "582032682620",
-          projectId: "nilevoiceapp",
-          storageBucket: "nilevoiceapp.firebasestorage.app",
-        ),
-      );
-    } catch (e) {
-      debugPrint("Firebase init fallback: $e");
-    }
-
-    try {
-      FirebaseFirestore.instance.settings = const Settings(
-        persistenceEnabled: false,
-      );
-    } catch (_) {}
-
-    runApp(const NileApp());
-  }, (error, stack) {
-    debugPrint("Uncaught zone error: $error");
-  });
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const NileApp());
 }
 
 class NileApp extends StatelessWidget {
@@ -51,6 +22,32 @@ class NileApp extends StatelessWidget {
   static const Color bgColor = Color(0xFFF5EFEB);
   static const Color primaryBrown = Color(0xFF3E2723);
   static const Color accentGold = Color(0xFFD49B42);
+
+  Future<FirebaseApp> _initializeFirebase() async {
+    FirebaseApp app;
+    try {
+      app = await Firebase.initializeApp();
+    } catch (_) {
+      app = await Firebase.initializeApp(
+        options: const FirebaseOptions(
+          apiKey: "AIzaSyBO33tukIxbGozgCfIkDAV5i5kyyZ20Ymc",
+          appId: "1:582032682620:android:094d02520856e8a74263f9",
+          messagingSenderId: "582032682620",
+          projectId: "nilevoiceapp",
+          storageBucket: "nilevoiceapp.firebasestorage.app",
+        ),
+      );
+    }
+
+    // Disable offline persistence so the app never runs on stale offline cache
+    try {
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: false,
+      );
+    } catch (_) {}
+
+    return app;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,15 +68,32 @@ class NileApp extends StatelessWidget {
         if (child == null) {
           return const SizedBox.shrink();
         }
-        Widget content = child;
-        try {
-          content = FloatingRoomOverlay(child: content);
-        } catch (_) {
-          content = child;
-        }
-        return _StrictNetworkGuard(child: content);
+        return _StrictNetworkGuard(
+          child: FloatingRoomOverlay(child: child),
+        );
       },
-      home: const AuthWrapper(),
+      home: FutureBuilder<FirebaseApp>(
+        future: _initializeFirebase(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.done) {
+            return const AuthWrapper();
+          }
+
+          if (snapshot.hasError) {
+            return const LoginScreen();
+          }
+
+          return const Scaffold(
+            backgroundColor: bgColor,
+            body: Center(
+              child: CircularProgressIndicator(
+                color: accentGold,
+                strokeWidth: 2.5,
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -101,7 +115,8 @@ class _StrictNetworkGuardState extends State<_StrictNetworkGuard> {
   void initState() {
     super.initState();
     _checkInternetNow();
-    _netTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    // Fast 2-second check so offline state is detected immediately
+    _netTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _checkInternetNow();
     });
   }
@@ -141,6 +156,7 @@ class _StrictNetworkGuardState extends State<_StrictNetworkGuard> {
     if (connected != _isOnline) {
       appOnlineNotifier.value = connected;
       if (!connected) {
+        // Immediately drop any minimized room session on network loss
         try {
           if (RoomSessionManager.instance.hasActiveRoom) {
             RoomSessionManager.instance.closeMinimizedRoom();
