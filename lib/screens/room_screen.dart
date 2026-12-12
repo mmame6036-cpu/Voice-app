@@ -2875,28 +2875,10 @@ class _RoomScreenState extends State<RoomScreen>
       _openRoyalBattleGame();
     } else if (id == 'teen_patti') {
       _recordMiniGamePlay('TEEN_PATTI');
-      showDialog(
-        context: context,
-        builder: (_) => TeenPattiDialog(
-          initialCoins: _currentCoins,
-          onCoinUpdate: (next) {
-            setState(() => _currentCoins = next);
-            widget.onCoinUpdate(next);
-          },
-        ),
-      );
+      _openRoyalBattleGame();
     } else if (id == 'lucky_wheel') {
       _recordMiniGamePlay('DRAGON');
-      showDialog(
-        context: context,
-        builder: (_) => LuckyWheelDialog(
-          initialCoins: _currentCoins,
-          onCoinUpdate: (next) {
-            setState(() => _currentCoins = next);
-            widget.onCoinUpdate(next);
-          },
-        ),
-      );
+      _openFishShooterGame();
     } else {
       _openFishShooterGame();
     }
