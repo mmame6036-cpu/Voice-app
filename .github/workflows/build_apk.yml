@@ -1,4 +1,4 @@
-name: Build APK in Actions (~100 MB)
+name: Build APK in Actions (Optimized Size & Cached)
 
 on:
   push:
@@ -17,6 +17,19 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: '17'
+          cache: 'gradle'
+
+      - name: Cache Gradle & Pub Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: ${{ runner.os }}-gradle-pub-${{ hashFiles('**/pubspec.lock', '**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-pub-
+            ${{ runner.os }}-gradle-
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -25,7 +38,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Compress Media Assets & Extract Gift Images (~100 MB Target)
+      - name: Compress Media Assets & Extract Gift Images
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg pngquant optipng jpegoptim
@@ -34,16 +47,16 @@ jobs:
           for f in assets/svga/*.mp4; do
             [ -e "$f" ] || continue
             n=$(basename "$f" .mp4)
-            ffmpeg -y -i "$f" -vframes 1 -q:v 5 "assets/images/$n.jpg" || true
-            ffmpeg -y -i "$f" -vf "scale='min(360,iw)':-2" -c:v libx264 -crf 34 -preset veryfast -an "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
+            ffmpeg -y -i "$f" -vframes 1 -q:v 6 "assets/images/$n.jpg" || true
+            ffmpeg -y -i "$f" -vf "scale='min(320,iw)':-2" -c:v libx264 -crf 35 -preset fast -an "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
           done
 
           find assets -type f \( -iname "*.mp3" -o -iname "*.wav" \) | while read -r f; do
-            ffmpeg -y -i "$f" -ac 1 -b:a 64k "${f}.tmp.mp3" && mv "${f}.tmp.mp3" "$f" || true
+            ffmpeg -y -i "$f" -ac 1 -b:a 48k "${f}.tmp.mp3" && mv "${f}.tmp.mp3" "$f" || true
           done
 
-          find assets -type f -iname "*.png" -exec pngquant --force --ext .png --quality=55-75 {} + || true
-          find assets -type f \( -iname "*.jpg" -o -iname "*.jpeg" \) -exec jpegoptim --max=70 --strip-all {} + || true
+          find assets -type f -iname "*.png" -exec pngquant --force --ext .png --quality=45-65 {} + || true
+          find assets -type f \( -iname "*.jpg" -o -iname "*.jpeg" \) -exec jpegoptim --max=65 --strip-all {} + || true
 
       - name: Backup Firebase Config
         run: find . -name "*google-services*.json" -exec cp {} /tmp/google-services.json \; || true
@@ -74,11 +87,17 @@ jobs:
             echo "Generated new release keystore."
           fi
 
-      - name: Configure Firebase, SDK 35, Signing & Permissions
+      - name: Configure Firebase, SDK 35, Gradle Workers, Signing & Permissions
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
           printf '%s\n' '-keep class io.agora. { *; }' '-dontwarn io.agora.' '-keep class com.google.mlkit. { *; }' '-dontwarn com.google.mlkit.' '-keep class com.opensource.svgaplayer. { *; }' '-dontwarn com.opensource.svgaplayer.' > android/app/proguard-rules.pro
+
+          cat << 'EOF' >> android/gradle.properties
+          org.gradle.caching=true
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          EOF
 
           python3 - << 'EOF'
           import pathlib
@@ -126,11 +145,11 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Universal Release APK (~100 MB)
-        run: flutter build apk --release --tree-shake-icons
+      - name: Build ARM64 Release APK (Lean Size)
+        run: flutter build apk --release --target-platform android-arm64 --tree-shake-icons
 
-      - name: Upload Universal Release APK (In Actions Artifacts)
+      - name: Upload Release APK (In Actions Artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: nile-live-universal-apk
+          name: nile-live-arm64-apk
           path: build/app/outputs/flutter-apk/app-release.apk
