@@ -221,7 +221,7 @@ class RoomScreen extends StatefulWidget {
     required this.roomTitle,
     required this.initialCoins,
     required this.onCoinUpdate,
-    this.seatCount = 30,
+    this.seatCount = 25,
   });
 
   @override
@@ -245,23 +245,28 @@ class _RoomScreenState extends State<RoomScreen>
 
   bool _isAllSeatsTargeted = false;
 
-  // Royal Dark Party Theme Colors (matching video)
-  static const Color bgDarkTop = Color(0xFF101935);
-  static const Color bgDarkMid = Color(0xFF0A1024);
-  static const Color bgDarkBottom = Color(0xFF060A17);
-  static const Color panelDark = Color(0xFF131D3B);
-  static const Color cardBg = Color(0xFF162142);
+  // Video-Accurate Royal Dark Party Theme Palette
+  static const Color bgDarkTop = Color(0xFF1F160E);
+  static const Color bgDarkMid = Color(0xFF14100C);
+  static const Color bgDarkBottom = Color(0xFF0A0806);
+  static const Color panelDark = Color(0xFF1C1712);
+  static const Color cardBg = Color(0xFF262019);
   static const Color accentGold = Color(0xFFFFD700);
   static const Color goldLight = Color(0xFFFEF08A);
   static const Color goldDeep = Color(0xFFB45309);
-  static const Color borderColor = Color(0xFF2A3B6E);
+  static const Color borderColor = Color(0xFF423626);
+  static const Color tealActiveTab = Color(0xFF1ED7B5);
 
-  String _roomAnnouncement = "Welcome to VIP Live Party! Be respectful and have fun.";
+  String _roomAnnouncement =
+      "ኑ እርስበርስ እየተረዳዳን በሰላም በፍቅር አብረን እንዝናና";
+  String _selectedChatFilter = "All"; // "All", "Room", "Chat"
+
   String? _globalWinnerBannerText;
   String _globalWinnerGameType = "ROYAL_BATTLE";
-  Timer? _winnerBannerTimer;
+  late ScrollController _marqueeScrollController;
+  Timer? _marqueeScrollTimer;
 
-  bool _showGiftEffects = true; // Effect Setting toggle
+  bool _showGiftEffects = true;
 
   // Active Red Packet state
   Map<String, dynamic>? _activeRedPacket;
@@ -270,14 +275,16 @@ class _RoomScreenState extends State<RoomScreen>
   final List<Map<String, dynamic>> _chatMessages = [
     {
       'sender': 'System',
-      'text': 'Please protect your privacy and stay safe.',
-      'isSystem': true,
+      'text': 'Welcome to the room! Please respect everyone.',
+      'type': 'Room',
+      'level': 18,
     },
   ];
   final TextEditingController _msgController = TextEditingController();
 
-  int _myUid = 0;
-  String _myDisplayName = "User";
+  int _myUid = 1753925;
+  String _myDisplayName = "KEDIR";
+  int _myLevel = 18;
   int _myVipFrameLevel = 0;
 
   VideoPlayerController? _videoController;
@@ -390,17 +397,17 @@ class _RoomScreenState extends State<RoomScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentCoins = widget.initialCoins;
-    _activeSeatCount = widget.seatCount;
+    _activeSeatCount = widget.seatCount < 25 ? 25 : widget.seatCount;
     _seats = List<String?>.filled(_activeSeatCount, null);
     _seatUids = List<String?>.filled(_activeSeatCount, null);
     _seatAgoraUids = List<int>.filled(_activeSeatCount, 0);
     _seatHeartbeats = List<int>.filled(_activeSeatCount, 0);
     _seatGiftsCount = List<int>.filled(_activeSeatCount, 0);
 
+    _marqueeScrollController = ScrollController();
+
     if (_currentUser != null) {
-      _myUid = (_currentUser!.uid.hashCode.abs() % 899999) + 100000;
-    } else {
-      _myUid = 100001;
+      _myUid = (_currentUser!.uid.hashCode.abs() % 8999999) + 1000000;
     }
 
     _roomSettings = RoomSettingsData(
@@ -427,7 +434,24 @@ class _RoomScreenState extends State<RoomScreen>
       curve: Curves.easeOutBack,
     ));
 
+    _startMarqueeTicker();
     _bootRoom();
+  }
+
+  void _startMarqueeTicker() {
+    _marqueeScrollTimer?.cancel();
+    _marqueeScrollTimer =
+        Timer.periodic(const Duration(milliseconds: 45), (_) {
+      if (!mounted || !_marqueeScrollController.hasClients) return;
+      final maxScroll = _marqueeScrollController.position.maxScrollExtent;
+      if (maxScroll <= 0) return;
+      final nextOffset = _marqueeScrollController.offset + 1.2;
+      if (nextOffset >= maxScroll) {
+        _marqueeScrollController.jumpTo(0);
+      } else {
+        _marqueeScrollController.jumpTo(nextOffset);
+      }
+    });
   }
 
   @override
@@ -466,6 +490,11 @@ class _RoomScreenState extends State<RoomScreen>
             fetchedName = d['displayName'].toString();
           }
 
+          final int wealthExpVal = (d['wealthExp'] as num?)?.toInt() ?? 0;
+          final int wealthLvl = (LevelThresholdHelper.calculateWealth(
+                  wealthExpVal)['level'] as int)
+              .clamp(1, 99);
+
           final int vipLvl = (d['vipLevel'] as num?)?.toInt() ?? 0;
           final int frameLvl =
               (d['activeVipFrameLevel'] as num?)?.toInt() ?? vipLvl;
@@ -483,6 +512,7 @@ class _RoomScreenState extends State<RoomScreen>
                 _myUid = fetchedId;
               }
               _myDisplayName = fetchedName;
+              _myLevel = wealthLvl;
               _currentCoins = (d['coins'] as num?)?.toInt() ?? _currentCoins;
               _myVipFrameLevel = vipActive ? frameLvl : 0;
             });
@@ -699,7 +729,6 @@ class _RoomScreenState extends State<RoomScreen>
       if (data == null) return;
 
       if (mounted) {
-        // Sync Room Settings, Announcement, PK, All Mic Lock, Password & Red Packet from Firestore
         setState(() {
           if (data['roomName'] != null &&
               data['roomName'].toString().trim().isNotEmpty) {
@@ -725,7 +754,8 @@ class _RoomScreenState extends State<RoomScreen>
                 (p == null || p.toString().isEmpty) ? null : p.toString();
           }
           if (data['activeRedPacket'] is Map) {
-            final rp = Map<String, dynamic>.from(data['activeRedPacket'] as Map);
+            final rp =
+                Map<String, dynamic>.from(data['activeRedPacket'] as Map);
             final int remaining = (rp['remainingCount'] as num?)?.toInt() ?? 0;
             _activeRedPacket = remaining > 0 ? rp : null;
           } else {
@@ -812,7 +842,7 @@ class _RoomScreenState extends State<RoomScreen>
         .doc(channelName)
         .collection('chats')
         .orderBy('timestamp', descending: true)
-        .limit(35)
+        .limit(40)
         .snapshots()
         .listen((querySnapshot) {
       if (querySnapshot.docs.isNotEmpty && mounted) {
@@ -821,6 +851,7 @@ class _RoomScreenState extends State<RoomScreen>
           final d = doc.data();
           final String sender = (d['sender'] ?? 'User').toString();
           final String txt = (d['text'] ?? '').toString();
+          final int lvl = (d['level'] as num?)?.toInt() ?? 1;
           final bool isSys = d['isSystem'] == true ||
               sender == 'System' ||
               sender == 'Announcement';
@@ -828,7 +859,8 @@ class _RoomScreenState extends State<RoomScreen>
             loadedMsgs.add({
               'sender': sender,
               'text': txt,
-              'isSystem': isSys,
+              'type': isSys ? 'Room' : 'Chat',
+              'level': lvl,
             });
           }
         }
@@ -920,7 +952,8 @@ class _RoomScreenState extends State<RoomScreen>
             _chatMessages.add({
               'sender': 'System',
               'text': errMsg,
-              'isSystem': true,
+              'type': 'Room',
+              'level': 1,
             });
           });
         }
@@ -932,8 +965,9 @@ class _RoomScreenState extends State<RoomScreen>
             setState(() {
               _chatMessages.add({
                 'sender': 'System',
-                'text': 'User $uid joined the room',
-                'isSystem': true,
+                'text': 'User $uid joined',
+                'type': 'Room',
+                'level': 18,
               });
             });
           }
@@ -944,8 +978,9 @@ class _RoomScreenState extends State<RoomScreen>
             setState(() {
               _chatMessages.add({
                 'sender': 'System',
-                'text': 'User $uid left the room',
-                'isSystem': true,
+                'text': 'User $uid left',
+                'type': 'Room',
+                'level': 18,
               });
             });
           }
@@ -1113,9 +1148,10 @@ class _RoomScreenState extends State<RoomScreen>
         .add(<String, dynamic>{
       'sender': 'System',
       'isSystem': true,
+      'level': _myLevel,
       'text': nextClosed
-          ? "Host locked all microphones."
-          : "Host unlocked all microphones.",
+          ? "Host closed all microphones."
+          : "Host opened all microphones.",
       'timestamp': FieldValue.serverTimestamp(),
     });
   }
@@ -1131,7 +1167,7 @@ class _RoomScreenState extends State<RoomScreen>
           side: const BorderSide(color: accentGold, width: 1.5),
         ),
         title: const Text(
-          "Room Announcement",
+          "Announcement",
           style: TextStyle(color: goldLight, fontWeight: FontWeight.bold),
         ),
         content: TextField(
@@ -1139,7 +1175,7 @@ class _RoomScreenState extends State<RoomScreen>
           maxLines: 3,
           style: const TextStyle(color: Colors.white, fontSize: 13),
           decoration: InputDecoration(
-            hintText: "Write room welcome rules or notice...",
+            hintText: "Write room announcement...",
             hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
             filled: true,
             fillColor: bgDarkMid,
@@ -1170,7 +1206,7 @@ class _RoomScreenState extends State<RoomScreen>
               }
               if (mounted) Navigator.pop(context);
             },
-            child: const Text("Update",
+            child: const Text("Save",
                 style: TextStyle(
                     color: Colors.white, fontWeight: FontWeight.bold)),
           ),
@@ -1190,7 +1226,7 @@ class _RoomScreenState extends State<RoomScreen>
           borderRadius: BorderRadius.circular(18),
           side: const BorderSide(color: accentGold, width: 1.5),
         ),
-        title: const Text("Set Room Password",
+        title: const Text("Set Password",
             style: TextStyle(color: goldLight, fontWeight: FontWeight.bold)),
         content: TextField(
           controller: passCtrl,
@@ -1198,7 +1234,7 @@ class _RoomScreenState extends State<RoomScreen>
           maxLength: 4,
           style: const TextStyle(color: Colors.white),
           decoration: InputDecoration(
-            hintText: "Enter 4-digit code (Leave blank to unlock)",
+            hintText: "Enter 4-digit password (Leave blank to remove)",
             hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
             filled: true,
             fillColor: bgDarkMid,
@@ -1233,7 +1269,7 @@ class _RoomScreenState extends State<RoomScreen>
                   SnackBar(
                     content: Text(txt.isEmpty
                         ? "Room password removed"
-                        : "Room locked with password"),
+                        : "Room password saved"),
                   ),
                 );
               }
@@ -1274,7 +1310,7 @@ class _RoomScreenState extends State<RoomScreen>
             ),
             const SizedBox(height: 14),
             const Text(
-              "Room Administrators",
+              "Room Admin",
               style: TextStyle(
                 color: goldLight,
                 fontSize: 16,
@@ -1384,7 +1420,7 @@ class _RoomScreenState extends State<RoomScreen>
               const SizedBox(height: 14),
               const Center(
                 child: Text(
-                  "🧧 Send Lucky Red Packet",
+                  "🧧 Send Red Packet",
                   style: TextStyle(
                     color: goldLight,
                     fontSize: 18,
@@ -1393,7 +1429,7 @@ class _RoomScreenState extends State<RoomScreen>
                 ),
               ),
               const SizedBox(height: 16),
-              const Text("Total Coins in Red Packet",
+              const Text("Total Coins",
                   style: TextStyle(color: Colors.white70, fontSize: 12.5)),
               const SizedBox(height: 8),
               Row(
@@ -1416,7 +1452,7 @@ class _RoomScreenState extends State<RoomScreen>
                 }).toList(),
               ),
               const SizedBox(height: 16),
-              const Text("Number of Packets",
+              const Text("Quantity",
                   style: TextStyle(color: Colors.white70, fontSize: 12.5)),
               const SizedBox(height: 8),
               Row(
@@ -1485,8 +1521,9 @@ class _RoomScreenState extends State<RoomScreen>
                         .add(<String, dynamic>{
                       'sender': 'System',
                       'isSystem': true,
+                      'level': _myLevel,
                       'text':
-                          "🧧 $_myDisplayName dropped a $selectedAmount Coins Red Packet! Tap the Red Packet icon on screen to grab!",
+                          "🧧 $_myDisplayName sent a $selectedAmount Coins Red Packet!",
                       'timestamp': FieldValue.serverTimestamp(),
                     });
 
@@ -1502,7 +1539,7 @@ class _RoomScreenState extends State<RoomScreen>
                     if (mounted) Navigator.pop(context);
                   },
                   child: const Text(
-                    "Drop Red Packet in Room",
+                    "Send Red Packet",
                     style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
                   ),
                 ),
@@ -1575,196 +1612,202 @@ class _RoomScreenState extends State<RoomScreen>
             .add(<String, dynamic>{
           'sender': 'System',
           'isSystem': true,
-          'text': "🧧 $_myDisplayName grabbed +$grabbedCoins Coins from Red Packet!",
+          'level': _myLevel,
+          'text': "🧧 $_myDisplayName grabbed +$grabbedCoins Coins!",
           'timestamp': FieldValue.serverTimestamp(),
         });
       }
     } catch (_) {}
   }
 
-  /// Dark Royal Basic Tools Bottom Sheet (matching video!)
-  void _openRoyalBasicToolsSheet() {
+  /// Exact Video Basic Tools Bottom Sheet (11 tools in 4-column dark panel)
+  void _openVideoBasicToolsSheet() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF1A254B), Color(0xFF0E142B)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border(top: BorderSide(color: accentGold, width: 1.6)),
+          color: Color(0xFF141414),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          border: Border(top: BorderSide(color: Colors.white12, width: 1.0)),
         ),
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
               const Text(
                 "Basic Tools",
                 style: TextStyle(
-                  color: goldLight,
+                  color: Colors.white,
                   fontSize: 15,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               GridView.count(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisCount: 4,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 10,
-                childAspectRatio: 0.92,
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 8,
+                childAspectRatio: 0.95,
                 children: [
-                  _toolTile(
+                  _videoToolItem(
                     icon: _roomSettings.isRoomAudioMuted
-                        ? Icons.volume_off_rounded
-                        : Icons.volume_up_rounded,
+                        ? Icons.volume_off_outlined
+                        : Icons.volume_up_outlined,
                     label: _roomSettings.isRoomAudioMuted
                         ? "Voice Off"
                         : "Voice On",
-                    color: const Color(0xFF38BDF8),
+                    iconColor: Colors.white,
                     onTap: () {
                       Navigator.pop(ctx);
                       _toggleRoomVoice();
                     },
                   ),
-                  _toolTile(
-                    icon: Icons.share_rounded,
+                  _videoToolItem(
+                    icon: Icons.share_outlined,
                     label: "Share",
-                    color: const Color(0xFF4ADE80),
+                    iconColor: Colors.white,
                     onTap: () {
                       Navigator.pop(ctx);
                       Clipboard.setData(ClipboardData(
                           text:
-                              "Join my VIP Live room: ${_roomSettings.roomName}"));
+                              "Join my room: ${_roomSettings.roomName} (ID: $_myUid)"));
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                             content: Text("Room link copied to share!")),
                       );
                     },
                   ),
-                  _toolTile(
-                    icon: Icons.music_note_rounded,
-                    label: _roomSettings.activeMusicTrack != null
-                        ? "Music ON"
-                        : "Music",
-                    color: const Color(0xFFF472B6),
+                  _videoToolItem(
+                    icon: Icons.music_note_outlined,
+                    label: "music",
+                    iconColor: _roomSettings.activeMusicTrack != null
+                        ? tealActiveTab
+                        : Colors.white,
                     onTap: () {
                       Navigator.pop(ctx);
                       setState(() {
                         _roomSettings.activeMusicTrack =
                             _roomSettings.activeMusicTrack == null
-                                ? "VIP Party Beat"
+                                ? "Party Beat"
                                 : null;
                       });
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(_roomSettings.activeMusicTrack != null
-                              ? "Playing BGM: VIP Party Beat"
+                              ? "Playing Music..."
                               : "Music Stopped"),
                         ),
                       );
                     },
                   ),
-                  _toolTile(
-                    icon: Icons.settings_rounded,
+                  _videoToolItem(
+                    icon: Icons.settings_outlined,
                     label: "Room Settings",
-                    color: const Color(0xFFFACC15),
+                    iconColor: Colors.white,
                     onTap: () {
                       Navigator.pop(ctx);
                       _openEditAnnouncementDialog();
                     },
                   ),
-                  _toolTile(
-                    icon: Icons.admin_panel_settings_rounded,
+                  _videoToolItem(
+                    icon: Icons.person_outline_rounded,
                     label: "Room Admin",
-                    color: const Color(0xFFA855F7),
+                    iconColor: Colors.white,
                     onTap: () {
                       Navigator.pop(ctx);
                       _openAdminSheet();
                     },
                   ),
-                  _toolTile(
-                    icon: Icons.lock_rounded,
+                  _videoToolItem(
+                    icon: Icons.lock_outline_rounded,
                     label: "Set Password",
-                    color: const Color(0xFFFB923C),
+                    iconColor: Colors.white,
                     onTap: () {
                       Navigator.pop(ctx);
                       _openPasswordDialog();
                     },
                   ),
-                  _toolTile(
-                    icon: _roomSettings.isAllMicClosed
-                        ? Icons.mic_off_rounded
-                        : Icons.mic_rounded,
-                    label: _roomSettings.isAllMicClosed
-                        ? "Open all mic"
-                        : "Close all mic",
-                    color: _roomSettings.isAllMicClosed
-                        ? Colors.redAccent
-                        : const Color(0xFF2DD4BF),
-                    onTap: () {
+                  _videoToolItem(
+                    icon: Icons.mic_none_rounded,
+                    label: "Open all mic",
+                    iconColor: !_roomSettings.isAllMicClosed
+                        ? tealActiveTab
+                        : Colors.white,
+                    onTap: () async {
                       Navigator.pop(ctx);
-                      _toggleAllMic();
+                      if (_roomSettings.isAllMicClosed) {
+                        await _toggleAllMic();
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("All mics are open")),
+                        );
+                      }
                     },
                   ),
-                  _toolTile(
+                  _videoToolItem(
+                    icon: Icons.mic_off_outlined,
+                    label: "Close all mic",
+                    iconColor: _roomSettings.isAllMicClosed
+                        ? Colors.redAccent
+                        : Colors.white,
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      if (!_roomSettings.isAllMicClosed) {
+                        await _toggleAllMic();
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("All mics are closed")),
+                        );
+                      }
+                    },
+                  ),
+                  _videoToolItem(
                     icon: Icons.redeem_rounded,
                     label: "Red Packet",
-                    color: const Color(0xFFEF4444),
+                    iconColor: const Color(0xFFEF4444),
                     onTap: () {
                       Navigator.pop(ctx);
                       _openRedPacketDialog();
                     },
                   ),
-                  _toolTile(
+                  _videoToolItem(
                     icon: Icons.backpack_rounded,
                     label: "Backpack",
-                    color: const Color(0xFFF59E0B),
+                    iconColor: const Color(0xFFF59E0B),
                     onTap: () {
                       Navigator.pop(ctx);
                       _openGiftSheet();
                     },
                   ),
-                  _toolTile(
-                    icon: _showGiftEffects
-                        ? Icons.auto_awesome_rounded
-                        : Icons.blur_off_rounded,
+                  _videoToolItem(
+                    icon: Icons.auto_awesome_rounded,
                     label: "Effect Setting",
-                    color: const Color(0xFF818CF8),
+                    iconColor: _showGiftEffects
+                        ? const Color(0xFFA855F7)
+                        : Colors.white54,
                     onTap: () {
                       Navigator.pop(ctx);
                       setState(() => _showGiftEffects = !_showGiftEffects);
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(_showGiftEffects
-                              ? "Gift Animations Enabled"
-                              : "Gift Animations Disabled"),
+                              ? "Gift Effects: ON"
+                              : "Gift Effects: OFF"),
                         ),
                       );
                     },
                   ),
-                  _toolTile(
-                    icon: Icons.flash_on_rounded,
-                    label: _roomSettings.isPkActive ? "End PK" : "PK",
-                    color: const Color(0xFFE11D48),
+                  _videoToolItem(
+                    icon: Icons.bolt_rounded,
+                    label: "PK",
+                    iconColor: _roomSettings.isPkActive
+                        ? Colors.redAccent
+                        : const Color(0xFF38BDF8),
                     onTap: () async {
                       Navigator.pop(ctx);
                       final bool nextPk = !_roomSettings.isPkActive;
@@ -1779,20 +1822,11 @@ class _RoomScreenState extends State<RoomScreen>
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(nextPk
-                                ? "⚔️ PK Battle Started!"
-                                : "PK Battle Ended"),
+                                ? "⚔️ PK Mode Activated!"
+                                : "PK Mode Ended"),
                           ),
                         );
                       }
-                    },
-                  ),
-                  _toolTile(
-                    icon: Icons.campaign_rounded,
-                    label: "Notice",
-                    color: const Color(0xFF22C55E),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _openEditAnnouncementDialog();
                     },
                   ),
                 ],
@@ -1804,10 +1838,10 @@ class _RoomScreenState extends State<RoomScreen>
     );
   }
 
-  Widget _toolTile({
+  Widget _videoToolItem({
     required IconData icon,
     required String label,
-    required Color color,
+    required Color iconColor,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
@@ -1816,16 +1850,15 @@ class _RoomScreenState extends State<RoomScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 46,
-            height: 46,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.16),
+              color: Colors.white.withOpacity(0.08),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: color.withOpacity(0.55), width: 1.2),
             ),
-            child: Icon(icon, color: color, size: 24),
+            child: Icon(icon, color: iconColor, size: 24),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
           Text(
             label,
             maxLines: 1,
@@ -1834,7 +1867,7 @@ class _RoomScreenState extends State<RoomScreen>
             style: const TextStyle(
               color: Colors.white,
               fontSize: 10.5,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -1876,7 +1909,7 @@ class _RoomScreenState extends State<RoomScreen>
                 final String displayName =
                     (uData['name'] ?? uData['nickname'] ?? user).toString();
                 final String numId =
-                    (uData['numericId'] ?? '100083').toString();
+                    (uData['numericId'] ?? '1753925').toString();
                 final String country =
                     (uData['country'] ?? 'Ethiopia').toString();
                 final int wealthExpVal =
@@ -2137,6 +2170,7 @@ class _RoomScreenState extends State<RoomScreen>
                                     .collection('chats')
                                     .add(<String, dynamic>{
                                   'sender': _myDisplayName,
+                                  'level': _myLevel,
                                   'text': "@$displayName 👋",
                                   'timestamp': FieldValue.serverTimestamp(),
                                 });
@@ -2400,6 +2434,7 @@ class _RoomScreenState extends State<RoomScreen>
         .collection('chats')
         .add(<String, dynamic>{
       'sender': _myDisplayName,
+      'level': _myLevel,
       'text': "sent ${gift.name} ${gift.icon} x$multiplier to $target",
       'timestamp': FieldValue.serverTimestamp(),
     });
@@ -2569,7 +2604,7 @@ class _RoomScreenState extends State<RoomScreen>
                           child: Container(
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? const Color(0xFF283566)
+                                  ? const Color(0xFF3A2E20)
                                   : cardBg,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
@@ -2846,7 +2881,8 @@ class _RoomScreenState extends State<RoomScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _seatHeartbeatTimer?.cancel();
-    _winnerBannerTimer?.cancel();
+    _marqueeScrollTimer?.cancel();
+    _marqueeScrollController.dispose();
     _stopMicMinutesTracking();
     _vacateMySeatInFirestore();
     final mgr = RoomSessionManager.instance;
@@ -2875,26 +2911,16 @@ class _RoomScreenState extends State<RoomScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Keep exact existing seat layout geometry!
-    double seatSize = 44.0;
-    if (_activeSeatCount > 20) {
-      seatSize = 38.0;
-    }
-
-    int crossCount = 4;
-    if (_activeSeatCount > 20) {
-      crossCount = 6;
-    } else if (_activeSeatCount > 12) {
-      crossCount = 5;
-    }
-
-    int gridItemCount = 0;
-    if (_activeSeatCount > 1) {
-      gridItemCount = _activeSeatCount - 1;
-    }
-
     final int onlineListeners =
         _seats.where((s) => s != null && s.isNotEmpty).length + 1;
+
+    final int totalRoomCoins =
+        _seatGiftsCount.fold<int>(0, (sum, val) => sum + val);
+
+    final List<Map<String, dynamic>> filteredChats = _chatMessages.where((m) {
+      if (_selectedChatFilter == "All") return true;
+      return (m['type'] ?? 'Chat') == _selectedChatFilter;
+    }).toList();
 
     IconData bottomMicIcon = Icons.mic;
     Color bottomMicColor = const Color(0xFF4ADE80);
@@ -2925,18 +2951,17 @@ class _RoomScreenState extends State<RoomScreen>
             SafeArea(
               child: Column(
                 children: [
-                  // 1. Custom Royal Party Top Header (Room Avatar, Title, ID, Online Count, Minimize, Exit)
+                  // 1. Video-Accurate Top Header (Avatar, Title + Country Flag, ID, Listeners, Minimize, Exit)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
                     child: Row(
                       children: [
+                        // Room Avatar + Title + ID Pill
                         Container(
-                          padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+                          padding: const EdgeInsets.fromLTRB(4, 3, 12, 3),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.10),
+                            color: Colors.black.withOpacity(0.38),
                             borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                                color: accentGold.withOpacity(0.45), width: 1),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -2966,29 +2991,32 @@ class _RoomScreenState extends State<RoomScreen>
                                     children: [
                                       ConstrainedBox(
                                         constraints:
-                                            const BoxConstraints(maxWidth: 115),
+                                            const BoxConstraints(maxWidth: 110),
                                         child: Text(
                                           _roomSettings.roomName,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             color: Colors.white,
-                                            fontSize: 13,
+                                            fontSize: 12.5,
                                             fontWeight: FontWeight.w900,
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 4),
+                                      const Text("🇪🇹",
+                                          style: TextStyle(fontSize: 11)),
                                       if (_roomSettings.password != null) ...[
                                         const SizedBox(width: 4),
                                         const Icon(Icons.lock,
-                                            color: accentGold, size: 12),
+                                            color: accentGold, size: 11),
                                       ],
                                     ],
                                   ),
                                   Text(
-                                    "ID: $_myUid",
+                                    "ID:$_myUid",
                                     style: const TextStyle(
-                                      color: goldLight,
+                                      color: Colors.white70,
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -3002,7 +3030,7 @@ class _RoomScreenState extends State<RoomScreen>
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
+                                horizontal: 7, vertical: 3),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 colors: [Color(0xFFEF4444), Color(0xFF991B1B)],
@@ -3024,21 +3052,21 @@ class _RoomScreenState extends State<RoomScreen>
                         // Online Listeners Pill
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
+                              horizontal: 9, vertical: 4),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.10),
+                            color: Colors.black.withOpacity(0.38),
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.people_alt_rounded,
-                                  color: goldLight, size: 14),
-                              const SizedBox(width: 4),
+                              const Icon(Icons.person,
+                                  color: Colors.white70, size: 13),
+                              const SizedBox(width: 3),
                               Text(
                                 "$onlineListeners",
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 11.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -3046,17 +3074,16 @@ class _RoomScreenState extends State<RoomScreen>
                           ),
                         ),
                         const SizedBox(width: 6),
-                        _topCircleAction(
-                          icon: Icons.keyboard_arrow_down_rounded,
+                        _topSquareAction(
+                          icon: Icons.fullscreen_exit_rounded,
                           onTap: () {
                             _agoraService.minimizeRoom();
                             Navigator.pop(context);
                           },
                         ),
                         const SizedBox(width: 6),
-                        _topCircleAction(
+                        _topSquareAction(
                           icon: Icons.power_settings_new_rounded,
-                          iconColor: Colors.redAccent,
                           onTap: () async {
                             _stopMicMinutesTracking();
                             await _vacateMySeatInFirestore();
@@ -3068,7 +3095,70 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 2. Global Winner Marquee Banner (Clickable -> Opens Game)
+                  // 2. Sub-Header Stats Pills Row (Coin Treasure + Mic Seat Counter)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.38),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color: accentGold.withOpacity(0.45), width: 0.9),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.monetization_on,
+                                  color: accentGold, size: 13),
+                              const SizedBox(width: 4),
+                              Text(
+                                "$totalRoomCoins",
+                                style: const TextStyle(
+                                  color: goldLight,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.38),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color: const Color(0xFFA855F7).withOpacity(0.5),
+                                width: 0.9),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.chair_rounded,
+                                  color: Color(0xFFC084FC), size: 13),
+                              const SizedBox(width: 4),
+                              Text(
+                                "${_seats.where((e) => e != null).length}",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // 3. Golden Global Winner Marquee Strip (`...so lucky and won 100x the prize! Play >`)
                   GestureDetector(
                     onTap: () {
                       if (_globalWinnerGameType == 'FISH_SHOOTER') {
@@ -3078,48 +3168,75 @@ class _RoomScreenState extends State<RoomScreen>
                       }
                     },
                     child: Container(
+                      height: 30,
                       margin: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 4),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 5),
+                          horizontal: 10, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
                           colors: [
-                            Color(0xFF78350F),
                             Color(0xFFB45309),
-                            Color(0xFF78350F),
+                            Color(0xFFF59E0B),
+                            Color(0xFFD97706),
                           ],
                         ),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: accentGold, width: 1.2),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: accentGold, width: 1.3),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accentGold.withOpacity(0.28),
+                            blurRadius: 8,
+                          ),
+                        ],
                       ),
                       child: Row(
                         children: [
-                          const Text("🏆 ", style: TextStyle(fontSize: 13)),
-                          Expanded(
-                            child: Text(
-                              _globalWinnerBannerText ??
-                                  "$_myDisplayName was so lucky and won 100x / 500,000 coins!",
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: goldLight,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                              ),
+                          Container(
+                            width: 22,
+                            height: 22,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(0xFF451A03),
+                            ),
+                            child: const Center(
+                              child:
+                                  Text("👑", style: TextStyle(fontSize: 12)),
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: ListView(
+                              controller: _marqueeScrollController,
+                              scrollDirection: Axis.horizontal,
+                              physics: const NeverScrollableScrollPhysics(),
+                              children: [
+                                Center(
+                                  child: Text(
+                                    _globalWinnerBannerText ??
+                                        "$_myDisplayName was so lucky and won 100x the prize! 500,000 coins!     •     Congratulations to top winners in Royal Battle & Fish Shooter!",
+                                    style: const TextStyle(
+                                      color: Color(0xFF291102),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: accentGold,
+                              color: const Color(0xFF451A03),
                               borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: goldLight, width: 0.8),
                             ),
                             child: const Text(
                               "Play >",
                               style: TextStyle(
-                                color: Color(0xFF451A03),
+                                color: goldLight,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w900,
                               ),
@@ -3130,181 +3247,53 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 3. Seats Area (Exact Same Seat Arrangement Preserved!)
+                  // 4. Video-Exact 25-Seat Layout:
+                  //    Row 1: Seat 1 (Center Top)
+                  //    Row 2: Seats 2..7 (6 Golden Crown VIP Seats)
+                  //    Rows 3..5: Seats 8..25 (3 rows x 6 seats = 18 Regular Seats)
                   Expanded(
                     child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(top: 4, bottom: 4),
                       child: Column(
                         children: [
-                          const SizedBox(height: 4),
-                          _buildHostSeat(),
-                          const SizedBox(height: 10),
+                          // Row 1: Single Top Center Seat (1)
+                          _buildSeatItem(0, isCrown: false, size: 42),
+                          const SizedBox(height: 8),
+
+                          // Row 2: 6 Golden Crown VIP Seats (2, 3, 4, 5, 6, 7)
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: List.generate(6, (i) {
+                                final seatIdx = i + 1; // 1..6 (display 2..7)
+                                return Expanded(
+                                  child: _buildSeatItem(seatIdx,
+                                      isCrown: true, size: 40),
+                                );
+                              }),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Rows 3, 4, 5: 18 Regular Seats (8..25) in 6 columns
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: GridView.builder(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
-                              itemCount: gridItemCount,
+                              itemCount: _activeSeatCount - 7, // 18 seats (8..25)
                               gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: crossCount,
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 6,
                                 mainAxisSpacing: 10,
-                                crossAxisSpacing: 8,
-                                childAspectRatio: 0.82,
+                                crossAxisSpacing: 4,
+                                childAspectRatio: 0.78,
                               ),
-                              itemBuilder: (context, index) {
-                                final seatIndex = index + 1;
-                                final isTaken = _seats[seatIndex] != null;
-
-                                bool isSpeaking =
-                                    _speakingSeatIndices.contains(seatIndex);
-                                if (_mySeatIndex == seatIndex && !_isMicMuted) {
-                                  isSpeaking = true;
-                                }
-
-                                bool isMuted = _roomSettings.isAllMicClosed;
-                                if (_mutedSeats.contains(seatIndex)) {
-                                  isMuted = true;
-                                }
-
-                                final giftPoints = _seatGiftsCount[seatIndex];
-
-                                Widget seatCenterIcon = const Icon(
-                                    Icons.chair_rounded,
-                                    color: Colors.white38,
-                                    size: 18);
-                                if (isTaken) {
-                                  if (isMuted) {
-                                    seatCenterIcon = const Icon(Icons.mic_off,
-                                        color: Colors.redAccent, size: 18);
-                                  } else {
-                                    seatCenterIcon = const Icon(Icons.person,
-                                        color: goldLight, size: 20);
-                                  }
-                                } else if (isMuted) {
-                                  seatCenterIcon = const Icon(Icons.lock,
-                                      color: Colors.white30, size: 16);
-                                }
-
-                                String seatLabelText = "$seatIndex";
-                                Color seatLabelColor = Colors.white60;
-                                if (isTaken) {
-                                  seatLabelText = _seats[seatIndex]!;
-                                  seatLabelColor = Colors.white;
-                                }
-
-                                return GestureDetector(
-                                  onTap: () => _handleSeatTap(seatIndex),
-                                  child: Column(
-                                    children: [
-                                      AnimatedBuilder(
-                                        animation: _pulseController,
-                                        builder: (context, _) {
-                                          final pulse = _pulseController.value;
-                                          Color ringColor =
-                                              Colors.white.withOpacity(0.22);
-                                          double ringWidth = 1.2;
-                                          Color glowColor = Colors.transparent;
-
-                                          if (_isAllSeatsTargeted) {
-                                            ringColor = accentGold;
-                                            ringWidth = 2.4;
-                                            glowColor =
-                                                accentGold.withOpacity(0.45);
-                                          } else if (isSpeaking) {
-                                            ringColor = const Color(0xFF4ADE80);
-                                            ringWidth = 2.0 + pulse * 1.4;
-                                            glowColor = const Color(0xFF4ADE80)
-                                                .withOpacity(0.35);
-                                          } else if (isTaken) {
-                                            ringColor =
-                                                accentGold.withOpacity(0.75);
-                                            ringWidth = 1.5;
-                                          }
-
-                                          final Widget plainSeatCircle =
-                                              Container(
-                                            width: seatSize,
-                                            height: seatSize,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: isTaken
-                                                  ? const Color(0xFF1E2D5A)
-                                                  : Colors.white
-                                                      .withOpacity(0.08),
-                                              border: Border.all(
-                                                color: ringColor,
-                                                width: ringWidth,
-                                              ),
-                                              boxShadow: glowColor !=
-                                                      Colors.transparent
-                                                  ? [
-                                                      BoxShadow(
-                                                        color: glowColor,
-                                                        blurRadius:
-                                                            6 + (pulse * 4),
-                                                        spreadRadius: 1,
-                                                      ),
-                                                    ]
-                                                  : null,
-                                            ),
-                                            child: Center(
-                                              child: seatCenterIcon,
-                                            ),
-                                          );
-
-                                          if (isTaken &&
-                                              _mySeatIndex == seatIndex &&
-                                              _myVipFrameLevel > 0) {
-                                            return VipAvatarFrame(
-                                              vipLevel: _myVipFrameLevel,
-                                              size: seatSize,
-                                              showBadge: false,
-                                              child: Container(
-                                                color: const Color(0xFF1E2D5A),
-                                                child: Center(
-                                                    child: seatCenterIcon),
-                                              ),
-                                            );
-                                          }
-                                          return plainSeatCircle;
-                                        },
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        seatLabelText,
-                                        style: TextStyle(
-                                          color: seatLabelColor,
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      if (isTaken && giftPoints > 0)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                Colors.black.withOpacity(0.45),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            border: Border.all(
-                                                color: accentGold
-                                                    .withOpacity(0.6)),
-                                          ),
-                                          child: Text(
-                                            "$giftPoints",
-                                            style: const TextStyle(
-                                              color: accentGold,
-                                              fontSize: 8.5,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                );
+                              itemBuilder: (context, gridIdx) {
+                                final seatIdx = gridIdx + 7; // 7..24 (display 8..25)
+                                return _buildSeatItem(seatIdx,
+                                    isCrown: false, size: 39);
                               },
                             ),
                           ),
@@ -3313,54 +3302,98 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 4. Room Announcement Box + Live Chat Feed + Right Floating Game Icons
+                  // 5. Chat Tabs (All / Room / Chat) + Announcement Card + Live Chat + Right Floating Game Icons
                   SizedBox(
-                    height: 132,
+                    height: 162,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        // Left: Announcement Card + Live Chat List
+                        // Left Vertical Filter Tabs (All, Room, Chat)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, bottom: 8),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: ["All", "Room", "Chat"].map((tab) {
+                              final bool isSel = _selectedChatFilter == tab;
+                              return GestureDetector(
+                                onTap: () =>
+                                    setState(() => _selectedChatFilter = tab),
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: isSel
+                                        ? tealActiveTab
+                                        : Colors.white.withOpacity(0.10),
+                                    borderRadius: const BorderRadius.horizontal(
+                                      right: Radius.circular(10),
+                                    ),
+                                  ),
+                                  child: RotatedBox(
+                                    quarterTurns: 3,
+                                    child: Text(
+                                      tab,
+                                      style: TextStyle(
+                                        color: isSel
+                                            ? Colors.black
+                                            : Colors.white70,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+
+                        // Center: Announcement Box + Live Chat Feed
                         Expanded(
                           child: Padding(
-                            padding: const EdgeInsets.only(left: 12, right: 6),
+                            padding: const EdgeInsets.only(left: 6, right: 6),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Announcement Box
+                                // Video-accurate Announcement Box
                                 GestureDetector(
                                   onTap: _openEditAnnouncementDialog,
                                   child: Container(
                                     width: double.infinity,
-                                    margin: const EdgeInsets.only(bottom: 4),
+                                    margin: const EdgeInsets.only(bottom: 6),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 5),
+                                        horizontal: 12, vertical: 8),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1E293B)
-                                          .withOpacity(0.85),
-                                      borderRadius: BorderRadius.circular(10),
+                                      color: const Color(0xFF2B2219)
+                                          .withOpacity(0.88),
+                                      borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                          color: accentGold.withOpacity(0.55),
-                                          width: 1),
+                                        color: accentGold.withOpacity(0.35),
+                                        width: 1,
+                                      ),
                                     ),
-                                    child: Row(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         const Text(
-                                          "Announcement: ",
+                                          "Announcement",
                                           style: TextStyle(
-                                            color: accentGold,
-                                            fontSize: 10.5,
+                                            color: Color(0xFFE5B869),
+                                            fontSize: 11.5,
                                             fontWeight: FontWeight.w900,
                                           ),
                                         ),
-                                        Expanded(
-                                          child: Text(
-                                            _roomAnnouncement,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10.5,
-                                            ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _roomAnnouncement,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xFFF3E8D2),
+                                            fontSize: 11.5,
+                                            height: 1.3,
                                           ),
                                         ),
                                       ],
@@ -3368,20 +3401,23 @@ class _RoomScreenState extends State<RoomScreen>
                                   ),
                                 ),
 
-                                // Live Chat Messages
+                                // Live Chat Messages (with Level Badge)
                                 Expanded(
                                   child: ListView.builder(
                                     reverse: true,
-                                    itemCount: _chatMessages.length,
+                                    itemCount: filteredChats.length,
                                     itemBuilder: (context, index) {
-                                      final item = _chatMessages[
-                                          _chatMessages.length - 1 - index];
+                                      final item = filteredChats[
+                                          filteredChats.length - 1 - index];
                                       final String sender =
                                           (item['sender'] ?? 'User').toString();
                                       final String text =
                                           (item['text'] ?? '').toString();
-                                      final bool isSystem =
-                                          item['isSystem'] == true;
+                                      final int lvl =
+                                          (item['level'] as num?)?.toInt() ??
+                                              18;
+                                      final bool isSys =
+                                          (item['type'] ?? 'Chat') == 'Room';
 
                                       return Padding(
                                         padding: const EdgeInsets.symmetric(
@@ -3390,42 +3426,56 @@ class _RoomScreenState extends State<RoomScreen>
                                           alignment: Alignment.centerLeft,
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 10, vertical: 4),
+                                                horizontal: 8, vertical: 4),
                                             decoration: BoxDecoration(
-                                              color: isSystem
-                                                  ? const Color(0xFF78350F)
-                                                      .withOpacity(0.55)
-                                                  : Colors.white
-                                                      .withOpacity(0.10),
+                                              color: Colors.black
+                                                  .withOpacity(0.38),
                                               borderRadius:
                                                   BorderRadius.circular(12),
                                             ),
-                                            child: RichText(
-                                              text: TextSpan(
-                                                children: [
-                                                  TextSpan(
-                                                    text: "$sender: ",
-                                                    style: TextStyle(
-                                                      color: isSystem
-                                                          ? accentGold
-                                                          : const Color(
-                                                              0xFF38BDF8),
-                                                      fontSize: 11,
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 1),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFF16A34A),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                  ),
+                                                  child: Text(
+                                                    "▲ $lvl",
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 9,
                                                       fontWeight:
-                                                          FontWeight.bold,
+                                                          FontWeight.w900,
                                                     ),
                                                   ),
-                                                  TextSpan(
-                                                    text: text,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Flexible(
+                                                  child: Text(
+                                                    isSys
+                                                        ? text
+                                                        : "$sender: $text",
                                                     style: TextStyle(
-                                                      color: isSystem
-                                                          ? goldLight
+                                                      color: isSys
+                                                          ? const Color(
+                                                              0xFFFCA5A5)
                                                           : Colors.white,
-                                                      fontSize: 11,
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
                                                     ),
                                                   ),
-                                                ],
-                                              ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
@@ -3438,9 +3488,9 @@ class _RoomScreenState extends State<RoomScreen>
                           ),
                         ),
 
-                        // Right Floating Mini-Game Shortcuts (Fish & Royal Battle TeenPatti) + Claimable Red Packet
+                        // Right Floating Mini-Games (Fish & Teen) + Grab Red Packet
                         Padding(
-                          padding: const EdgeInsets.only(right: 12, bottom: 4),
+                          padding: const EdgeInsets.only(right: 10, bottom: 4),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
@@ -3461,12 +3511,6 @@ class _RoomScreenState extends State<RoomScreen>
                                       ),
                                       border: Border.all(
                                           color: accentGold, width: 1.8),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: accentGold.withOpacity(0.65),
-                                          blurRadius: 10,
-                                        ),
-                                      ],
                                     ),
                                     child: const Column(
                                       mainAxisAlignment:
@@ -3487,22 +3531,22 @@ class _RoomScreenState extends State<RoomScreen>
                                   ),
                                 ),
                               ],
-                              _floatingGameIcon(
+                              _floatingGameTile(
                                 emoji: "🦈",
                                 label: "Fish",
                                 colors: const [
-                                  Color(0xFF0284C7),
-                                  Color(0xFF1E3A8A)
+                                  Color(0xFF0EA5E9),
+                                  Color(0xFF1D4ED8)
                                 ],
                                 onTap: _openFishShooterGame,
                               ),
                               const SizedBox(height: 8),
-                              _floatingGameIcon(
+                              _floatingGameTile(
                                 emoji: "👑",
                                 label: "Teen",
                                 colors: const [
-                                  Color(0xFFD97706),
-                                  Color(0xFF78350F)
+                                  Color(0xFFEC4899),
+                                  Color(0xFF7E22CE)
                                 ],
                                 onTap: _openRoyalBattleGame,
                               ),
@@ -3513,96 +3557,106 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 5. Bottom Control Bar (Mic, Chat Input, Gamepad, Gift, Basic Tools)
+                  // 6. Video-Accurate Bottom Bar (Say Hello Pill + Emoji + Gamepad + Gift + Message + More Tools)
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0A1024).withOpacity(0.95),
-                      border: const Border(
-                          top: BorderSide(color: borderColor, width: 1)),
-                    ),
+                    color: Colors.black.withOpacity(0.55),
                     child: Row(
                       children: [
-                        _bottomRoundBtn(
-                          icon: bottomMicIcon,
-                          iconColor: bottomMicColor,
+                        // Mic Quick Toggle
+                        GestureDetector(
                           onTap: _toggleMic,
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withOpacity(0.10),
+                            ),
+                            child: Icon(bottomMicIcon,
+                                color: bottomMicColor, size: 19),
+                          ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
+                        // Say Hello Pill with Emoji icon
                         Expanded(
                           child: Container(
-                            height: 38,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
                             decoration: BoxDecoration(
                               color: Colors.white.withOpacity(0.10),
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: borderColor),
                             ),
-                            child: TextField(
-                              controller: _msgController,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 13),
-                              decoration: const InputDecoration(
-                                hintText: "Say Hello...",
-                                hintStyle: TextStyle(
-                                    color: Colors.white38, fontSize: 12.5),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding:
-                                    EdgeInsets.symmetric(vertical: 9),
-                              ),
-                              onSubmitted: (val) async {
-                                final txt = val.trim();
-                                if (txt.isNotEmpty) {
-                                  _msgController.clear();
-                                  await FirebaseFirestore.instance
-                                      .collection('rooms')
-                                      .doc(channelName)
-                                      .collection('chats')
-                                      .add(<String, dynamic>{
-                                    'sender': _myDisplayName,
-                                    'text': txt,
-                                    'timestamp': FieldValue.serverTimestamp(),
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        _bottomRoundBtn(
-                          icon: Icons.sports_esports_rounded,
-                          iconColor: const Color(0xFF38BDF8),
-                          onTap: _openRoyalBattleGame,
-                        ),
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: _openGiftSheet,
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFFFACC15), Color(0xFFD97706)],
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: accentGold.withOpacity(0.45),
-                                  blurRadius: 8,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _msgController,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 12.5),
+                                    decoration: const InputDecoration(
+                                      hintText: "Say Hello",
+                                      hintStyle: TextStyle(
+                                          color: Colors.white54,
+                                          fontSize: 12.5),
+                                      border: InputBorder.none,
+                                      isDense: true,
+                                      contentPadding:
+                                          EdgeInsets.symmetric(vertical: 8),
+                                    ),
+                                    onSubmitted: (val) async {
+                                      final txt = val.trim();
+                                      if (txt.isNotEmpty) {
+                                        _msgController.clear();
+                                        await FirebaseFirestore.instance
+                                            .collection('rooms')
+                                            .doc(channelName)
+                                            .collection('chats')
+                                            .add(<String, dynamic>{
+                                          'sender': _myDisplayName,
+                                          'level': _myLevel,
+                                          'text': txt,
+                                          'timestamp':
+                                              FieldValue.serverTimestamp(),
+                                        });
+                                      }
+                                    },
+                                  ),
                                 ),
+                                const Icon(Icons.sentiment_satisfied_alt,
+                                    color: Colors.white70, size: 19),
                               ],
                             ),
-                            child: const Icon(Icons.card_giftcard_rounded,
-                                color: Color(0xFF451A03), size: 22),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        _bottomRoundBtn(
+                        const SizedBox(width: 6),
+                        // Purple Gamepad Icon
+                        _coloredBottomCircle(
+                          icon: Icons.sports_esports_rounded,
+                          bg: const Color(0xFF7C3AED),
+                          onTap: _openRoyalBattleGame,
+                        ),
+                        const SizedBox(width: 6),
+                        // Gold Gift Box Icon
+                        _coloredBottomCircle(
+                          icon: Icons.card_giftcard_rounded,
+                          bg: const Color(0xFFD97706),
+                          onTap: _openGiftSheet,
+                        ),
+                        const SizedBox(width: 6),
+                        // Teal Chat/Inbox Icon
+                        _coloredBottomCircle(
+                          icon: Icons.chat_bubble_rounded,
+                          bg: const Color(0xFF14B8A6),
+                          onTap: _openEditAnnouncementDialog,
+                        ),
+                        const SizedBox(width: 6),
+                        // Dark 4-Dots Basic Tools Button
+                        _coloredBottomCircle(
                           icon: Icons.grid_view_rounded,
-                          iconColor: Colors.white,
-                          onTap: _openRoyalBasicToolsSheet,
+                          bg: Colors.white.withOpacity(0.14),
+                          onTap: _openVideoBasicToolsSheet,
                         ),
                       ],
                     ),
@@ -3623,7 +3677,7 @@ class _RoomScreenState extends State<RoomScreen>
                           horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF1E3A8A), Color(0xFF0F172A)],
+                          colors: [Color(0xFF3A2E20), Color(0xFF14100C)],
                         ),
                         borderRadius: BorderRadius.circular(30),
                         border: Border.all(color: accentGold, width: 1.5),
@@ -3706,46 +3760,166 @@ class _RoomScreenState extends State<RoomScreen>
     );
   }
 
-  Widget _topCircleAction({
+  /// Builds each seat (1..25) matching video:
+  /// - Seats 2..7 have golden borders & small golden crown badge at top-right
+  /// - Other seats have subtle dark circular borders & sofa/user icon
+  Widget _buildSeatItem(int seatIndex,
+      {required bool isCrown, required double size}) {
+    final bool isTaken =
+        seatIndex < _seats.length && _seats[seatIndex] != null;
+    bool isSpeaking = _speakingSeatIndices.contains(seatIndex);
+    if (_mySeatIndex == seatIndex && !_isMicMuted) {
+      isSpeaking = true;
+    }
+
+    bool isMuted = _roomSettings.isAllMicClosed;
+    if (_mutedSeats.contains(seatIndex)) {
+      isMuted = true;
+    }
+
+    Widget centerIcon;
+    if (isTaken) {
+      if (isMuted) {
+        centerIcon =
+            const Icon(Icons.mic_off, color: Colors.redAccent, size: 18);
+      } else {
+        centerIcon = Icon(Icons.person,
+            color: isCrown ? accentGold : Colors.white, size: 20);
+      }
+    } else {
+      centerIcon = Icon(
+        Icons.chair_rounded,
+        color: isCrown ? const Color(0xFFE5B869) : Colors.white70,
+        size: 18,
+      );
+    }
+
+    final String labelText =
+        isTaken ? _seats[seatIndex]! : "${seatIndex + 1}";
+
+    return GestureDetector(
+      onTap: () => _handleSeatTap(seatIndex),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedBuilder(
+                animation: _pulseController,
+                builder: (context, _) {
+                  final pulse = _pulseController.value;
+                  Color ringColor = isCrown
+                      ? const Color(0xFFD49B42)
+                      : Colors.white.withOpacity(0.28);
+                  double ringWidth = isCrown ? 1.5 : 1.0;
+
+                  if (_isAllSeatsTargeted) {
+                    ringColor = accentGold;
+                    ringWidth = 2.4;
+                  } else if (isSpeaking) {
+                    ringColor = const Color(0xFF4ADE80);
+                    ringWidth = 2.0 + pulse * 1.4;
+                  }
+
+                  if (isTaken &&
+                      _mySeatIndex == seatIndex &&
+                      _myVipFrameLevel > 0) {
+                    return VipAvatarFrame(
+                      vipLevel: _myVipFrameLevel,
+                      size: size,
+                      showBadge: false,
+                      child: Container(
+                        color: const Color(0xFF2B2219),
+                        child: Center(child: centerIcon),
+                      ),
+                    );
+                  }
+
+                  return Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isCrown
+                          ? const Color(0xFF2B2219)
+                          : Colors.white.withOpacity(0.10),
+                      border: Border.all(color: ringColor, width: ringWidth),
+                    ),
+                    child: Center(child: centerIcon),
+                  );
+                },
+              ),
+              if (isCrown)
+                Positioned(
+                  right: -2,
+                  top: -3,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF451A03),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.workspace_premium,
+                        color: accentGold, size: 11),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            labelText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: isTaken ? Colors.white : Colors.white70,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _topSquareAction({
     required IconData icon,
-    Color iconColor = Colors.white,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 32,
-        height: 32,
+        width: 30,
+        height: 30,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withOpacity(0.10),
+          color: Colors.black.withOpacity(0.38),
+          borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(icon, color: iconColor, size: 19),
+        child: Icon(icon, color: Colors.white, size: 17),
       ),
     );
   }
 
-  Widget _bottomRoundBtn({
+  Widget _coloredBottomCircle({
     required IconData icon,
-    required Color iconColor,
+    required Color bg,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 38,
-        height: 38,
+        width: 36,
+        height: 36,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Colors.white.withOpacity(0.10),
-          border: Border.all(color: borderColor),
+          color: bg,
         ),
-        child: Icon(icon, color: iconColor, size: 20),
+        child: Icon(icon, color: Colors.white, size: 18),
       ),
     );
   }
 
-  Widget _floatingGameIcon({
+  Widget _floatingGameTile({
     required String emoji,
     required String label,
     required List<Color> colors,
@@ -3757,13 +3931,13 @@ class _RoomScreenState extends State<RoomScreen>
         width: 46,
         height: 46,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
+          borderRadius: BorderRadius.circular(12),
           gradient: LinearGradient(
             colors: colors,
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          border: Border.all(color: accentGold, width: 1.5),
+          border: Border.all(color: accentGold, width: 1.4),
           boxShadow: const [
             BoxShadow(color: Colors.black54, blurRadius: 6),
           ],
@@ -3771,124 +3945,17 @@ class _RoomScreenState extends State<RoomScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 17, height: 1.0)),
+            Text(emoji, style: const TextStyle(fontSize: 18, height: 1.05)),
             Text(
               label,
               style: const TextStyle(
-                color: goldLight,
+                color: Colors.white,
                 fontSize: 8.5,
                 fontWeight: FontWeight.w900,
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildHostSeat() {
-    final isTaken = _seats[0] != null;
-    bool isSpeaking = _speakingSeatIndices.contains(0);
-    if (_mySeatIndex == 0 && !_isMicMuted) {
-      isSpeaking = true;
-    }
-    final hostGifts = _seatGiftsCount[0];
-
-    Widget hostCenterIcon =
-        const Icon(Icons.chair_rounded, color: accentGold, size: 30);
-    String hostLabel = "Host (1)";
-    if (isTaken) {
-      hostCenterIcon = const Icon(Icons.person, color: goldLight, size: 34);
-      hostLabel = _seats[0]!;
-    }
-
-    return GestureDetector(
-      onTap: () => _handleSeatTap(0),
-      child: Column(
-        children: [
-          AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, _) {
-              final pulse = _pulseController.value;
-              Color ringColor = accentGold;
-              double ringWidth = 2.2;
-              Color glowColor = accentGold.withOpacity(0.30);
-
-              if (_isAllSeatsTargeted) {
-                ringColor = accentGold;
-                ringWidth = 3.0;
-                glowColor = accentGold.withOpacity(0.55);
-              } else if (isSpeaking) {
-                ringColor = const Color(0xFF4ADE80);
-                ringWidth = 2.5 + pulse * 1.5;
-                glowColor = const Color(0xFF4ADE80).withOpacity(0.45);
-              }
-
-              if (isTaken && _mySeatIndex == 0 && _myVipFrameLevel > 0) {
-                return VipAvatarFrame(
-                  vipLevel: _myVipFrameLevel,
-                  size: 72,
-                  showBadge: false,
-                  child: Container(
-                    color: const Color(0xFF1E2D5A),
-                    child: Center(child: hostCenterIcon),
-                  ),
-                );
-              }
-
-              return Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const RadialGradient(
-                    colors: [Color(0xFF283A75), Color(0xFF131D3B)],
-                  ),
-                  border: Border.all(
-                    color: ringColor,
-                    width: ringWidth,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: glowColor,
-                      blurRadius: 10 + (pulse * 6),
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: hostCenterIcon,
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 4),
-          Text(
-            hostLabel,
-            style: const TextStyle(
-              color: goldLight,
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          if (isTaken && hostGifts > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.45),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: accentGold.withOpacity(0.6)),
-              ),
-              child: Text(
-                "$hostGifts",
-                style: const TextStyle(
-                  color: accentGold,
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }
