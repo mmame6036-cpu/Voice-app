@@ -169,6 +169,41 @@ class GiftComboData {
   });
 }
 
+class _GameCenterEntry {
+  final String id;
+  final String title;
+  final String emoji;
+  final String badge;
+  final List<Color> gradient;
+
+  const _GameCenterEntry({
+    required this.id,
+    required this.title,
+    required this.emoji,
+    required this.badge,
+    required this.gradient,
+  });
+}
+
+const List<_GameCenterEntry> _gameCenterGames = [
+  _GameCenterEntry(id: 'fishing_star', title: 'Fishing Star', emoji: '🦈', badge: '120x', gradient: [Color(0xFF0EA5E9), Color(0xFF1D4ED8)]),
+  _GameCenterEntry(id: 'royal_battle', title: 'Royal Battle', emoji: '👑', badge: 'HOT', gradient: [Color(0xFFEC4899), Color(0xFF7E22CE)]),
+  _GameCenterEntry(id: 'teen_patti', title: 'Teen Patti', emoji: '🃏', badge: 'LIVE', gradient: [Color(0xFFEF4444), Color(0xFF991B1B)]),
+  _GameCenterEntry(id: 'lucky_wheel', title: 'Lucky Wheel', emoji: '🎡', badge: '100x', gradient: [Color(0xFFF59E0B), Color(0xFFB45309)]),
+  _GameCenterEntry(id: 'dragon_tiger', title: 'Dragon Tiger', emoji: '🐉', badge: '2x', gradient: [Color(0xFFDC2626), Color(0xFF1E3A8A)]),
+  _GameCenterEntry(id: 'greedy_cat', title: 'Greedy Cat', emoji: '🐱', badge: '45x', gradient: [Color(0xFFF97316), Color(0xFF9A3412)]),
+  _GameCenterEntry(id: 'fruit_slots', title: 'Fruit Slots', emoji: '🍒', badge: '77x', gradient: [Color(0xFF16A34A), Color(0xFF065F46)]),
+  _GameCenterEntry(id: 'crash_rocket', title: 'Crash Rocket', emoji: '🚀', badge: '50x', gradient: [Color(0xFF6366F1), Color(0xFF312E81)]),
+  _GameCenterEntry(id: 'dice_king', title: 'Dice King', emoji: '🎲', badge: '6x', gradient: [Color(0xFF0D9488), Color(0xFF115E59)]),
+  _GameCenterEntry(id: 'treasure_mine', title: 'Treasure Mine', emoji: '⛏️', badge: '30x', gradient: [Color(0xFFD97706), Color(0xFF78350F)]),
+  _GameCenterEntry(id: 'candy_pop', title: 'Candy Pop', emoji: '🍬', badge: '25x', gradient: [Color(0xFFF472B6), Color(0xFF9D174D)]),
+  _GameCenterEntry(id: 'shark_blitz', title: 'Shark Blitz', emoji: '🐋', badge: '95x', gradient: [Color(0xFF0284C7), Color(0xFF0C4A6E)]),
+  _GameCenterEntry(id: 'diamond_rush', title: 'Diamond Rush', emoji: '💎', badge: '40x', gradient: [Color(0xFF38BDF8), Color(0xFF2563EB)]),
+  _GameCenterEntry(id: 'pharaoh_spin', title: 'Pharaoh Spin', emoji: '🏺', badge: '80x', gradient: [Color(0xFFEAB308), Color(0xFF713F12)]),
+  _GameCenterEntry(id: 'neon_plinko', title: 'Neon Plinko', emoji: '🟣', badge: '35x', gradient: [Color(0xFFA855F7), Color(0xFF4C1D95)]),
+  _GameCenterEntry(id: 'vip_roulette', title: 'VIP Roulette', emoji: '🎰', badge: 'VIP', gradient: [Color(0xFFBE123C), Color(0xFF4C0519)]),
+];
+
 String _gradeFromAgencyPointsRoom(int pts) {
   if (pts >= 50000000) return 'S';
   if (pts >= 15000000) return 'A';
@@ -215,13 +250,15 @@ class RoomScreen extends StatefulWidget {
   final int initialCoins;
   final Function(int) onCoinUpdate;
   final int seatCount;
+  final String? roomDocId;
 
   const RoomScreen({
     super.key,
     required this.roomTitle,
     required this.initialCoins,
     required this.onCoinUpdate,
-    this.seatCount = 25,
+    this.seatCount = 30,
+    this.roomDocId,
   });
 
   @override
@@ -232,6 +269,12 @@ class _RoomScreenState extends State<RoomScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final User? _currentUser = FirebaseAuth.instance.currentUser;
   final AgoraService _agoraService = AgoraService();
+
+  String get _activeRoomDocId {
+    final custom = widget.roomDocId?.trim();
+    if (custom != null && custom.isNotEmpty) return custom;
+    return channelName;
+  }
 
   late int _currentCoins;
   late int _activeSeatCount;
@@ -245,7 +288,7 @@ class _RoomScreenState extends State<RoomScreen>
 
   bool _isAllSeatsTargeted = false;
 
-  // Video-Accurate Royal Dark Party Theme Palette
+  // Royal Dark Party Theme Palette
   static const Color bgDarkTop = Color(0xFF1F160E);
   static const Color bgDarkMid = Color(0xFF14100C);
   static const Color bgDarkBottom = Color(0xFF0A0806);
@@ -259,16 +302,15 @@ class _RoomScreenState extends State<RoomScreen>
 
   String _roomAnnouncement =
       "ኑ እርስበርስ እየተረዳዳን በሰላም በፍቅር አብረን እንዝናና";
-  String _selectedChatFilter = "All"; // "All", "Room", "Chat"
+  String _selectedChatFilter = "All";
 
   String? _globalWinnerBannerText;
-  String _globalWinnerGameType = "ROYAL_BATTLE";
+  String _globalWinnerGameType = "FISHING_STAR";
   late ScrollController _marqueeScrollController;
   Timer? _marqueeScrollTimer;
 
   bool _showGiftEffects = true;
 
-  // Active Red Packet state
   Map<String, dynamic>? _activeRedPacket;
   final Set<String> _claimedPacketIds = {};
 
@@ -397,7 +439,7 @@ class _RoomScreenState extends State<RoomScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentCoins = widget.initialCoins;
-    _activeSeatCount = widget.seatCount < 25 ? 25 : widget.seatCount;
+    _activeSeatCount = widget.seatCount < 30 ? 30 : widget.seatCount;
     _seats = List<String?>.filled(_activeSeatCount, null);
     _seatUids = List<String?>.filled(_activeSeatCount, null);
     _seatAgoraUids = List<int>.filled(_activeSeatCount, 0);
@@ -414,6 +456,7 @@ class _RoomScreenState extends State<RoomScreen>
       roomName: widget.roomTitle,
       roomDescription: "Welcome to our room!",
       seatCount: _activeSeatCount,
+      isAllMicClosed: false,
     );
 
     _pulseController = AnimationController(
@@ -526,7 +569,7 @@ class _RoomScreenState extends State<RoomScreen>
 
   Future<void> _cleanStaleGhostSeatsOnJoin() async {
     final roomRef =
-        FirebaseFirestore.instance.collection('rooms').doc(channelName);
+        FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
     try {
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final snap = await tx.get(roomRef);
@@ -592,7 +635,7 @@ class _RoomScreenState extends State<RoomScreen>
     _seatHeartbeatTimer =
         Timer.periodic(const Duration(seconds: 12), (_) async {
       final roomRef =
-          FirebaseFirestore.instance.collection('rooms').doc(channelName);
+          FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
       final int nowMs = DateTime.now().millisecondsSinceEpoch;
       const int staleTimeoutMs = 30000;
 
@@ -679,7 +722,7 @@ class _RoomScreenState extends State<RoomScreen>
   Future<void> _vacateSeatByAgoraUid(int offlineAgoraUid) async {
     if (offlineAgoraUid <= 0) return;
     final roomRef =
-        FirebaseFirestore.instance.collection('rooms').doc(channelName);
+        FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
     try {
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final snap = await tx.get(roomRef);
@@ -722,7 +765,7 @@ class _RoomScreenState extends State<RoomScreen>
 
   void _syncRoomWithFirestore() {
     final roomRef =
-        FirebaseFirestore.instance.collection('rooms').doc(channelName);
+        FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
     _roomSubscription = roomRef.snapshots().listen((snapshot) {
       if (!snapshot.exists) return;
       final data = snapshot.data();
@@ -733,12 +776,17 @@ class _RoomScreenState extends State<RoomScreen>
           if (data['roomName'] != null &&
               data['roomName'].toString().trim().isNotEmpty) {
             _roomSettings.roomName = data['roomName'].toString();
+          } else if (data['roomTitle'] != null &&
+              data['roomTitle'].toString().trim().isNotEmpty) {
+            _roomSettings.roomName = data['roomTitle'].toString();
           }
           if (data['announcement'] != null) {
             _roomAnnouncement = data['announcement'].toString();
           }
-          if (data['isAllMicClosed'] is bool) {
-            _roomSettings.isAllMicClosed = data['isAllMicClosed'] as bool;
+          final dynamic rawMicClosed =
+              data['isAllMicClosed'] ?? data['allMicsClosed'];
+          if (rawMicClosed is bool) {
+            _roomSettings.isAllMicClosed = rawMicClosed;
             if (_roomSettings.isAllMicClosed && _mySeatIndex != 0) {
               _isMicMuted = true;
               _agoraService.setMicrophoneMute(true);
@@ -748,8 +796,8 @@ class _RoomScreenState extends State<RoomScreen>
           if (data['isPkActive'] is bool) {
             _roomSettings.isPkActive = data['isPkActive'] as bool;
           }
-          if (data.containsKey('roomPassword')) {
-            final p = data['roomPassword'];
+          if (data.containsKey('roomPassword') || data.containsKey('password')) {
+            final p = data['roomPassword'] ?? data['password'];
             _roomSettings.password =
                 (p == null || p.toString().isEmpty) ? null : p.toString();
           }
@@ -765,7 +813,7 @@ class _RoomScreenState extends State<RoomScreen>
               data['latestWinnerBanner'].toString().isNotEmpty) {
             _globalWinnerBannerText = data['latestWinnerBanner'].toString();
             _globalWinnerGameType =
-                (data['latestWinnerGame'] ?? 'ROYAL_BATTLE').toString();
+                (data['latestWinnerGame'] ?? 'FISHING_STAR').toString();
           }
         });
       }
@@ -839,7 +887,7 @@ class _RoomScreenState extends State<RoomScreen>
   void _listenToLiveRoomChats() {
     _chatSubscription = FirebaseFirestore.instance
         .collection('rooms')
-        .doc(channelName)
+        .doc(_activeRoomDocId)
         .collection('chats')
         .orderBy('timestamp', descending: true)
         .limit(40)
@@ -1009,19 +1057,22 @@ class _RoomScreenState extends State<RoomScreen>
         },
       );
 
-      await _agoraService.joinRoom(
-        channelId: channelName,
-        uid: _myUid,
-        isSpeaker: _mySeatIndex != null,
-        roomTitle: widget.roomTitle,
-        seatCount: _activeSeatCount,
-      );
+      if (_agoraService.engine != null) {
+        await _agoraService.joinRoom(
+          channelId: _activeRoomDocId,
+          uid: _myUid,
+          isSpeaker: _mySeatIndex != null,
+          roomTitle: widget.roomTitle,
+          seatCount: _activeSeatCount,
+        );
+      }
     } catch (e) {
       debugPrint("Voice Engine Error: $e");
     }
   }
 
   Future<void> _updateBroadcasterRole(bool isSpeaker) async {
+    if (_agoraService.engine == null) return;
     await _agoraService.switchRole(isSpeaker: isSpeaker);
   }
 
@@ -1080,7 +1131,7 @@ class _RoomScreenState extends State<RoomScreen>
 
     await FirebaseFirestore.instance
         .collection('rooms')
-        .doc(channelName)
+        .doc(_activeRoomDocId)
         .set(<String, dynamic>{
       'seats': _seats,
       'seatUids': _seatUids,
@@ -1136,14 +1187,15 @@ class _RoomScreenState extends State<RoomScreen>
 
     await FirebaseFirestore.instance
         .collection('rooms')
-        .doc(channelName)
+        .doc(_activeRoomDocId)
         .set(<String, dynamic>{
       'isAllMicClosed': nextClosed,
+      'allMicsClosed': nextClosed,
     }, SetOptions(merge: true));
 
     await FirebaseFirestore.instance
         .collection('rooms')
-        .doc(channelName)
+        .doc(_activeRoomDocId)
         .collection('chats')
         .add(<String, dynamic>{
       'sender': 'System',
@@ -1199,7 +1251,7 @@ class _RoomScreenState extends State<RoomScreen>
                 setState(() => _roomAnnouncement = text);
                 await FirebaseFirestore.instance
                     .collection('rooms')
-                    .doc(channelName)
+                    .doc(_activeRoomDocId)
                     .set(<String, dynamic>{
                   'announcement': text,
                 }, SetOptions(merge: true));
@@ -1259,7 +1311,7 @@ class _RoomScreenState extends State<RoomScreen>
               });
               await FirebaseFirestore.instance
                   .collection('rooms')
-                  .doc(channelName)
+                  .doc(_activeRoomDocId)
                   .set(<String, dynamic>{
                 'roomPassword': txt.isEmpty ? null : txt,
               }, SetOptions(merge: true));
@@ -1382,7 +1434,6 @@ class _RoomScreenState extends State<RoomScreen>
     );
   }
 
-  /// Claimable Red Packet Sender & Interactive Grab
   void _openRedPacketDialog() {
     int selectedAmount = 500;
     int selectedCount = 5;
@@ -1503,7 +1554,7 @@ class _RoomScreenState extends State<RoomScreen>
 
                     await FirebaseFirestore.instance
                         .collection('rooms')
-                        .doc(channelName)
+                        .doc(_activeRoomDocId)
                         .set(<String, dynamic>{
                       'activeRedPacket': {
                         'id': packetId,
@@ -1516,7 +1567,7 @@ class _RoomScreenState extends State<RoomScreen>
 
                     await FirebaseFirestore.instance
                         .collection('rooms')
-                        .doc(channelName)
+                        .doc(_activeRoomDocId)
                         .collection('chats')
                         .add(<String, dynamic>{
                       'sender': 'System',
@@ -1563,7 +1614,7 @@ class _RoomScreenState extends State<RoomScreen>
     }
 
     final roomRef =
-        FirebaseFirestore.instance.collection('rooms').doc(channelName);
+        FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
     int grabbedCoins = 0;
 
     try {
@@ -1607,7 +1658,7 @@ class _RoomScreenState extends State<RoomScreen>
         }
         await FirebaseFirestore.instance
             .collection('rooms')
-            .doc(channelName)
+            .doc(_activeRoomDocId)
             .collection('chats')
             .add(<String, dynamic>{
           'sender': 'System',
@@ -1620,7 +1671,6 @@ class _RoomScreenState extends State<RoomScreen>
     } catch (_) {}
   }
 
-  /// Exact Video Basic Tools Bottom Sheet (11 tools in 4-column dark panel)
   void _openVideoBasicToolsSheet() {
     showModalBottomSheet(
       context: context,
@@ -1814,7 +1864,7 @@ class _RoomScreenState extends State<RoomScreen>
                       setState(() => _roomSettings.isPkActive = nextPk);
                       await FirebaseFirestore.instance
                           .collection('rooms')
-                          .doc(channelName)
+                          .doc(_activeRoomDocId)
                           .set(<String, dynamic>{
                         'isPkActive': nextPk,
                       }, SetOptions(merge: true));
@@ -2166,7 +2216,7 @@ class _RoomScreenState extends State<RoomScreen>
                                 Navigator.pop(sheetCtx);
                                 await FirebaseFirestore.instance
                                     .collection('rooms')
-                                    .doc(channelName)
+                                    .doc(_activeRoomDocId)
                                     .collection('chats')
                                     .add(<String, dynamic>{
                                   'sender': _myDisplayName,
@@ -2430,7 +2480,7 @@ class _RoomScreenState extends State<RoomScreen>
 
     await FirebaseFirestore.instance
         .collection('rooms')
-        .doc(channelName)
+        .doc(_activeRoomDocId)
         .collection('chats')
         .add(<String, dynamic>{
       'sender': _myDisplayName,
@@ -2441,7 +2491,7 @@ class _RoomScreenState extends State<RoomScreen>
 
     await FirebaseFirestore.instance
         .collection('rooms')
-        .doc(channelName)
+        .doc(_activeRoomDocId)
         .set(<String, dynamic>{
       'seatGifts': _seatGiftsCount,
     }, SetOptions(merge: true));
@@ -2817,11 +2867,194 @@ class _RoomScreenState extends State<RoomScreen>
     );
   }
 
+  void _launchGameById(String id) {
+    if (id == 'fishing_star') {
+      _openFishShooterGame();
+    } else if (id == 'royal_battle') {
+      _openRoyalBattleGame();
+    } else if (id == 'teen_patti') {
+      _recordMiniGamePlay('TEEN_PATTI');
+      showDialog(
+        context: context,
+        builder: (_) => TeenPattiDialog(
+          coins: _currentCoins,
+          onCoinsChanged: (next) {
+            setState(() => _currentCoins = next);
+            widget.onCoinUpdate(next);
+          },
+        ),
+      );
+    } else if (id == 'lucky_wheel') {
+      _recordMiniGamePlay('DRAGON');
+      showDialog(
+        context: context,
+        builder: (_) => LuckyWheelDialog(
+          coins: _currentCoins,
+          onCoinsChanged: (next) {
+            setState(() => _currentCoins = next);
+            widget.onCoinUpdate(next);
+          },
+        ),
+      );
+    } else {
+      _openFishShooterGame();
+    }
+  }
+
+  void _openGameCenterSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => Container(
+        height: 440,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
+        decoration: const BoxDecoration(
+          color: panelDark,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border(top: BorderSide(color: accentGold, width: 1.6)),
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 42,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  "🎮 Game Center (16 Games)",
+                  style: TextStyle(
+                    color: goldLight,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: accentGold.withOpacity(0.5)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.monetization_on,
+                          color: accentGold, size: 14),
+                      const SizedBox(width: 4),
+                      Text(
+                        "$_currentCoins",
+                        style: const TextStyle(
+                          color: goldLight,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: GridView.builder(
+                itemCount: _gameCenterGames.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 0.85,
+                ),
+                itemBuilder: (_, idx) {
+                  final g = _gameCenterGames[idx];
+                  return GestureDetector(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _launchGameById(g.id);
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: g.gradient,
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: accentGold.withOpacity(0.75), width: 1.2),
+                      ),
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                g.badge,
+                                style: const TextStyle(
+                                  color: goldLight,
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(g.emoji,
+                                    style: const TextStyle(fontSize: 24)),
+                                const SizedBox(height: 4),
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  child: Text(
+                                    g.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openRoyalBattleGame() {
     _recordMiniGamePlay('TEEN_PATTI');
     RoyalBattleSheet.show(
       context,
-      roomId: channelName,
+      roomId: _activeRoomDocId,
       userName: _myDisplayName,
       userUid: _currentUser?.uid ?? '',
       userNumericId: _myUid,
@@ -2865,7 +3098,7 @@ class _RoomScreenState extends State<RoomScreen>
       try {
         await FirebaseFirestore.instance
             .collection('rooms')
-            .doc(channelName)
+            .doc(_activeRoomDocId)
             .set(<String, dynamic>{
           'seats': _seats,
           'seatUids': _seatUids,
@@ -2936,6 +3169,12 @@ class _RoomScreenState extends State<RoomScreen>
       showVideoOverlay = true;
     }
 
+    // 30-Seat Layout breakdown:
+    // Row 1: Seat 1 (index 0)
+    // Row 2: Seats 2..7 (indices 1..6 - 6 Golden Crown VIP Seats)
+    // Rows 3..6: Seats 8..30 (indices 7..29 - 23 seats in 6 columns)
+    final int extraSeatsCount = max(0, _activeSeatCount - 7);
+
     return Scaffold(
       backgroundColor: bgDarkBottom,
       body: Container(
@@ -2951,12 +3190,11 @@ class _RoomScreenState extends State<RoomScreen>
             SafeArea(
               child: Column(
                 children: [
-                  // 1. Video-Accurate Top Header (Avatar, Title + Country Flag, ID, Listeners, Minimize, Exit)
+                  // 1. Top Header
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
                     child: Row(
                       children: [
-                        // Room Avatar + Title + ID Pill
                         Container(
                           padding: const EdgeInsets.fromLTRB(4, 3, 12, 3),
                           decoration: BoxDecoration(
@@ -3049,7 +3287,6 @@ class _RoomScreenState extends State<RoomScreen>
                           ),
                         ],
                         const Spacer(),
-                        // Online Listeners Pill
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 9, vertical: 4),
@@ -3095,7 +3332,7 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 2. Sub-Header Stats Pills Row (Coin Treasure + Mic Seat Counter)
+                  // 2. Sub-Header Stats Pills Row
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
                     child: Row(
@@ -3144,7 +3381,7 @@ class _RoomScreenState extends State<RoomScreen>
                                   color: Color(0xFFC084FC), size: 13),
                               const SizedBox(width: 4),
                               Text(
-                                "${_seats.where((e) => e != null).length}",
+                                "${_seats.where((e) => e != null).length}/$_activeSeatCount",
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 10.5,
@@ -3158,10 +3395,11 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 3. Golden Global Winner Marquee Strip (`...so lucky and won 100x the prize! Play >`)
+                  // 3. Golden Global Winner Marquee Strip
                   GestureDetector(
                     onTap: () {
-                      if (_globalWinnerGameType == 'FISH_SHOOTER') {
+                      if (_globalWinnerGameType == 'FISH_SHOOTER' ||
+                          _globalWinnerGameType == 'FISHING_STAR') {
                         _openFishShooterGame();
                       } else {
                         _openRoyalBattleGame();
@@ -3213,7 +3451,7 @@ class _RoomScreenState extends State<RoomScreen>
                                 Center(
                                   child: Text(
                                     _globalWinnerBannerText ??
-                                        "$_myDisplayName was so lucky and won 100x the prize! 500,000 coins!     •     Congratulations to top winners in Royal Battle & Fish Shooter!",
+                                        "$_myDisplayName was so lucky and won 100x the prize in Fishing Star!     •     16 Games in Game Center!",
                                     style: const TextStyle(
                                       color: Color(0xFF291102),
                                       fontSize: 11.5,
@@ -3247,20 +3485,14 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 4. Video-Exact 25-Seat Layout:
-                  //    Row 1: Seat 1 (Center Top)
-                  //    Row 2: Seats 2..7 (6 Golden Crown VIP Seats)
-                  //    Rows 3..5: Seats 8..25 (3 rows x 6 seats = 18 Regular Seats)
+                  // 4. 30-Seat Layout (Seat 1 + 6 Crown Seats 2..7 + Remaining Seats 8..30)
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.only(top: 4, bottom: 4),
                       child: Column(
                         children: [
-                          // Row 1: Single Top Center Seat (1)
-                          _buildSeatItem(0, isCrown: false, size: 42),
-                          const SizedBox(height: 8),
-
-                          // Row 2: 6 Golden Crown VIP Seats (2, 3, 4, 5, 6, 7)
+                          _buildSeatItem(0, isCrown: false, size: 40),
+                          const SizedBox(height: 6),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: Row(
@@ -3269,31 +3501,29 @@ class _RoomScreenState extends State<RoomScreen>
                                 final seatIdx = i + 1; // 1..6 (display 2..7)
                                 return Expanded(
                                   child: _buildSeatItem(seatIdx,
-                                      isCrown: true, size: 40),
+                                      isCrown: true, size: 38),
                                 );
                               }),
                             ),
                           ),
-                          const SizedBox(height: 10),
-
-                          // Rows 3, 4, 5: 18 Regular Seats (8..25) in 6 columns
+                          const SizedBox(height: 8),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: GridView.builder(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
-                              itemCount: _activeSeatCount - 7, // 18 seats (8..25)
+                              itemCount: extraSeatsCount,
                               gridDelegate:
                                   const SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: 6,
-                                mainAxisSpacing: 10,
+                                mainAxisSpacing: 8,
                                 crossAxisSpacing: 4,
-                                childAspectRatio: 0.78,
+                                childAspectRatio: 0.80,
                               ),
                               itemBuilder: (context, gridIdx) {
-                                final seatIdx = gridIdx + 7; // 7..24 (display 8..25)
+                                final seatIdx = gridIdx + 7; // 7..29 (display 8..30)
                                 return _buildSeatItem(seatIdx,
-                                    isCrown: false, size: 39);
+                                    isCrown: false, size: 37);
                               },
                             ),
                           ),
@@ -3302,13 +3532,12 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 5. Chat Tabs (All / Room / Chat) + Announcement Card + Live Chat + Right Floating Game Icons
+                  // 5. Chat Tabs + Announcement + Live Chat + Right Floating Game Icons
                   SizedBox(
-                    height: 162,
+                    height: 158,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        // Left Vertical Filter Tabs (All, Room, Chat)
                         Padding(
                           padding: const EdgeInsets.only(left: 4, bottom: 8),
                           child: Column(
@@ -3348,22 +3577,19 @@ class _RoomScreenState extends State<RoomScreen>
                             }).toList(),
                           ),
                         ),
-
-                        // Center: Announcement Box + Live Chat Feed
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.only(left: 6, right: 6),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Video-accurate Announcement Box
                                 GestureDetector(
                                   onTap: _openEditAnnouncementDialog,
                                   child: Container(
                                     width: double.infinity,
                                     margin: const EdgeInsets.only(bottom: 6),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
+                                        horizontal: 12, vertical: 7),
                                     decoration: BoxDecoration(
                                       color: const Color(0xFF2B2219)
                                           .withOpacity(0.88),
@@ -3381,27 +3607,25 @@ class _RoomScreenState extends State<RoomScreen>
                                           "Announcement",
                                           style: TextStyle(
                                             color: Color(0xFFE5B869),
-                                            fontSize: 11.5,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w900,
                                           ),
                                         ),
-                                        const SizedBox(height: 3),
+                                        const SizedBox(height: 2),
                                         Text(
                                           _roomAnnouncement,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             color: Color(0xFFF3E8D2),
-                                            fontSize: 11.5,
-                                            height: 1.3,
+                                            fontSize: 11,
+                                            height: 1.25,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
                                 ),
-
-                                // Live Chat Messages (with Level Badge)
                                 Expanded(
                                   child: ListView.builder(
                                     reverse: true,
@@ -3487,8 +3711,6 @@ class _RoomScreenState extends State<RoomScreen>
                             ),
                           ),
                         ),
-
-                        // Right Floating Mini-Games (Fish & Teen) + Grab Red Packet
                         Padding(
                           padding: const EdgeInsets.only(right: 10, bottom: 4),
                           child: Column(
@@ -3498,9 +3720,9 @@ class _RoomScreenState extends State<RoomScreen>
                                 GestureDetector(
                                   onTap: _claimActiveRedPacket,
                                   child: Container(
-                                    width: 46,
-                                    height: 46,
-                                    margin: const EdgeInsets.only(bottom: 8),
+                                    width: 44,
+                                    height: 44,
+                                    margin: const EdgeInsets.only(bottom: 6),
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
                                       gradient: const LinearGradient(
@@ -3517,7 +3739,7 @@ class _RoomScreenState extends State<RoomScreen>
                                           MainAxisAlignment.center,
                                       children: [
                                         Text("🧧",
-                                            style: TextStyle(fontSize: 18)),
+                                            style: TextStyle(fontSize: 17)),
                                         Text(
                                           "Grab",
                                           style: TextStyle(
@@ -3533,22 +3755,22 @@ class _RoomScreenState extends State<RoomScreen>
                               ],
                               _floatingGameTile(
                                 emoji: "🦈",
-                                label: "Fish",
+                                label: "Fishing",
                                 colors: const [
                                   Color(0xFF0EA5E9),
                                   Color(0xFF1D4ED8)
                                 ],
                                 onTap: _openFishShooterGame,
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 6),
                               _floatingGameTile(
-                                emoji: "👑",
-                                label: "Teen",
+                                emoji: "🎮",
+                                label: "16 Games",
                                 colors: const [
                                   Color(0xFFEC4899),
                                   Color(0xFF7E22CE)
                                 ],
-                                onTap: _openRoyalBattleGame,
+                                onTap: _openGameCenterSheet,
                               ),
                             ],
                           ),
@@ -3557,14 +3779,13 @@ class _RoomScreenState extends State<RoomScreen>
                     ),
                   ),
 
-                  // 6. Video-Accurate Bottom Bar (Say Hello Pill + Emoji + Gamepad + Gift + Message + More Tools)
+                  // 6. Bottom Bar
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     color: Colors.black.withOpacity(0.55),
                     child: Row(
                       children: [
-                        // Mic Quick Toggle
                         GestureDetector(
                           onTap: _toggleMic,
                           child: Container(
@@ -3579,7 +3800,6 @@ class _RoomScreenState extends State<RoomScreen>
                           ),
                         ),
                         const SizedBox(width: 6),
-                        // Say Hello Pill with Emoji icon
                         Expanded(
                           child: Container(
                             height: 36,
@@ -3611,7 +3831,7 @@ class _RoomScreenState extends State<RoomScreen>
                                         _msgController.clear();
                                         await FirebaseFirestore.instance
                                             .collection('rooms')
-                                            .doc(channelName)
+                                            .doc(_activeRoomDocId)
                                             .collection('chats')
                                             .add(<String, dynamic>{
                                           'sender': _myDisplayName,
@@ -3631,28 +3851,24 @@ class _RoomScreenState extends State<RoomScreen>
                           ),
                         ),
                         const SizedBox(width: 6),
-                        // Purple Gamepad Icon
                         _coloredBottomCircle(
                           icon: Icons.sports_esports_rounded,
                           bg: const Color(0xFF7C3AED),
-                          onTap: _openRoyalBattleGame,
+                          onTap: _openGameCenterSheet,
                         ),
                         const SizedBox(width: 6),
-                        // Gold Gift Box Icon
                         _coloredBottomCircle(
                           icon: Icons.card_giftcard_rounded,
                           bg: const Color(0xFFD97706),
                           onTap: _openGiftSheet,
                         ),
                         const SizedBox(width: 6),
-                        // Teal Chat/Inbox Icon
                         _coloredBottomCircle(
                           icon: Icons.chat_bubble_rounded,
                           bg: const Color(0xFF14B8A6),
                           onTap: _openEditAnnouncementDialog,
                         ),
                         const SizedBox(width: 6),
-                        // Dark 4-Dots Basic Tools Button
                         _coloredBottomCircle(
                           icon: Icons.grid_view_rounded,
                           bg: Colors.white.withOpacity(0.14),
@@ -3760,9 +3976,6 @@ class _RoomScreenState extends State<RoomScreen>
     );
   }
 
-  /// Builds each seat (1..25) matching video:
-  /// - Seats 2..7 have golden borders & small golden crown badge at top-right
-  /// - Other seats have subtle dark circular borders & sofa/user icon
   Widget _buildSeatItem(int seatIndex,
       {required bool isCrown, required double size}) {
     final bool isTaken =
@@ -3781,16 +3994,16 @@ class _RoomScreenState extends State<RoomScreen>
     if (isTaken) {
       if (isMuted) {
         centerIcon =
-            const Icon(Icons.mic_off, color: Colors.redAccent, size: 18);
+            const Icon(Icons.mic_off, color: Colors.redAccent, size: 17);
       } else {
         centerIcon = Icon(Icons.person,
-            color: isCrown ? accentGold : Colors.white, size: 20);
+            color: isCrown ? accentGold : Colors.white, size: 19);
       }
     } else {
       centerIcon = Icon(
         Icons.chair_rounded,
         color: isCrown ? const Color(0xFFE5B869) : Colors.white70,
-        size: 18,
+        size: 17,
       );
     }
 
@@ -3866,14 +4079,14 @@ class _RoomScreenState extends State<RoomScreen>
                 ),
             ],
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             labelText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: isTaken ? Colors.white : Colors.white70,
-              fontSize: 9.5,
+              fontSize: 9.0,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -3928,8 +4141,8 @@ class _RoomScreenState extends State<RoomScreen>
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 46,
-        height: 46,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           gradient: LinearGradient(
@@ -3945,12 +4158,12 @@ class _RoomScreenState extends State<RoomScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 18, height: 1.05)),
+            Text(emoji, style: const TextStyle(fontSize: 17, height: 1.05)),
             Text(
               label,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 8.5,
+                fontSize: 8.0,
                 fontWeight: FontWeight.w900,
               ),
             ),
