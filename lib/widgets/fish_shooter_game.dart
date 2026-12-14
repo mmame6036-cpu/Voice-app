@@ -217,7 +217,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
     _FishSpecies(id: 'Am', name: 'Titan Whale Shark', maxHp: 55, multiplier: 120, size: 138, speed: 1.0, primaryColor: Color(0xFF0F766E), secondaryColor: Color(0xFFCCFBF1), shape: _CreatureShape.shark, hasBubbleShield: true),
   ];
 
-  static const List<int> _cannonLevels = [10, 50, 100, 500];
+  static const List<int> _cannonLevels = [10, 50, 100, 500, 1000, 2000, 5000];
   int _cannonLevelIdx = 0;
 
   final List<_ActiveFish> _fishes = [];
@@ -745,26 +745,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
                               ),
                             ),
 
-                            // የዋጋ ማሳያ ባጅ (2x .. 120x)
-                            Positioned(
-                              bottom: 1,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 5, vertical: 0.5),
-                                decoration: BoxDecoration(
-                                  color: Colors.black54,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  "${fish.species.multiplier}x",
-                                  style: const TextStyle(
-                                    color: Color(0xFFFACC15),
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                            ),
+
 
                             // Aim ሲበራ የሚታይ ቀይ የዒላማ መቆለፊያ ምልክት
                             if (isLocked)
@@ -1664,7 +1645,7 @@ class _CausticSeabedPainter extends CustomPainter {
       oldDelegate.tick != tick;
 }
 
-/// ባለ 3D ወርቃማ እና ሐምራዊ መድፍ (Royal 3D Turret Cannon)
+/// ባለ 3D በBet Level ቅርጹን እና ቀለሙን የሚቀይር መድፍ (Dynamic Evolving 3D Turret)
 class _Royal3DCannonPainter extends CustomPainter {
   final double angle;
   final int level;
@@ -1674,6 +1655,43 @@ class _Royal3DCannonPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height - 8);
+
+    List<Color> barrelColors;
+    Color rimColor;
+    double barrelHalfWidth;
+    if (level <= 2) {
+      barrelColors = const [Color(0xFFD946EF), Color(0xFF7E22CE), Color(0xFFD946EF)];
+      rimColor = const Color(0xFFFACC15);
+      barrelHalfWidth = 9;
+    } else if (level <= 4) {
+      barrelColors = const [Color(0xFF38BDF8), Color(0xFF1D4ED8), Color(0xFF38BDF8)];
+      rimColor = const Color(0xFF7DD3FC);
+      barrelHalfWidth = 10.5;
+    } else if (level == 5) {
+      barrelColors = const [Color(0xFF34D399), Color(0xFF047857), Color(0xFF34D399)];
+      rimColor = const Color(0xFFFDE047);
+      barrelHalfWidth = 11.5;
+    } else {
+      barrelColors = const [Color(0xFFFDE047), Color(0xFFD97706), Color(0xFFFDE047)];
+      rimColor = const Color(0xFFFFFFFF);
+      barrelHalfWidth = 13;
+    }
+
+    // Winged Side Fins for higher bet levels (level >= 3)
+    if (level >= 3) {
+      final wingPaint = Paint()
+        ..shader = LinearGradient(
+          colors: [rimColor, const Color(0xFFB45309)],
+        ).createShader(Rect.fromCircle(center: center, radius: 28));
+      for (final side in [-1.0, 1.0]) {
+        final wing = Path()
+          ..moveTo(center.dx + side * 14, center.dy - 2)
+          ..quadraticBezierTo(
+              center.dx + side * 32, center.dy - 16, center.dx + side * 26, center.dy + 6)
+          ..close();
+        canvas.drawPath(wing, wingPaint);
+      }
+    }
 
     canvas.drawCircle(
       center,
@@ -1687,9 +1705,9 @@ class _Royal3DCannonPainter extends CustomPainter {
       center,
       20,
       Paint()
-        ..color = Colors.white70
+        ..color = rimColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
+        ..strokeWidth = 2.0,
     );
 
     canvas.save();
@@ -1697,22 +1715,22 @@ class _Royal3DCannonPainter extends CustomPainter {
     canvas.rotate(angle);
 
     final barrel = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(-9, -44, 18, 36),
+      Rect.fromLTWH(-barrelHalfWidth, -45, barrelHalfWidth * 2, 37),
       const Radius.circular(6),
     );
     canvas.drawRRect(
       barrel,
       Paint()
-        ..shader = const LinearGradient(
-          colors: [Color(0xFFD946EF), Color(0xFF7E22CE), Color(0xFFD946EF)],
+        ..shader = LinearGradient(
+          colors: barrelColors,
         ).createShader(barrel.outerRect),
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-11, -48, 22, 6),
+        Rect.fromLTWH(-(barrelHalfWidth + 2), -49, (barrelHalfWidth + 2) * 2, 6),
         const Radius.circular(3),
       ),
-      Paint()..color = const Color(0xFFFACC15),
+      Paint()..color = rimColor,
     );
     canvas.restore();
   }
