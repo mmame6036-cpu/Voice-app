@@ -21,6 +21,7 @@ import '../widgets/fish_shooter_game.dart';
 import 'messages_screen.dart';
 import 'vip_screen.dart';
 import 'level_screen.dart';
+import 'task_screen.dart';
 import '../main.dart';
 
 class RoomChatMessage {
@@ -2453,12 +2454,7 @@ userNumericId: activeNumId,
               GestureDetector(
                 onTap: () {
                   Navigator.pop(ctx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const FishShooterGamePage(),
-                    ),
-                  );
+                  FishShooterBottomSheet.show(context);
                 },
                 child: Container(
                   width: double.infinity,
@@ -5801,7 +5797,14 @@ dynamic _buildSeatedUsersList() {
                                   ),
                                 ),
                                 GestureDetector(
-                                  onTap: _openRoomToolsMenu,
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const TaskScreen(),
+                                      ),
+                                    );
+                                  },
                                   child: Container(
                                     width: 44,
                                     height: 44,
