@@ -209,6 +209,7 @@ Map<String, dynamic>? _activeRedPacket;
   bool _isMinimizing = false;
   bool _resumedFromMinimize = false;
   int _myAgoraUid = 0;
+  int _myUid = 1753925;
 
   int _myCoins = 0;
   int _myPoints = 0;
@@ -720,7 +721,6 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
   }
 
   bool _isGiftPlayingNow = false;
-  Timer? _giftPlayingHideTimer;
 
   void _markGiftActiveTemporarily() {
     if (!mounted) return;
@@ -5300,6 +5300,9 @@ dynamic _buildSeatedUsersList() {
 
   @override
   Widget build(BuildContext context) {
+    final int comboTier = (_comboCount ~/ 5) + 1;
+    final double comboScale =
+        (1.0 + ((comboTier - 1) * 0.08)).clamp(1.0, 1.45);
     final int onlineListeners = max(1, _roomMembersList.length);
     final int displaySeatsCount = _totalSeats.clamp(6, 30);
     final int cols = 6;
