@@ -123,7 +123,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   final Random _rng = Random();
 
   static const String _gameDocPath = 'games/teen_patti_live';
-  static const List<int> _coinValues = [100, 1000, 5000, 10000];
+  static const List<int> _coinValues = [10, 100, 500, 1000];
   static const List<String> _spotTitles = ["Kebab", "Matcha", "Cake"];
   static const List<String> _spotEmojis = ["🍢", "🍵", "🍰"];
 
@@ -287,9 +287,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
           final int diff = nextPots[s] - _pots[s];
           _spawnGoldCoinVisual(
             s,
-            diff >= 10000
-                ? 10000
-                : (diff >= 5000 ? 5000 : (diff >= 1000 ? 1000 : 100)),
+            diff >= 1000
+                ? 1000
+                : (diff >= 500 ? 500 : (diff >= 100 ? 100 : 10)),
             fromOther: true,
           );
         }
@@ -759,9 +759,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     bool isSelected = false,
     bool compact = false,
   }) {
-    final List<Color> coinGradient = value >= 10000
+    final List<Color> coinGradient = value >= 1000
         ? const [Color(0xFFFFFBEB), Color(0xFFFACC15), Color(0xFFB45309)]
-        : value >= 5000
+        : value >= 500
             ? const [Color(0xFFFEF9C3), Color(0xFFF59E0B), Color(0xFF92400E)]
             : const [Color(0xFFFEF08A), Color(0xFFEAB308), Color(0xFFA16207)];
 
@@ -1437,9 +1437,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
             bottom: 8,
             child: Row(
               children: [
-                _buildGoldCoinWidget(10000, size: 32, compact: true),
+                _buildGoldCoinWidget(1000, size: 32, compact: true),
                 const SizedBox(width: 3),
-                _buildGoldCoinWidget(5000, size: 25, compact: true),
+                _buildGoldCoinWidget(500, size: 25, compact: true),
               ],
             ),
           ),
