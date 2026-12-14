@@ -626,7 +626,7 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
     final _ActiveFish? lockedTarget =
         _aimLock ? _getLockedOrHighestFish() : null;
 
-    return Scaffold(
+    final Widget gameBoard = Scaffold(
       backgroundColor: const Color(0xFF042240),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -1012,6 +1012,39 @@ class _FishShooterGamePageState extends State<FishShooterGamePage> {
             ),
           );
         },
+      ),
+    );
+
+    if (widget.isEmbeddedInRoom) {
+      return gameBoard;
+    }
+
+    final double halfHeight = MediaQuery.of(context).size.height * 0.52;
+    return Scaffold(
+      backgroundColor: Colors.black26,
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          height: halfHeight,
+          decoration: const BoxDecoration(
+            color: Color(0xFF042240),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+            border: Border(
+              top: BorderSide(color: Color(0xFFFACC15), width: 2.0),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black87,
+                blurRadius: 18,
+                offset: Offset(0, -4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            child: gameBoard,
+          ),
+        ),
       ),
     );
   }
