@@ -191,6 +191,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 Map<String, dynamic>? _activeRedPacket;
   String? _activeRedPacketId;
   bool _isClaimingPacket = false;
+  Timer? _giftPlayingHideTimer;
 
   int? _mySeatIndex;
   bool _userExplicitlySeated = false;
@@ -5299,12 +5300,10 @@ dynamic _buildSeatedUsersList() {
 
   @override
   Widget build(BuildContext context) {
-    final int comboTier = (_comboCount ~/ 5) + 1;
-    final double comboScale =
-        (1.0 + ((comboTier - 1) * 0.08)).clamp(1.0, 1.45);
-    final String audioStatus = _agoraService.isChannelJoined
-        ? "Audio: Live"
-        : (_isConnecting ? "Connecting..." : "Audio: Wait");
+    final int onlineListeners = max(1, _roomMembersList.length);
+    final int displaySeatsCount = _totalSeats.clamp(6, 30);
+    final int cols = 6;
+    final int rows = (displaySeatsCount / cols).ceil();
 
     final List<RoomChatMessage> filteredMessages = _messages.where((m) {
       if (_chatFilterIndex == 1) return m.isSystem;
@@ -5325,336 +5324,561 @@ dynamic _buildSeatedUsersList() {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: _resolveRoomThemeColors(),
-            stops: [0.0, 0.42, 1.0],
+            stops: const [0.0, 0.45, 1.0],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
         ),
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                  color: Colors.white, size: 30),
-              tooltip: "Minimize",
-              onPressed: _minimizeRoom,
-            ),
-            iconTheme: const IconThemeData(color: Colors.white),
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _liveRoomTitle,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(
-                              color: Colors.black54,
-                              blurRadius: 4,
-                              offset: Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (_roomPassword != null) ...[
-                      const SizedBox(width: 4),
-                      const Icon(Icons.lock, color: kGoldBright, size: 14),
-                    ],
-                  ],
-                ),
-                Text(
-                  "$audioStatus • ID: ${widget.roomId}",
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: _agoraService.isChannelJoined
-                        ? kMintLive
-                        : Colors.white70,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                margin: const EdgeInsets.symmetric(vertical: 12),
-
-decoration: BoxDecoration(
-                  color: kGoldBlackBottom.withOpacity(0.85),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: kGoldBright, width: 1.2),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.stars, color: kGoldBright, size: 12),
-                    const SizedBox(width: 4),
-                    Text(
-                      "$_myPoints",
-                      style: const TextStyle(
-                        color: kGoldBright,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_isRoomOwner) ...[
-                const SizedBox(width: 4),
-                PopupMenuButton<int>(
-                  icon: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: kGoldBright, width: 1.2),
-                      borderRadius: BorderRadius.circular(12),
-                      color: kGoldBlackBottom.withOpacity(0.85),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.event_seat,
-                            color: kGoldBright, size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          "$_totalSeats",
-                          style: const TextStyle(
-                            color: kGoldBright,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  color: kGlassDark,
-                  onSelected: (int count) => _changeSeatCount(count),
-                  itemBuilder: (context) => _allowedSeatOptions
-                      .map((int count) => PopupMenuItem<int>(
-                            value: count,
-                            child: Text(
-                              "$count Seats Layout",
-                              style: TextStyle(
-                                color: count == _totalSeats
-                                    ? kGoldBright
-                                    : Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ))
-                      .toList(),
-                ),
-              ],
-              IconButton(
-                icon: const Icon(Icons.power_settings_new,
-                    color: Colors.redAccent),
-                onPressed: () {
-                  _cleanupAndLeave();
-                  Navigator.pop(context);
-                },
-              ),
-            ],
-          ),
           body: SafeArea(
             child: Stack(
               key: _roomStackKey,
               children: [
-                Positioned(
-                  top: -60,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Container(
-                      height: 240,
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          colors: [
-                            kMintLive.withOpacity(0.14),
-                            kGoldBright.withOpacity(0.06),
-                            Colors.transparent,
-                          ],
-                          radius: 0.85,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 Column(
                   children: [
-
-_buildTopLuckyWinnerMarquee(),
-                    _buildPkScoreboard(),
-                    _buildMusicMiniBar(),
-                    Expanded(
-                      flex: 6,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final double areaW = constraints.maxWidth - 12.0;
-                          final double areaH = constraints.maxHeight - 8.0;
-
-                          final int goldenCount =
-                              min(_goldenSeatsCount, max(0, _totalSeats - 1));
-                          final int topRowCount = 1 + goldenCount;
-                          final int regularStart = topRowCount;
-                          final int regularCount =
-                              max(0, _totalSeats - regularStart);
-                          final int regularCols = _totalSeats <= 12 ? 4 : 6;
-                          final int regularRows =
-                              (regularCount / regularCols).ceil();
-                          final int totalVisualRows = 1 + regularRows;
-
-                          final double rowSpacing = 6.0;
-                          final double usableH =
-                              areaH - (rowSpacing * max(0, totalVisualRows - 1));
-                          final double dynamicCellH = usableH / totalVisualRows;
-
-                          final double nameFontSize =
-                              (dynamicCellH * 0.14).clamp(8.5, 13.0);
-                          final double badgeFontSize =
-                              (dynamicCellH * 0.115).clamp(7.5, 11.5);
-                          final double reservedLabelH =
-                              nameFontSize + badgeFontSize + 18.0;
-
-                          final int maxColsInAnyRow =
-                              max(regularCols, topRowCount);
-                          final double dynamicSeatDim = min(
-                            (dynamicCellH - reservedLabelH).clamp(24.0, 96.0),
-                            ((areaW / maxColsInAnyRow) * 0.70)
-                                .clamp(24.0, 96.0),
-                          );
-
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6.0, vertical: 4.0),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    // 1. Top Header Bar (Avatar + Title + ID + Share/Minimize/Exit)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(3, 3, 10, 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.35),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Expanded(
-                                  child: Row(
-                                    children: List.generate(topRowCount, (idx) {
-                                      return Expanded(
-                                        child: Center(
-                                          child: _buildSingleSeat(
-                                            index: idx,
-                                            seatDimension: dynamicSeatDim,
-                                            nameFontSize: nameFontSize,
-                                            badgeFontSize: badgeFontSize,
-                                          ),
-                                        ),
-                                      );
-                                    }),
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFF14110E),
+                                    border: Border.all(
+                                        color: kGoldBright, width: 1.5),
+                                  ),
+                                  child: const Center(
+                                    child: Text("👑",
+                                        style: TextStyle(fontSize: 16)),
                                   ),
                                 ),
-                                ...List.generate(regularRows, (r) {
-                                  return Expanded(
-                                    child: Padding(
-                                      padding:
-                                          const EdgeInsets.only(top: 4.0),
-                                      child: Row(
-                                        children:
-                                            List.generate(regularCols, (c) {
-
-final int seatIdx = regularStart +
-                                              (r * regularCols) +
-                                              c;
-                                          if (seatIdx >= _totalSeats) {
-                                            return const Expanded(
-                                                child: SizedBox.shrink());
-                                          }
-                                          return Expanded(
-                                            child: Center(
-                                              child: _buildSingleSeat(
-                                                index: seatIdx,
-                                                seatDimension: dynamicSeatDim,
-                                                nameFontSize: nameFontSize,
-                                                badgeFontSize: badgeFontSize,
-                                              ),
+                                const SizedBox(width: 7),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                              maxWidth: 120),
+                                          child: Text(
+                                            _liveRoomTitle,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
                                             ),
-                                          );
-                                        }),
+                                          ),
+                                        ),
+                                        if (_roomPassword != null) ...[
+                                          const SizedBox(width: 4),
+                                          const Icon(Icons.lock,
+                                              color: kGoldBright, size: 11),
+                                        ],
+                                      ],
+                                    ),
+                                    Text(
+                                      "ID:${widget.userNumericId > 0 ? widget.userNumericId : _myUid}",
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_pkData != null && _pkData!['active'] == true) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF991B1B),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: kGoldBright),
+                              ),
+                              child: const Text(
+                                "⚔️ PK",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(
+                                  text:
+                                      "Join my room: $_liveRoomTitle (${widget.roomId})"));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text("Room link copied!")),
+                              );
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.all(5),
+                              child: Icon(Icons.share_rounded,
+                                  color: Colors.white, size: 19),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: _minimizeRoom,
+                            child: const Padding(
+                              padding: EdgeInsets.all(5),
+                              child: Icon(Icons.check_box_outline_blank_rounded,
+                                  color: Colors.white, size: 19),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: () {
+                              _cleanupAndLeave();
+                              Navigator.pop(context);
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.all(5),
+                              child: Icon(Icons.close_rounded,
+                                  color: Colors.white, size: 20),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // 2. Sub-Header Pills (Coins Pill, Points/Flame Pill, Avatar + Count)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.35),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                  color: Colors.white.withOpacity(0.14),
+                                  width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.monetization_on,
+                                    color: kGoldBright, size: 13),
+                                const SizedBox(width: 4),
+                                Text(
+                                  "$_myCoins",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.chevron_right,
+                                    color: Colors.white54, size: 13),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.35),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                  color: Colors.white.withOpacity(0.14),
+                                  width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.local_fire_department_rounded,
+                                    color: Color(0xFFEC4899), size: 13),
+                                const SizedBox(width: 3),
+                                Text(
+                                  "$_myPoints",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.chevron_right,
+                                    color: Colors.white54, size: 13),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: _showRoomMembersSheet,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFF1F1710),
+                                    border: Border.all(
+                                        color: kGoldBright, width: 1.2),
+                                  ),
+                                  child: const Center(
+                                    child: Text("👑",
+                                        style: TextStyle(fontSize: 12)),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.42),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    "$onlineListeners",
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    if (_transientMarqueeBanner != null)
+                      _buildTopLuckyWinnerMarquee(),
+                    _buildPkScoreboard(),
+                    _buildMusicMiniBar(),
+
+                    // 3. 30-Seat Grid (6 columns x 5 rows matching screenshot)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8.0, vertical: 4.0),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: List.generate(rows, (r) {
+                            return Expanded(
+                              child: Row(
+                                children: List.generate(cols, (c) {
+                                  final int seatIdx = (r * cols) + c;
+                                  if (seatIdx >= displaySeatsCount) {
+                                    return const Expanded(
+                                        child: SizedBox.shrink());
+                                  }
+                                  return Expanded(
+                                    child: Center(
+                                      child: _buildSingleSeat(
+                                        index: seatIdx,
+                                        seatDimension: 42.0,
+                                        nameFontSize: 10.5,
+                                        badgeFontSize: 8.5,
                                       ),
                                     ),
                                   );
                                 }),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    if (!_isChatExpanded)
-                      GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _isChatExpanded = true;
-                          });
-                        },
-                        child: Container(
-                          margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                const Color(0xFF1F2B3E).withOpacity(0.92),
-                                const Color(0xFF111A28).withOpacity(0.92),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: kGoldBright.withOpacity(0.65),
-                              width: 1.0,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.campaign_rounded,
-                                  color: kGoldBright, size: 16),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  filteredMessages.isNotEmpty
-                                      ? "${filteredMessages.last.sender}: ${filteredMessages.last.message}"
-                                      : "Announcement: $announcementBody",
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
                               ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: kGoldBright.withOpacity(0.2),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(
-                                  Icons.keyboard_arrow_up_rounded,
-                                  color: kGoldBright,
-                                  size: 16,
-                                ),
-                              ),
-                            ],
-                          ),
+                            );
+                          }),
                         ),
                       ),
+                    ),
+
+                    // 4. Filter Tabs (All / Room / Chat) + Announcement + Chat + Right Task/Chest Stack
+                    SizedBox(
+                      height: 184,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8, bottom: 10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 5, horizontal: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withOpacity(0.35),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildChatFilterPill("All", 0),
+                                  _buildChatFilterPill("Room", 1),
+                                  _buildChatFilterPill("Chat", 2),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 8, right: 6),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  GestureDetector(
+                                    onTap: () {
+                                      setState(() {
+                                        _isChatExpanded = !_isChatExpanded;
+                                      });
+                                    },
+                                    child: Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(bottom: 6),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 11, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF231C16)
+                                            .withOpacity(0.82),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            "Announcement",
+                                            style: TextStyle(
+                                              color: Color(0xFFE0B468),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            announcementBody,
+                                            maxLines: 4,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11.5,
+                                              height: 1.28,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: ListView.builder(
+                                      controller: _chatScrollController,
+                                      reverse: true,
+                                      itemCount: filteredMessages.length,
+                                      itemBuilder: (context, index) {
+                                        final item = filteredMessages[
+                                            filteredMessages.length - 1 - index];
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 2.0),
+                                          child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black
+                                                    .withOpacity(0.38),
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 5,
+                                                        vertical: 1),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFF16A34A),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                    ),
+                                                    child: Text(
+                                                      "▲ $_myLevel",
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Flexible(
+                                                    child: Text(
+                                                      item.isSystem
+                                                          ? item.message
+                                                          : "${item.sender} ${item.message}",
+                                                      style: TextStyle(
+                                                        color: item.isSystem
+                                                            ? kGoldBright
+                                                            : Colors.white,
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding:
+                                const EdgeInsets.only(right: 10, bottom: 6),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                GestureDetector(
+                                  onTap: () {
+                                    setState(() {
+                                      _isChatExpanded = !_isChatExpanded;
+                                    });
+                                  },
+                                  child: Container(
+                                    width: 24,
+                                    height: 20,
+                                    margin: const EdgeInsets.only(bottom: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withOpacity(0.35),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      _isChatExpanded
+                                          ? Icons.keyboard_arrow_down_rounded
+                                          : Icons.keyboard_arrow_up_rounded,
+                                      color: Colors.white70,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: _openRoomToolsMenu,
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      color: const Color(0xFF15803D)
+                                          .withOpacity(0.45),
+                                      border: Border.all(
+                                          color: Colors.white24, width: 1),
+                                    ),
+                                    child: const Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text("💵",
+                                            style: TextStyle(
+                                                fontSize: 18, height: 1.05)),
+                                        Text(
+                                          "Task",
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 8,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                GestureDetector(
+                                  onTap: _showMiniGamesSheet,
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      color: const Color(0xFF9A3412)
+                                          .withOpacity(0.45),
+                                      border: Border.all(
+                                          color: Colors.white24, width: 1),
+                                    ),
+                                    child: const Center(
+                                      child: Text("🧰",
+                                          style: TextStyle(fontSize: 20)),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                GestureDetector(
+                                  onTap: _showMiniGamesSheet,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withOpacity(0.45),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      "•••",
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 9,
+                                        letterSpacing: 1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // 5. Bottom Action Dock
                     _buildBottomActionDock(),
                   ],
                 ),
+
                 if (_entryBannerText != null)
                   Positioned(
                     bottom: 66,
@@ -5664,87 +5888,21 @@ final int seatIdx = regularStart +
                       child: SlideTransition(
                         position: _entryMarqueeAnimation,
                         child: Center(
-                          child: Transform(
-                            alignment: Alignment.center,
-                            transform: Matrix4.identity()
-                              ..setEntry(3, 2, 0.0015)
-                              ..rotateX(-0.08),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 18, vertical: 8),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    Color(0xFF3E2405),
-                                    Color(0xFF8A560B),
-                                    Color(0xFF2B1803),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                borderRadius: BorderRadius.circular(24),
-                                border: Border.all(
-                                    color: const Color(0xFFFFE57F), width: 1.8),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: kGoldBright.withOpacity(0.55),
-                                    blurRadius: 14,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                  const BoxShadow(
-                                    color: Colors.black87,
-                                    blurRadius: 6,
-                                    offset: Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        colors: [
-                                          Color(0xFFFFD700),
-                                          Color(0xFFFF8F00)
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      _entryBannerLevel,
-                                      style: const TextStyle(
-                                        color: Colors.black,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    "✨ $_entryBannerText ✨",
-                                    style: const TextStyle(
-                                      color: Color(0xFFFFE57F),
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 14,
-                                      letterSpacing: 0.4,
-                                      shadows: [
-                                        Shadow(
-                                          color: Color(0xFF5D3A00),
-                                          offset: Offset(0, 2.5),
-                                          blurRadius: 1,
-                                        ),
-                                        Shadow(
-                                          color: Colors.black,
-                                          offset: Offset(0, 3.5),
-                                          blurRadius: 4,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2B1803).withOpacity(0.92),
+                              borderRadius: BorderRadius.circular(20),
+                              border:
+                                  Border.all(color: kGoldBright, width: 1.5),
+                            ),
+                            child: Text(
+                              "[$_entryBannerLevel] $_entryBannerText",
+                              style: const TextStyle(
+                                color: kGoldBright,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13,
                               ),
                             ),
                           ),
@@ -5752,52 +5910,33 @@ final int seatIdx = regularStart +
                       ),
                     ),
                   ),
+
                 if (_luckyWinToast != null)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: Center(
                         child: Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 24),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 22, vertical: 14),
+                              horizontal: 20, vertical: 12),
                           decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.84),
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                                color: const Color(0xFFFF1744), width: 2.2),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFFF1744).withOpacity(0.65),
-                                blurRadius: 22,
-                                spreadRadius: 3,
-                              ),
-                            ],
+                            color: Colors.black.withOpacity(0.85),
+                            borderRadius: BorderRadius.circular(20),
+                            border:
+                                Border.all(color: kGoldBright, width: 2.0),
                           ),
                           child: Text(
                             _luckyWinToast!,
-                            textAlign: TextAlign.center,
                             style: const TextStyle(
-                              color: Color(0xFFFF1744),
+                              color: kGoldBright,
                               fontWeight: FontWeight.w900,
-                              fontSize: 20,
-                              letterSpacing: 0.6,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black,
-                                  blurRadius: 6,
-                                  offset: Offset(0, 2),
-                                ),
-                                Shadow(
-                                  color: Color(0xFFFFD700),
-                                  blurRadius: 10,
-                                ),
-                              ],
+                              fontSize: 18,
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
+
                 if (_activeRedPacket != null)
                   Positioned(
                     right: 14,
@@ -5812,23 +5951,16 @@ final int seatIdx = regularStart +
                           ),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: kGoldBright, width: 1.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.redAccent.withOpacity(0.5),
-                              blurRadius: 10,
-                            ),
-                          ],
                         ),
                         child: const Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text("🧧", style: TextStyle(fontSize: 24)),
-                            SizedBox(height: 2),
+                            Text("🧧", style: TextStyle(fontSize: 22)),
                             Text(
                               "Grab",
                               style: TextStyle(
                                 color: kGoldBright,
-                                fontSize: 10.5,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
@@ -5837,6 +5969,7 @@ final int seatIdx = regularStart +
                       ),
                     ),
                   ),
+
                 if (_showComboButton)
                   Positioned(
                     right: 16,
@@ -5846,21 +5979,14 @@ final int seatIdx = regularStart +
                       child: GestureDetector(
                         onTap: _onComboTapped,
                         child: Container(
-                          width: 62,
-                          height: 62,
+                          width: 60,
+                          height: 60,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: const RadialGradient(
                               colors: [Color(0xFFFFF59D), Color(0xFFF59E0B)],
                             ),
-                            border: Border.all(color: Colors.white, width: 2.2),
-                            boxShadow: [
-                              BoxShadow(
-                                color: kGoldBright.withOpacity(0.75),
-                                blurRadius: 14,
-                              ),
-
-],
+                            border: Border.all(color: Colors.white, width: 2.0),
                           ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -5869,7 +5995,7 @@ final int seatIdx = regularStart +
                                 "COMBO",
                                 style: TextStyle(
                                   color: Colors.black,
-                                  fontSize: 9.5,
+                                  fontSize: 9,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
@@ -5877,7 +6003,7 @@ final int seatIdx = regularStart +
                                 "x$_comboCount",
                                 style: const TextStyle(
                                   color: Color(0xFF7C2D12),
-                                  fontSize: 14,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
@@ -5887,6 +6013,7 @@ final int seatIdx = regularStart +
                       ),
                     ),
                   ),
+
                 ..._activeFlyingGifts.map((fg) {
                   return AnimatedBuilder(
                     key: ValueKey(fg.id),
@@ -5915,228 +6042,23 @@ final int seatIdx = regularStart +
                       );
                     },
                     child: fg.imageAsset.isNotEmpty
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Image.asset(
-                              fg.imageAsset,
-                              width: 56,
-                              height: 56,
-                              fit: BoxFit.contain,
-                              errorBuilder: (ctx, err, stack) => Text(
-                                fg.icon,
-                                style: const TextStyle(fontSize: 38),
-                              ),
+                        ? Image.asset(
+                            fg.imageAsset,
+                            width: 54,
+                            height: 54,
+                            fit: BoxFit.contain,
+                            errorBuilder: (ctx, err, stack) => Text(
+                              fg.icon,
+                              style: const TextStyle(fontSize: 36),
                             ),
                           )
                         : Text(
                             fg.icon,
-                            style: const TextStyle(fontSize: 38),
+                            style: const TextStyle(fontSize: 36),
                           ),
                   );
                 }),
-                if (_isChatExpanded)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 36,
-                    bottom: 58,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 10),
-                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0A1422).withOpacity(0.95),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: kGoldBright.withOpacity(0.75),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.65),
-                            blurRadius: 18,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _buildChatFilterPill("All", 0),
-                              _buildChatFilterPill("Room", 1),
-                              _buildChatFilterPill("Chat", 2),
-                              const Spacer(),
-                              GestureDetector(
-                                onTap: () {
-                                  setState(() {
-                                    _isChatExpanded = false;
-                                  });
-                                },
-                                child: Container(
-                                  width: 44,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: kGoldBright,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    color: Colors.black,
-                                    size: 20,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _isChatExpanded = false;
-                                });
-                              },
-                              child: ListView.builder(
-                                controller: _chatScrollController,
-                                physics: const BouncingScrollPhysics(),
-                                padding: const EdgeInsets.only(bottom: 8),
-                                itemCount: filteredMessages.length + 1,
-                                itemBuilder: (context, index) {
-                                  if (index == 0) {
-                                    return Container(
-                                      margin: const EdgeInsets.only(bottom: 8),
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFF281D12),
-                                            Color(0xFF141E2E),
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: kGoldBright.withOpacity(0.8),
-                                          width: 1.1,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              const Icon(
-                                                  Icons.campaign_rounded,
-                                                  color: kGoldBright,
-                                                  size: 16),
-                                              const SizedBox(width: 5),
-                                              const Text(
-                                                "Announcement",
-                                                style: TextStyle(
-                                                  color: kGoldBright,
-                                                  fontWeight: FontWeight.w900,
-                                                  fontSize: 12.5,
-                                                ),
-                                              ),
-                                              const Spacer(),
-                                              Text(
-                                                "ID ${widget.roomId}",
-                                                style: const TextStyle(
-                                                  color: Colors.white54,
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            announcementBody,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 12.5,
-                                              height: 1.35,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  }
 
-                                  final item = filteredMessages[index - 1];
-                                  return Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Container(
-                                      margin: const EdgeInsets.symmetric(
-                                          vertical: 3.0),
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 11.0, vertical: 6.0),
-                                      decoration: BoxDecoration(
-                                        color: item.isSystem
-                                            ? const Color(0xFF281F12)
-                                                .withOpacity(0.92)
-                                            : Colors.white.withOpacity(0.10),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: item.isSystem
-                                              ? kGoldBright.withOpacity(0.75)
-                                              : Colors.white.withOpacity(0.16),
-                                          width: 0.9,
-                                        ),
-                                      ),
-                                      child: RichText(
-                                        text: TextSpan(
-                                          children: [
-                                            if (item.isSystem)
-                                              const WidgetSpan(
-                                                child: Padding(
-                                                  padding: EdgeInsets.only(
-                                                      right: 4.0),
-                                                  child: Icon(
-                                                    Icons.campaign,
-                                                    color: kGoldBright,
-                                                    size: 13.5,
-                                                  ),
-                                                ),
-                                              ),
-                                            TextSpan(
-                                              text: "${item.sender}: ",
-                                              style: TextStyle(
-                                                color: item.isSystem
-                                                    ? kGoldBright
-                                                    : kMintLive,
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 12.5,
-                                              ),
-                                            ),
-                                            TextSpan(
-                                              text: item.message,
-                                              style: TextStyle(
-                                                color: item.isSystem
-                                                    ? const Color(0xFFFFF3D1)
-                                                    : Colors.white,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 12.5,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 FullscreenGiftAnimator(
                   giftStream: _fullscreenAnimStreamController.stream,
                 ),
