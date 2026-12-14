@@ -1357,203 +1357,242 @@ controller: blueCtrl,
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFF130F26),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        color: Color(0xFF141414),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        border: Border(
+          top: BorderSide(color: Colors.white12, width: 1.0),
+        ),
       ),
-      padding: const EdgeInsets.only(top: 14, bottom: 24, left: 16, right: 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 38,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white24,
-              borderRadius: BorderRadius.circular(2),
+      padding: const EdgeInsets.only(top: 12, bottom: 24, left: 16, right: 16),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            "Room Games & Tools",
-            style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 20),
-          GridView.count(
-            crossAxisCount: 4,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 10,
-            children: [
-              _buildToolItem(
-                icon: Icons.casino,
-                label: "Dragon Tiger",
-                iconColor: const Color(0xFFFFD700),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  DragonTigerSheet.show(
-                    nav.context,
-                    roomId: roomId,
-                    userName: userName,
-                  );
-                },
+            const SizedBox(height: 12),
+            const Text(
+              "Basic Tools",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
               ),
-              _buildToolItem(
-                icon: isVoiceOn ? Icons.volume_up : Icons.volume_off,
-                label: isVoiceOn ? "Voice Off" : "Voice On",
-                iconColor: isVoiceOn ? const Color(0xFF00E5FF) : Colors.redAccent,
-                onTap: () {
-                  onToggleVoice();
-                  Navigator.pop(context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.send_outlined,
-                label: "Share",
-                iconColor: Colors.white,
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  _showShareSheet(nav.context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.music_note,
-                label: "Music",
-                iconColor: const Color(0xFFFF4081),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  _showMusicSheet(nav.context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.settings,
-                label: "Room Settings",
-                iconColor: const Color(0xFFFFD700),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (ctx) => RoomSettingsScreen(
-                        roomId: roomId,
-                        currentRoomTitle: roomTitle,
+            ),
+            const SizedBox(height: 18),
+            GridView.count(
+              crossAxisCount: 4,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 8,
+              childAspectRatio: 0.92,
+              children: [
+                _buildToolItem(
+                  icon: isVoiceOn
+                      ? Icons.volume_up_outlined
+                      : Icons.volume_off_outlined,
+                  label: isVoiceOn ? "Voice On" : "Voice Off",
+                  iconColor: Colors.white,
+                  onTap: () {
+                    onToggleVoice();
+                    Navigator.pop(context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.share_outlined,
+                  label: "Share",
+                  iconColor: Colors.white,
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    _showShareSheet(nav.context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.music_note_outlined,
+                  label: "music",
+                  iconColor: musicData?['isPlaying'] == true
+                      ? const Color(0xFF1ED7B5)
+                      : Colors.white,
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    _showMusicSheet(nav.context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.settings_outlined,
+                  label: "Room Settings",
+                  iconColor: Colors.white,
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (ctx) => RoomSettingsScreen(
+                          roomId: roomId,
+                          currentRoomTitle: roomTitle,
+                        ),
                       ),
-                    ),
-                  );
-                },
-              ),
-              _buildToolItem(
-
-icon: Icons.people_outline,
-                label: "Room Admin",
-                iconColor: const Color(0xFF00E5FF),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  if (!_canManageRoom) {
-                    ScaffoldMessenger.of(nav.context).showSnackBar(
-                      const SnackBar(content: Text("Only Host or Admins can manage admins")),
                     );
-                    return;
-                  }
-                  _showAdminManagementSheet(nav.context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.lock_outline,
-                label: "Set Password",
-                iconColor: const Color(0xFFFFD700),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  if (!_canManageRoom) {
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.person_outline_rounded,
+                  label: "Room Admin",
+                  iconColor: Colors.white,
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    if (!_canManageRoom) {
+                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                        const SnackBar(
+                            content:
+                                Text("Only Host or Admins can manage admins")),
+                      );
+                      return;
+                    }
+                    _showAdminManagementSheet(nav.context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.lock_outline_rounded,
+                  label: "Set Password",
+                  iconColor: Colors.white,
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    if (!_canManageRoom) {
+                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                        const SnackBar(
+                            content:
+                                Text("Only Host or Admins can set password")),
+                      );
+                      return;
+                    }
+                    _showSetPasswordDialog(nav.context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.mic_none_rounded,
+                  label: "Open all mic",
+                  iconColor:
+                      !isAllMicClosed ? const Color(0xFF1ED7B5) : Colors.white,
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    if (!_canManageRoom) {
+                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                "Only Host or Admins can open all mics")),
+                      );
+                      return;
+                    }
+                    _setAllMicsState(nav.context, false);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.mic_off_outlined,
+                  label: "Close all mic",
+                  iconColor:
+                      isAllMicClosed ? Colors.redAccent : Colors.white,
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    if (!_canManageRoom) {
+                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                "Only Host or Admins can close all mics")),
+                      );
+                      return;
+                    }
+                    _setAllMicsState(nav.context, true);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.redeem_rounded,
+                  label: "Red Packet",
+                  iconColor: const Color(0xFFEF4444),
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    _showRedPacketSheet(nav.context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.backpack_rounded,
+                  label: "Backpack",
+                  iconColor: const Color(0xFFF59E0B),
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    _showBackpackSheet(nav.context);
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.auto_awesome_rounded,
+                  label: "Effect Setting",
+                  iconColor: const Color(0xFFA855F7),
+                  onTap: () async {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    final roomRef = FirebaseFirestore.instance
+                        .collection('rooms')
+                        .doc(roomId);
+                    final snap = await roomRef.get();
+                    final cur =
+                        (snap.data()?['giftEffectsEnabled'] as bool?) ?? true;
+                    final next = !cur;
+                    await roomRef.set(
+                        {'giftEffectsEnabled': next}, SetOptions(merge: true));
                     ScaffoldMessenger.of(nav.context).showSnackBar(
-                      const SnackBar(content: Text("Only Host or Admins can set password")),
+                      SnackBar(
+                        content: Text(next
+                            ? "Gift Effects: ON ✨"
+                            : "Gift Effects: OFF"),
+                      ),
                     );
-                    return;
-                  }
-                  _showSetPasswordDialog(nav.context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.mic,
-                label: "Open all mic",
-                iconColor: const Color(0xFF00E676),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  if (!_canManageRoom) {
-                    ScaffoldMessenger.of(nav.context).showSnackBar(
-                      const SnackBar(content: Text("Only Host or Admins can open all mics")),
-                    );
-                    return;
-                  }
-                  _setAllMicsState(nav.context, false);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.mic_off,
-                label: "Close all mic",
-                iconColor: Colors.redAccent,
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  if (!_canManageRoom) {
-                    ScaffoldMessenger.of(nav.context).showSnackBar(
-                      const SnackBar(content: Text("Only Host or Admins can close all mics")),
-                    );
-                    return;
-                  }
-                  _setAllMicsState(nav.context, true);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.mail_outline,
-                label: "Red Packet",
-                iconColor: Colors.redAccent,
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  _showRedPacketSheet(nav.context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.work_outline,
-                label: "Backpack",
-                iconColor: const Color(0xFFFFB300),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  _showBackpackSheet(nav.context);
-                },
-              ),
-              _buildToolItem(
-                icon: Icons.sports_mma,
-                label: "PK",
-                iconColor: const Color(0xFF2979FF),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  if (!_canManageRoom) {
-                    ScaffoldMessenger.of(nav.context).showSnackBar(
-                      const SnackBar(content: Text("Only Host or Admins can manage PK")),
-                    );
-                    return;
-                  }
-                  _showPkSheet(nav.context);
-                },
-              ),
-            ],
-          ),
-        ],
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.bolt_rounded,
+                  label: "PK",
+                  iconColor: pkData?['active'] == true
+                      ? Colors.redAccent
+                      : const Color(0xFF38BDF8),
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    if (!_canManageRoom) {
+                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                        const SnackBar(
+                            content:
+                                Text("Only Host or Admins can manage PK")),
+                      );
+                      return;
+                    }
+                    _showPkSheet(nav.context);
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-Widget _buildToolItem({
+  Widget _buildToolItem({
     required IconData icon,
     required String label,
     required Color iconColor,
@@ -1566,17 +1605,22 @@ Widget _buildToolItem({
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white.withOpacity(0.06),
+              borderRadius: BorderRadius.circular(14),
+              color: Colors.white.withOpacity(0.08),
             ),
-            child: Icon(icon, color: iconColor, size: 22),
+            child: Icon(icon, color: iconColor, size: 23),
           ),
           const SizedBox(height: 6),
           Text(
             label,
-            style: const TextStyle(color: Colors.white70, fontSize: 10),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+            ),
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
