@@ -12,6 +12,15 @@ class _PlayingCard {
 
   bool get isRed => suit == '♥' || suit == '♦';
 
+  Map<String, dynamic> toMap() => {'rank': rank, 'suit': suit};
+
+  factory _PlayingCard.fromMap(Map<String, dynamic> map) {
+    return _PlayingCard(
+      rank: (map['rank'] as num?)?.toInt() ?? 2,
+      suit: (map['suit'] ?? '♠').toString(),
+    );
+  }
+
   String get rankLabel {
     switch (rank) {
       case 14:
@@ -111,6 +120,7 @@ class RoyalBattleSheet extends StatefulWidget {
 
 class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     with TickerProviderStateMixin {
+  static const String _gameDocPath = 'games/royal_battle_live';
   static const Color kGoldBright = Color(0xFFFFD700);
   static const Color kGoldLight = Color(0xFFFEF08A);
   static const Color kGoldDeep = Color(0xFFB45309);
@@ -134,19 +144,24 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
   final Random _random = Random();
   StreamSubscription? _walletSub;
-  Timer? _roundTimer;
-  Timer? _botBetTimer;
+  StreamSubscription<DocumentSnapshot>? _gameSub;
+  Timer? _clockTimer;
+  Timer? _bannerTimer;
+  DateTime? _phaseEndTime;
   late AnimationController _winPulseCtrl;
 
+  int _roundNo = 101;
+  String _phase = 'BETTING'; // 'BETTING' (20s) or 'REVEAL' (15s)
+  int _secondsLeft = 20;
   int _userCoins = 0;
   int _selectedChipIndex = 0;
-  int _secondsLeft = 15;
   bool _soundOn = true;
   bool _isStartingBanner = true;
-  bool _isRevealing = false;
+  bool _isShowBanner = false;
   int _revealedCardCount = 0;
   bool _showResultSummary = false;
-  bool _isPlacingBet = false;
+  bool _isSettlingRound = false;
+  int _settledRoundNo = -1;
 
   final Map<String, int> _myBets = {
     'blue': 0,
@@ -192,11 +207,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
   final List<String> _history = ['B', 'R', 'B', 'B', 'R', 'B', 'R', 'R', 'B', 'R'];
 
-  List<Map<String, dynamic>> _topWinners = [
-    {"name": "👑King_Abebe", "win": 385000},
-    {"name": "✨Queen_Sara", "win": 210000},
-    {"name": "💎VIP_Kedir", "win": 125000},
-  ];
+  List<Map<String, dynamic>> _topWinners = [];
 
   @override
   void initState() {
@@ -205,17 +216,37 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       vsync: this,
       duration: const Duration(milliseconds: 600),
     )..repeat(reverse: true);
+    _phaseEndTime = DateTime.now().add(const Duration(seconds: 20));
     _listenToWallet();
-    _startNewRound();
+    _initSharedMultiplayerTable();
+    _ensureTickerRunning();
+    _flashBanner(isStart: true);
   }
 
   @override
   void dispose() {
     _walletSub?.cancel();
-    _roundTimer?.cancel();
-    _botBetTimer?.cancel();
+    _gameSub?.cancel();
+    _clockTimer?.cancel();
+    _bannerTimer?.cancel();
     _winPulseCtrl.dispose();
     super.dispose();
+  }
+
+  void _flashBanner({required bool isStart}) {
+    _bannerTimer?.cancel();
+    setState(() {
+      _isStartingBanner = isStart;
+      _isShowBanner = !isStart;
+    });
+    _bannerTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() {
+          _isStartingBanner = false;
+          _isShowBanner = false;
+        });
+      }
+    });
   }
 
   Future<void> _playSound({bool heavy = false}) async {
@@ -246,65 +277,228 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     });
   }
 
-  void _startNewRound() {
-    _roundTimer?.cancel();
-    _botBetTimer?.cancel();
-
-    setState(() {
-      _secondsLeft = 15;
-      _isStartingBanner = true;
-      _isRevealing = false;
-      _revealedCardCount = 0;
-      _showResultSummary = false;
-      _winnerSide = '';
-      _winningZones = [];
-      _lastRoundWinCoins = 0;
-      _lastRoundTotalBet = 0;
-      _blueCards = [];
-      _redCards = [];
-      _blueEval = null;
-      _redEval = null;
-      _flyingChips.clear();
-
-      for (final k in _myBets.keys) {
-        _myBets[k] = 0;
-        _totalPoolBets[k] = (2 + _random.nextInt(8)) * 100;
-        _zoneChips[k]!.clear();
-      }
-    });
-
-    Future.delayed(const Duration(milliseconds: 1400), () {
-      if (mounted) {
-        setState(() => _isStartingBanner = false);
-      }
-    });
-
-    _botBetTimer = Timer.periodic(const Duration(milliseconds: 1100), (_) {
-      if (!mounted || _isRevealing) return;
-      final keys = _totalPoolBets.keys.toList();
-      final pick = keys[_random.nextInt(keys.length)];
-      final addAmt = [100, 1000, 1000, 10000][_random.nextInt(4)];
-      setState(() {
-        _totalPoolBets[pick] = (_totalPoolBets[pick] ?? 0) + addAmt;
-      });
-      _spawnChipFly(pick, addAmt, fromBot: true);
-    });
-
-    _roundTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (_secondsLeft > 1) {
-        setState(() {
-          _secondsLeft -= 1;
+  Future<void> _initSharedMultiplayerTable() async {
+    final docRef = FirebaseFirestore.instance.doc(_gameDocPath);
+    try {
+      final snap = await docRef.get();
+      if (!snap.exists) {
+        await docRef.set({
+          'roundNo': 101,
+          'phase': 'BETTING',
+          'pools': {
+            'blue': 0,
+            'red': 0,
+            'pair': 0,
+            'color': 0,
+            'sequence': 0,
+            'pure_seq': 0,
+            'set': 0,
+          },
+          'history': ['B', 'R', 'B', 'B', 'R', 'B', 'R', 'R', 'B', 'R'],
+          'topWinners': [],
+          'phaseEndsAt': Timestamp.fromDate(
+              DateTime.now().add(const Duration(seconds: 20))),
         });
-      } else {
-        timer.cancel();
-        _botBetTimer?.cancel();
-        _revealRoundOutcome();
+      }
+    } catch (_) {}
+
+    _gameSub = docRef.snapshots().listen((snap) {
+      if (!mounted || !snap.exists || snap.data() == null) return;
+      final data = snap.data()!;
+      final int incomingRound = (data['roundNo'] as num?)?.toInt() ?? _roundNo;
+      final String incomingPhase = (data['phase'] ?? 'BETTING').toString();
+      final Timestamp? endTs = data['phaseEndsAt'] as Timestamp?;
+      final Map incomingPools =
+          (data['pools'] is Map) ? data['pools'] as Map : {};
+      final List incomingHistory = (data['history'] is List)
+          ? data['history'] as List
+          : ['B', 'R', 'B', 'B', 'R', 'B', 'R', 'R', 'B', 'R'];
+
+      final bool isNewRound = incomingRound != _roundNo;
+      final bool enteringReveal =
+          _phase != 'REVEAL' && incomingPhase == 'REVEAL';
+
+      // Animate real human players' incoming bets on zones
+      if (incomingPhase == 'BETTING' && !isNewRound) {
+        for (final k in _totalPoolBets.keys) {
+          final int newPoolVal = (incomingPools[k] as num?)?.toInt() ?? 0;
+          final int oldPoolVal = _totalPoolBets[k] ?? 0;
+          if (newPoolVal > oldPoolVal) {
+            final int diff = newPoolVal - oldPoolVal;
+            _spawnChipFly(k, diff, fromOtherPlayer: true);
+          }
+        }
+      }
+
+      List<_PlayingCard> parsedBlue = [];
+      List<_PlayingCard> parsedRed = [];
+      if (incomingPhase == 'REVEAL') {
+        if (data['blueCards'] is List) {
+          parsedBlue = (data['blueCards'] as List)
+              .map((e) =>
+                  _PlayingCard.fromMap(Map<String, dynamic>.from(e as Map)))
+              .toList();
+        }
+        if (data['redCards'] is List) {
+          parsedRed = (data['redCards'] as List)
+              .map((e) =>
+                  _PlayingCard.fromMap(Map<String, dynamic>.from(e as Map)))
+              .toList();
+        }
+      }
+
+      final DateTime resolvedEnd = endTs?.toDate() ??
+          DateTime.now()
+              .add(Duration(seconds: incomingPhase == 'BETTING' ? 20 : 15));
+
+      setState(() {
+        _roundNo = incomingRound;
+        _phase = incomingPhase;
+        _phaseEndTime = resolvedEnd;
+        _secondsLeft =
+            max(0, resolvedEnd.difference(DateTime.now()).inSeconds);
+        _history
+          ..clear()
+          ..addAll(incomingHistory.map((e) => e.toString()));
+
+        if (data['topWinners'] is List) {
+          _topWinners = (data['topWinners'] as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        }
+
+        for (final k in _totalPoolBets.keys) {
+          final int poolV = (incomingPools[k] as num?)?.toInt() ?? 0;
+          if (isNewRound) {
+            _myBets[k] = 0;
+            _totalPoolBets[k] = poolV;
+            _zoneChips[k]!.clear();
+          } else if (poolV >= (_totalPoolBets[k] ?? 0)) {
+            _totalPoolBets[k] = poolV;
+          }
+        }
+
+        if (isNewRound) {
+          _revealedCardCount = 0;
+          _showResultSummary = false;
+          _winnerSide = '';
+          _winningZones = [];
+          _lastRoundWinCoins = 0;
+          _lastRoundTotalBet = 0;
+          _blueCards = [];
+          _redCards = [];
+          _blueEval = null;
+          _redEval = null;
+          _flyingChips.clear();
+        }
+      });
+
+      if (isNewRound && incomingPhase == 'BETTING') {
+        _flashBanner(isStart: true);
+      }
+
+      if (enteringReveal &&
+          parsedBlue.length == 3 &&
+          parsedRed.length == 3) {
+        _runRevealSequence(
+          blue: parsedBlue,
+          red: parsedRed,
+          winSide: (data['winnerSide'] ?? 'BLUE').toString(),
+          roundNo: incomingRound,
+        );
       }
     });
   }
 
-  void _spawnChipFly(String zone, int value, {bool fromBot = false}) {
+  void _ensureTickerRunning() {
+    if (_clockTimer != null && _clockTimer!.isActive) return;
+    _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted) return;
+      final end = _phaseEndTime;
+      if (end == null) return;
+      final int remMs = end.difference(DateTime.now()).inMilliseconds;
+      if (remMs > 0) {
+        final int sec = (remMs / 1000).ceil();
+        if (_secondsLeft != sec) {
+          setState(() => _secondsLeft = sec);
+        }
+      } else {
+        _advanceSharedPhase();
+      }
+    });
+  }
+
+  Future<void> _advanceSharedPhase() async {
+    if (_isSettlingRound) return;
+    _isSettlingRound = true;
+    final docRef = FirebaseFirestore.instance.doc(_gameDocPath);
+
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(docRef);
+        if (!snap.exists) return;
+        final data = snap.data() as Map<String, dynamic>;
+        final String curPhase = (data['phase'] ?? 'BETTING').toString();
+        final Timestamp? endTs = data['phaseEndsAt'] as Timestamp?;
+        if (endTs != null && endTs.toDate().isAfter(DateTime.now())) {
+          return;
+        }
+
+        final int curRound = (data['roundNo'] as num?)?.toInt() ?? 101;
+
+        if (curPhase == 'BETTING') {
+          final deck = _buildShuffledDeck();
+          final blue = [deck[0], deck[1], deck[2]];
+          final red = [deck[3], deck[4], deck[5]];
+          final bEval = _evaluateThreeCardHand(blue);
+          final rEval = _evaluateThreeCardHand(red);
+          final int cmp = _compareHands(bEval, rEval);
+          final String winSide = cmp >= 0 ? 'BLUE' : 'RED';
+
+          final List hist = List.of((data['history'] as List?) ?? []);
+          hist.insert(0, winSide == 'BLUE' ? 'B' : 'R');
+          if (hist.length > 14) hist.removeLast();
+
+          tx.update(docRef, {
+            'phase': 'REVEAL',
+            'blueCards': blue.map((c) => c.toMap()).toList(),
+            'redCards': red.map((c) => c.toMap()).toList(),
+            'winnerSide': winSide,
+            'history': hist,
+            'topWinners': [],
+            'phaseEndsAt': Timestamp.fromDate(
+                DateTime.now().add(const Duration(seconds: 15))),
+          });
+        } else {
+          tx.set(docRef, {
+            'roundNo': curRound + 1,
+            'phase': 'BETTING',
+            'pools': {
+              'blue': 0,
+              'red': 0,
+              'pair': 0,
+              'color': 0,
+              'sequence': 0,
+              'pure_seq': 0,
+              'set': 0,
+            },
+            'blueCards': [],
+            'redCards': [],
+            'winnerSide': '',
+            'history': data['history'] ?? ['B', 'R'],
+            'topWinners': [],
+            'phaseEndsAt': Timestamp.fromDate(
+                DateTime.now().add(const Duration(seconds: 20))),
+          });
+        }
+      });
+    } catch (_) {
+    } finally {
+      _isSettlingRound = false;
+    }
+  }
+
+  void _spawnChipFly(String zone, int value, {bool fromOtherPlayer = false}) {
     if (!mounted) return;
     _flySeq++;
     final int id = _flySeq;
@@ -326,7 +520,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
     double startX = -0.25 + (_selectedChipIndex * 0.22);
     double startY = 0.88;
-    if (fromBot) {
+    if (fromOtherPlayer) {
       startX = _random.nextBool() ? -0.92 : 0.92;
       startY = -0.2;
     }
@@ -342,7 +536,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       ));
     });
 
-    Future.delayed(const Duration(milliseconds: 280), () {
+    Future.delayed(const Duration(milliseconds: 240), () {
       if (!mounted) return;
       setState(() {
         _flyingChips.removeWhere((c) => c.id == id);
@@ -352,19 +546,18 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           dx: (_random.nextDouble() * 34) - 17,
           dy: (_random.nextDouble() * 14) - 7,
         ));
-        if (list.length > 18) {
+        if (list.length > 22) {
           list.removeAt(0);
         }
       });
     });
   }
 
-  Future<void> _placeBet(String zone) async {
-    if (_isRevealing) {
+  void _placeBet(String zone) {
+    if (_phase != 'BETTING') {
       _showToast("Round is revealing cards. Wait for next round!");
       return;
     }
-    if (_isPlacingBet) return;
 
     final int chipAmount = _chips[_selectedChipIndex];
     if (_userCoins < chipAmount) {
@@ -372,41 +565,26 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       return;
     }
 
-    _isPlacingBet = true;
+    // 1. Instant 0ms local update (zero lag when tapping repeatedly)
     _playSound();
-    _spawnChipFly(zone, chipAmount, fromBot: false);
+    _spawnChipFly(zone, chipAmount, fromOtherPlayer: false);
 
-    try {
-      if (!widget.userUid.startsWith('guest_')) {
-        final userRef =
-            FirebaseFirestore.instance.collection('users').doc(widget.userUid);
-        await FirebaseFirestore.instance.runTransaction((tx) async {
-          final snap = await tx.get(userRef);
-          final cur = (snap.data()?['coins'] as num?)?.toInt() ?? 0;
-          if (cur < chipAmount) {
-            throw Exception("Insufficient coins");
-          }
-          tx.update(userRef, {
-            'coins': FieldValue.increment(-chipAmount),
-          });
-        });
-      } else {
-        setState(() {
-          _userCoins -= chipAmount;
-        });
-      }
+    setState(() {
+      _userCoins -= chipAmount;
+      _myBets[zone] = (_myBets[zone] ?? 0) + chipAmount;
+      _totalPoolBets[zone] = (_totalPoolBets[zone] ?? 0) + chipAmount;
+    });
 
-      if (mounted) {
-        setState(() {
-          _myBets[zone] = (_myBets[zone] ?? 0) + chipAmount;
-          _totalPoolBets[zone] = (_totalPoolBets[zone] ?? 0) + chipAmount;
-        });
-      }
-    } catch (_) {
-      _showToast("Bet could not be placed.");
-    } finally {
-      _isPlacingBet = false;
+    // 2. Sync to Firestore wallet & shared room pool in background
+    if (!widget.userUid.startsWith('guest_')) {
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.userUid)
+          .update({'coins': FieldValue.increment(-chipAmount)}).catchError((_) {});
     }
+    FirebaseFirestore.instance.doc(_gameDocPath).set({
+      'pools': {zone: FieldValue.increment(chipAmount)}
+    }, SetOptions(merge: true)).catchError((_) {});
   }
 
   List<_PlayingCard> _buildShuffledDeck() {
@@ -471,15 +649,14 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     return 0;
   }
 
-  Future<void> _revealRoundOutcome() async {
-    final deck = _buildShuffledDeck();
-    final blue = [deck[0], deck[1], deck[2]];
-    final red = [deck[3], deck[4], deck[5]];
-
+  Future<void> _runRevealSequence({
+    required List<_PlayingCard> blue,
+    required List<_PlayingCard> red,
+    required String winSide,
+    required int roundNo,
+  }) async {
     final bEval = _evaluateThreeCardHand(blue);
     final rEval = _evaluateThreeCardHand(red);
-    final int cmp = _compareHands(bEval, rEval);
-    final String winSide = cmp >= 0 ? 'BLUE' : 'RED';
     final _HandEval winningHandEval = winSide == 'BLUE' ? bEval : rEval;
 
     final List<String> winZones = [winSide.toLowerCase()];
@@ -498,9 +675,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       }
     }
 
+    _flashBanner(isStart: false);
+
     if (mounted) {
       setState(() {
-        _isRevealing = true;
         _revealedCardCount = 1;
         _blueCards = blue;
         _redCards = red;
@@ -514,25 +692,20 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       _playSound(heavy: true);
     }
 
-    await Future.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (!mounted || _phase != 'REVEAL') return;
     setState(() => _revealedCardCount = 2);
     _playSound(heavy: true);
 
-    await Future.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
-    setState(() {
-      _revealedCardCount = 3;
-      _history.insert(0, winSide == 'BLUE' ? 'B' : 'R');
-      if (_history.length > 14) {
-        _history.removeLast();
-      }
-    });
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (!mounted || _phase != 'REVEAL') return;
+    setState(() => _revealedCardCount = 3);
     _playSound(heavy: true);
 
     _flyLosingChipsToWinner(winSide);
 
-    if (payout > 0) {
+    if (payout > 0 && _settledRoundNo != roundNo) {
+      _settledRoundNo = roundNo;
       if (!widget.userUid.startsWith('guest_')) {
         await FirebaseFirestore.instance
             .collection('users')
@@ -545,6 +718,13 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           _userCoins += payout;
         });
       }
+
+      // Record real winner in shared Top Winner list if they won
+      FirebaseFirestore.instance.doc(_gameDocPath).set({
+        'topWinners': FieldValue.arrayUnion([
+          {'name': widget.userName, 'win': payout}
+        ])
+      }, SetOptions(merge: true)).catchError((_) {});
 
       if (payout >= 5000 && widget.roomId.isNotEmpty) {
         FirebaseFirestore.instance
@@ -562,24 +742,11 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       }
     }
 
-    await Future.delayed(const Duration(milliseconds: 1100));
-    if (!mounted) return;
+    await Future.delayed(const Duration(milliseconds: 3500));
+    if (!mounted || _phase != 'REVEAL') return;
     setState(() {
-      _topWinners = [
-        {
-          "name": payout > 0 ? "👑${widget.userName}" : "👑King_Abebe",
-          "win": payout > 0 ? payout : 385000 + _random.nextInt(90000),
-        },
-        {"name": "✨Queen_Sara", "win": 210000 + _random.nextInt(50000)},
-        {"name": "💎VIP_Kedir", "win": 125000 + _random.nextInt(40000)},
-      ];
       _showResultSummary = true;
     });
-
-    await Future.delayed(const Duration(seconds: 4));
-    if (mounted) {
-      _startNewRound();
-    }
   }
 
   void _flyLosingChipsToWinner(String winSide) {
@@ -587,7 +754,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     final double toX = winSide == 'BLUE' ? -0.45 : 0.45;
     for (int i = 0; i < 6; i++) {
       Future.delayed(Duration(milliseconds: i * 65), () {
-        if (!mounted || !_isRevealing) return;
+        if (!mounted || _phase != 'REVEAL') return;
         _flySeq++;
         final int id = _flySeq;
         setState(() {
@@ -600,7 +767,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
             targetY: 0.14,
           ));
         });
-        Future.delayed(const Duration(milliseconds: 300), () {
+        Future.delayed(const Duration(milliseconds: 260), () {
           if (mounted) {
             setState(() => _flyingChips.removeWhere((c) => c.id == id));
           }
@@ -632,15 +799,15 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       {double size = 38, bool selected = false, bool mini = false}) {
     List<Color> colors;
     if (value >= 100000) {
-      colors = const [Color(0xFFFDE047), Color(0xFFD97706)];
+      colors = const [Color(0xFF60A5FA), Color(0xFF1D4ED8)];
     } else if (value >= 10000) {
-      colors = const [Color(0xFFC084FC), Color(0xFF7E22CE)];
+      colors = const [Color(0xFFF472B6), Color(0xFFBE185D)];
     } else if (value >= 1000) {
-      colors = const [Color(0xFFF87171), Color(0xFFB91C1C)];
+      colors = const [Color(0xFFC084FC), Color(0xFF6D28D9)];
     } else if (value >= 100) {
-      colors = const [Color(0xFF4ADE80), Color(0xFF15803D)];
+      colors = const [Color(0xFFE879F9), Color(0xFF86198F)];
     } else {
-      colors = const [Color(0xFF38BDF8), Color(0xFF0369A1)];
+      colors = const [Color(0xFFFBBF24), Color(0xFFB45309)];
     }
 
     return Container(
@@ -694,7 +861,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
   Widget _buildCardWidget(_PlayingCard? card, int cardIndex, bool isBlueSide) {
     final bool showFace =
-        _isRevealing && cardIndex < _revealedCardCount && card != null;
+        _phase == 'REVEAL' && cardIndex < _revealedCardCount && card != null;
 
     if (!showFace) {
       return Container(
@@ -767,8 +934,9 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   }) {
     final int myBet = _myBets[zone] ?? 0;
     final int poolBet = _totalPoolBets[zone] ?? 0;
-    final bool isWin =
-        _isRevealing && _revealedCardCount >= 3 && _winningZones.contains(zone);
+    final bool isWin = _phase == 'REVEAL' &&
+        _revealedCardCount >= 3 &&
+        _winningZones.contains(zone);
     final List<_LandedChip> chipsOnZone = _zoneChips[zone] ?? [];
 
     return Expanded(
@@ -875,8 +1043,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   }) {
     final int myBet = _myBets[zone] ?? 0;
     final int poolBet = _totalPoolBets[zone] ?? 0;
-    final bool isWin =
-        _isRevealing && _revealedCardCount >= 3 && _winningZones.contains(zone);
+    final bool isWin = _phase == 'REVEAL' &&
+        _revealedCardCount >= 3 &&
+        _winningZones.contains(zone);
+    final List<_LandedChip> chipsOnZone = _zoneChips[zone] ?? [];
 
     return Expanded(
       child: GestureDetector(
@@ -898,39 +1068,48 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
               width: isWin ? 2.2 : (myBet > 0 ? 1.5 : 1.0),
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 8.5,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 8.5,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    multText,
+                    style: const TextStyle(
+                      color: kGoldBright,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    "${_formatCompact(myBet)}/${_formatCompact(poolBet)}",
+                    style: TextStyle(
+                      color: myBet > 0 ? const Color(0xFF4ADE80) : Colors.white60,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                multText,
-                style: const TextStyle(
-                  color: kGoldBright,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 10.5,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                "${_formatCompact(myBet)}/${_formatCompact(poolBet)}",
-                style: TextStyle(
-                  color: myBet > 0 ? const Color(0xFF4ADE80) : Colors.white60,
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.bold,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              ...chipsOnZone.map((c) => Transform.translate(
+                    offset: Offset(c.dx * 0.45, c.dy * 0.45),
+                    child: _buildCasinoChip(c.value, size: 12, mini: true),
+                  )),
             ],
           ),
         ),
@@ -1140,7 +1319,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                                       shape: BoxShape.circle,
                                       color: Colors.black38,
                                       border: Border.all(
-                                        color: (_isRevealing &&
+                                        color: (_phase == 'REVEAL' &&
                                                 _revealedCardCount >= 3 &&
                                                 _winnerSide == 'BLUE')
                                             ? kGoldBright
@@ -1183,7 +1362,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                                         ),
                                       ),
                                     ),
-                                    if (_isRevealing &&
+                                    if (_phase == 'REVEAL' &&
                                         _revealedCardCount >= 3 &&
                                         _blueEval != null)
                                       Positioned(
@@ -1243,7 +1422,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                                 ),
                                 child: Center(
                                   child: Text(
-                                    _isRevealing ? "0s" : "${_secondsLeft}s",
+                                    "${_secondsLeft}s",
                                     style: TextStyle(
                                       color: _secondsLeft <= 3
                                           ? kRedLight
@@ -1280,7 +1459,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                                         ),
                                       ),
                                     ),
-                                    if (_isRevealing &&
+                                    if (_phase == 'REVEAL' &&
                                         _revealedCardCount >= 3 &&
                                         _redEval != null)
                                       Positioned(
@@ -1302,7 +1481,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                                       shape: BoxShape.circle,
                                       color: Colors.black38,
                                       border: Border.all(
-                                        color: (_isRevealing &&
+                                        color: (_phase == 'REVEAL' &&
                                                 _revealedCardCount >= 3 &&
                                                 _winnerSide == 'RED')
                                             ? kGoldBright
@@ -1568,6 +1747,38 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                   ),
                 ),
 
+              // 6b. 'SHOW' Banner when cards reveal (matching video_1.mp4)
+              if (_isShowBanner)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 28, vertical: 8),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF38BDF8), Color(0xFF1D4ED8)],
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: kGoldBright, width: 2),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black87, blurRadius: 16),
+                          ],
+                        ),
+                        child: const Text(
+                          "SHOW",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
               // 7. Result Overlay ('Your Prize' / 'Your Bet' & 'Top Winner')
               if (_showResultSummary)
                 Positioned.fill(
@@ -1653,43 +1864,45 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                                   ),
                                 ],
                               ),
-                              const Divider(color: Colors.white24, height: 14),
-                              const Text(
-                                "🏆 Top Winner 🏆",
-                                style: TextStyle(
-                                  color: kGoldLight,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              ...List.generate(_topWinners.length, (i) {
-                                final w = _topWinners[i];
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 4),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        "${i + 1}. ${w['name']}",
-                                        style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                      Text(
-                                        "+${_formatCompact(w['win'] as int)}",
-                                        style: const TextStyle(
-                                          color: kGoldBright,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ],
+                              if (_topWinners.isNotEmpty) ...[
+                                const Divider(color: Colors.white24, height: 14),
+                                const Text(
+                                  "🏆 Top Winner 🏆",
+                                  style: TextStyle(
+                                    color: kGoldLight,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w900,
                                   ),
-                                );
-                              }),
+                                ),
+                                const SizedBox(height: 6),
+                                ...List.generate(_topWinners.length, (i) {
+                                  final w = _topWinners[i];
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "${i + 1}. ${w['name']}",
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold),
+                                        ),
+                                        Text(
+                                          "+${_formatCompact((w['win'] as num).toInt())}",
+                                          style: const TextStyle(
+                                            color: kGoldBright,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
                             ],
                           ),
                         ),
@@ -1703,7 +1916,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                 return TweenAnimationBuilder(
                   key: ValueKey("rb_chip_${f.id}"),
                   tween: Tween(begin: 0.0, end: 1.0),
-                  duration: const Duration(milliseconds: 280),
+                  duration: const Duration(milliseconds: 240),
                   curve: Curves.easeOutCubic,
                   builder: (context, rawT, child) {
                     final double t = (rawT as num).toDouble();
