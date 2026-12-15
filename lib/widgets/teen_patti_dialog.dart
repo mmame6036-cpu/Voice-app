@@ -124,19 +124,18 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
 
   static const String _gameDocPath = 'games/teen_patti_live';
   static const List<int> _coinValues = [10, 100, 500, 1000];
-  static const List<String> _spotTitles = ["Kebab", "Matcha", "Cake"];
-  static const List<String> _spotEmojis = ["🍢", "🍵", "🍰"];
-
-  // Edge spots (0 = Left, 2 = Right) pay x2; Center spot (1 = Middle) pays x4
-  static const List<int> _spotMultipliers = [2, 4, 2];
+  static const List<String> _spotTitles = ["Kebab", "Coffee", "Cake"];
+  static const List<String> _spotEmojis = ["🍢", "☕", "🍰"];
+  static const List<int> _spotMultipliers = [3, 3, 3];
 
   int _selectedCoinIndex = 0;
   late int _coins;
-  int _roundNo = 1418;
+  int _roundNo = 7780;
 
   // Phases: "ABOUT_TO_START", "GUESSING", "REVEAL"
-  String _phase = "ABOUT_TO_START";
-  int _secondsLeft = 3;
+  String _phase = "GUESSING";
+  int _secondsLeft = 15;
+  int _revealedColumns = 0; // 0 -> 1 -> 2 -> 3 sequential card flip like video
   bool _soundOn = true;
   bool _isSettlingRound = false;
   int _settledRoundNo = -1;
@@ -163,6 +162,8 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   ];
 
   Timer? _clockTimer;
+  Timer? _liveTablePulseTimer;
+  Timer? _revealStepTimer;
   StreamSubscription<DocumentSnapshot>? _gameSub;
   DateTime? _phaseEndTime;
   late AnimationController _winGlowCtrl;
@@ -173,14 +174,17 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     _coins = _w.currentCoins;
     _winGlowCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 550),
     )..repeat(reverse: true);
+    _phaseEndTime = DateTime.now().add(const Duration(seconds: 15));
     _syncInitialCoins();
     _initSharedMultiplayerTable();
+    _ensureTickerRunning();
+    _startLiveTableFeed();
   }
 
   // ===========================================================================
-  // SOUND EFFECTS ENGINE (Betting Coin Clink, Card Flip, & Payout Coin Shower)
+  // SOUND EFFECTS ENGINE
   // ===========================================================================
   Future<void> _playCoinSelectSound() async {
     if (!_soundOn) return;
@@ -195,11 +199,6 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     try {
       await SystemSound.play(SystemSoundType.click);
       await HapticFeedback.lightImpact();
-      Future.delayed(const Duration(milliseconds: 85), () {
-        if (_soundOn) {
-          SystemSound.play(SystemSoundType.click);
-        }
-      });
     } catch (_) {}
   }
 
@@ -214,9 +213,8 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   Future<void> _playCoinPayoutShowerSound() async {
     if (!_soundOn) return;
     try {
-      // Rhythmic 5-coin cascading clink sequence when coins are paid out
       for (int i = 0; i < 5; i++) {
-        Future.delayed(Duration(milliseconds: i * 110), () {
+        Future.delayed(Duration(milliseconds: i * 95), () {
           if (!mounted || !_soundOn) return;
           SystemSound.play(SystemSoundType.click);
           if (i == 0 || i == 2 || i == 4) {
@@ -235,9 +233,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
           .collection('users')
           .doc(user.uid)
           .get();
-      if (!snap.exists) return;
+      if (!snap.exists || !mounted) return;
       final data = snap.data();
-      if (data == null || !mounted) return;
+      if (data == null) return;
       setState(() {
         _coins = (data['coins'] as num?)?.toInt() ?? _coins;
       });
@@ -247,9 +245,54 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   @override
   void dispose() {
     _clockTimer?.cancel();
+    _liveTablePulseTimer?.cancel();
+    _revealStepTimer?.cancel();
     _gameSub?.cancel();
     _winGlowCtrl.dispose();
     super.dispose();
+  }
+
+  void _startLiveTableFeed() {
+    _liveTablePulseTimer?.cancel();
+    _liveTablePulseTimer =
+        Timer.periodic(const Duration(milliseconds: 950), (_) {
+      if (!mounted || _phase != "GUESSING" || _secondsLeft <= 1) return;
+      final int spot = _rng.nextInt(3);
+      final int chip = _coinValues[_rng.nextInt(_coinValues.length)];
+      setState(() {
+        _pots[spot] += chip;
+      });
+      _spawnCasinoChipVisual(spot, chip, fromOther: true);
+    });
+  }
+
+  void _triggerSequentialCardReveal(int winnerSpot) {
+    _revealStepTimer?.cancel();
+    setState(() {
+      _revealedColumns = 1;
+    });
+    _playCardRevealSound();
+
+    _revealStepTimer = Timer(const Duration(milliseconds: 450), () {
+      if (!mounted || _phase != "REVEAL") return;
+      setState(() {
+        _revealedColumns = 2;
+      });
+      _playCardRevealSound();
+
+      _revealStepTimer = Timer(const Duration(milliseconds: 450), () {
+        if (!mounted || _phase != "REVEAL") return;
+        setState(() {
+          _revealedColumns = 3;
+          _winnerSpot = winnerSpot;
+        });
+        _playCardRevealSound();
+        if (_settledRoundNo != _roundNo) {
+          _settledRoundNo = _roundNo;
+          _settleLocalWinnings(winnerSpot);
+        }
+      });
+    });
   }
 
   Future<void> _initSharedMultiplayerTable() async {
@@ -257,19 +300,19 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     try {
       final snap = await docRef.get();
       if (!snap.exists) {
-        await _writeNewRoundToFirestore(roundNo: 1418, recent: [2, 0, 2, 1, 2]);
+        unawaited(
+            _writeNewRoundToFirestore(roundNo: 7780, recent: [2, 0, 2, 1, 2]));
       }
     } catch (_) {}
 
     _gameSub = docRef.snapshots().listen((snap) {
-      if (!mounted) return;
-      if (!snap.exists) return;
+      if (!mounted || !snap.exists) return;
       final data = snap.data() as Map<String, dynamic>?;
       if (data == null) return;
 
-      final int incomingRound = (data['roundNo'] as num?)?.toInt() ?? 1418;
+      final int incomingRound = (data['roundNo'] as num?)?.toInt() ?? _roundNo;
       final String incomingPhase =
-          (data['phase'] ?? 'ABOUT_TO_START').toString();
+          (data['phase'] ?? 'GUESSING').toString();
       final Timestamp? endTs = data['phaseEndsAt'] as Timestamp?;
       final List incomingPots = (data['pots'] as List?) ?? [0, 0, 0];
       final List incomingRecent =
@@ -285,7 +328,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
       for (int s = 0; s < 3; s++) {
         if (nextPots[s] > _pots[s] && incomingPhase == "GUESSING") {
           final int diff = nextPots[s] - _pots[s];
-          _spawnGoldCoinVisual(
+          _spawnCasinoChipVisual(
             s,
             diff >= 1000
                 ? 1000
@@ -325,14 +368,23 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
       final bool enteringReveal =
           _phase != "REVEAL" && incomingPhase == "REVEAL";
 
+      final DateTime resolvedEnd = endTs?.toDate() ??
+          DateTime.now().add(Duration(
+              seconds: incomingPhase == "ABOUT_TO_START"
+                  ? 3
+                  : (incomingPhase == "GUESSING" ? 15 : 5)));
+
       setState(() {
         _roundNo = incomingRound;
         _phase = incomingPhase;
-        _phaseEndTime = endTs?.toDate();
-        _pots[0] = nextPots[0];
-        _pots[1] = nextPots[1];
-        _pots[2] = nextPots[2];
-        _winnerSpot = incomingWinner;
+        _phaseEndTime = resolvedEnd;
+        _secondsLeft =
+            max(0, resolvedEnd.difference(DateTime.now()).inSeconds);
+        for (int s = 0; s < 3; s++) {
+          if (nextPots[s] > _pots[s] || isNewRound) {
+            _pots[s] = nextPots[s];
+          }
+        }
         _recentWinners = incomingRecent.map((e) => (e as num).toInt()).toList();
 
         if (isNewRound) {
@@ -340,6 +392,8 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
           _myBets[1] = 0;
           _myBets[2] = 0;
           _lastWinAmount = 0;
+          _winnerSpot = -1;
+          _revealedColumns = 0;
           _spotCoins[0].clear();
           _spotCoins[1].clear();
           _spotCoins[2].clear();
@@ -352,15 +406,8 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
         }
       });
 
-      if (enteringReveal) {
-        _playCardRevealSound();
-      }
-
-      if (incomingPhase == "REVEAL" &&
-          incomingWinner >= 0 &&
-          _settledRoundNo != incomingRound) {
-        _settledRoundNo = incomingRound;
-        _settleLocalWinnings(incomingWinner);
+      if (enteringReveal && incomingWinner >= 0) {
+        _triggerSequentialCardReveal(incomingWinner);
       }
 
       _ensureTickerRunning();
@@ -369,118 +416,170 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
 
   void _ensureTickerRunning() {
     if (_clockTimer != null && _clockTimer!.isActive) return;
-    _clockTimer = Timer.periodic(const Duration(milliseconds: 500), (t) {
+    _clockTimer = Timer.periodic(const Duration(milliseconds: 200), (t) {
       if (!mounted) {
         t.cancel();
         return;
       }
       final end = _phaseEndTime;
       if (end == null) return;
-      final int rem = end.difference(DateTime.now()).inSeconds;
-      if (rem >= 0) {
-        if (_secondsLeft != rem) {
+      final int remMs = end.difference(DateTime.now()).inMilliseconds;
+      if (remMs > 0) {
+        final int sec = (remMs / 1000).ceil();
+        if (_secondsLeft != sec) {
           setState(() {
-            _secondsLeft = rem;
+            _secondsLeft = sec;
           });
         }
       } else {
-        setState(() {
-          _secondsLeft = 0;
-        });
-        _advanceSharedPhaseIfNeeded();
+        _transitionPhaseImmediately();
       }
     });
   }
 
-  Future<void> _advanceSharedPhaseIfNeeded() async {
+  void _transitionPhaseImmediately() {
     if (_isSettlingRound) return;
     _isSettlingRound = true;
-    final docRef = FirebaseFirestore.instance.doc(_gameDocPath);
 
+    // 1. Instant local state progression so timer NEVER stalls at 0 on slow networks
+    if (_phase == "ABOUT_TO_START") {
+      setState(() {
+        _phase = "GUESSING";
+        _secondsLeft = 15;
+        _phaseEndTime = DateTime.now().add(const Duration(seconds: 15));
+      });
+    } else if (_phase == "GUESSING") {
+      final generated = _dealThreeHands();
+      final List<List<_TpCard>> hands = generated['hands'];
+      final List<_TpHandEval> evals = generated['evals'];
+      final int bestSpot = generated['bestSpot'];
+
+      final nextRecent = List<int>.of(_recentWinners);
+      nextRecent.insert(0, bestSpot);
+      if (nextRecent.length > 5) nextRecent.removeLast();
+
+      setState(() {
+        _phase = "REVEAL";
+        _secondsLeft = 5;
+        _phaseEndTime = DateTime.now().add(const Duration(seconds: 5));
+        _spotHands = hands;
+        _spotEvals = evals;
+        _recentWinners = nextRecent;
+      });
+      _triggerSequentialCardReveal(bestSpot);
+    } else {
+      final int prevTotal = _myBets[0] + _myBets[1] + _myBets[2];
+      if (prevTotal > 0) {
+        _lastBets[0] = _myBets[0];
+        _lastBets[1] = _myBets[1];
+        _lastBets[2] = _myBets[2];
+      }
+      setState(() {
+        _roundNo += 1;
+        _phase = "ABOUT_TO_START";
+        _secondsLeft = 3;
+        _phaseEndTime = DateTime.now().add(const Duration(seconds: 3));
+        _pots[0] = 0;
+        _pots[1] = 0;
+        _pots[2] = 0;
+        _myBets[0] = 0;
+        _myBets[1] = 0;
+        _myBets[2] = 0;
+        _winnerSpot = -1;
+        _revealedColumns = 0;
+        _lastWinAmount = 0;
+        _spotCoins[0].clear();
+        _spotCoins[1].clear();
+        _spotCoins[2].clear();
+        _flyingCoins.clear();
+        _spotHands = [[], [], []];
+        _spotEvals = [null, null, null];
+      });
+    }
+
+    // 2. Sync shared round state to Firestore asynchronously in background
+    unawaited(_syncSharedPhaseToFirestore().whenComplete(() {
+      _isSettlingRound = false;
+    }));
+  }
+
+  Map<String, dynamic> _dealThreeHands() {
+    final List<_TpCard> deck = [];
+    const suits = ['S', 'H', 'D', 'C'];
+    for (final s in suits) {
+      for (int r = 2; r <= 14; r++) {
+        deck.add(_TpCard(rank: r, suit: s));
+      }
+    }
+    deck.shuffle(_rng);
+
+    final h0 = [deck[0], deck[1], deck[2]];
+    final h1 = [deck[3], deck[4], deck[5]];
+    final h2 = [deck[6], deck[7], deck[8]];
+
+    final e0 = _evaluateHand(h0);
+    final e1 = _evaluateHand(h1);
+    final e2 = _evaluateHand(h2);
+
+    int bestSpot = 0;
+    int bestScore = e0.score;
+    if (e1.score > bestScore) {
+      bestSpot = 1;
+      bestScore = e1.score;
+    }
+    if (e2.score > bestScore) {
+      bestSpot = 2;
+      bestScore = e2.score;
+    }
+    return {
+      'hands': [h0, h1, h2],
+      'evals': [e0, e1, e2],
+      'bestSpot': bestSpot,
+    };
+  }
+
+  Future<void> _syncSharedPhaseToFirestore() async {
+    final docRef = FirebaseFirestore.instance.doc(_gameDocPath);
     try {
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final snap = await tx.get(docRef);
         if (!snap.exists) return;
         final data = snap.data() as Map<String, dynamic>;
-        final String curPhase = (data['phase'] ?? 'ABOUT_TO_START').toString();
         final Timestamp? endTs = data['phaseEndsAt'] as Timestamp?;
         if (endTs != null && endTs.toDate().isAfter(DateTime.now())) {
           return;
         }
 
-        final int curRound = (data['roundNo'] as num?)?.toInt() ?? 1418;
-
-        if (curPhase == "ABOUT_TO_START") {
+        if (_phase == "GUESSING") {
           tx.update(docRef, {
             'phase': 'GUESSING',
-            'phaseEndsAt': Timestamp.fromDate(
-                DateTime.now().add(const Duration(seconds: 15))),
+            'phaseEndsAt': Timestamp.fromDate(_phaseEndTime!),
           });
-        } else if (curPhase == "GUESSING") {
-          final List<_TpCard> deck = [];
-          const suits = ['S', 'H', 'D', 'C'];
-          for (final s in suits) {
-            for (int r = 2; r <= 14; r++) {
-              deck.add(_TpCard(rank: r, suit: s));
-            }
-          }
-          deck.shuffle(_rng);
-
-          final h0 = [deck[0], deck[1], deck[2]];
-          final h1 = [deck[3], deck[4], deck[5]];
-          final h2 = [deck[6], deck[7], deck[8]];
-
-          final e0 = _evaluateHand(h0);
-          final e1 = _evaluateHand(h1);
-          final e2 = _evaluateHand(h2);
-
-          int bestSpot = 0;
-          int bestScore = e0.score;
-          if (e1.score > bestScore) {
-            bestSpot = 1;
-            bestScore = e1.score;
-          }
-          if (e2.score > bestScore) {
-            bestSpot = 2;
-            bestScore = e2.score;
-          }
-
-          final List recent =
-              List.of((data['recentWinners'] as List?) ?? [2, 0, 2, 1, 2]);
-          recent.insert(0, bestSpot);
-          if (recent.length > 5) {
-            recent.removeLast();
-          }
-
+        } else if (_phase == "REVEAL" && _spotHands[0].length == 3) {
           tx.update(docRef, {
             'phase': 'REVEAL',
-            'winnerSpot': bestSpot,
-            'recentWinners': recent,
+            'winnerSpot': _winnerSpot >= 0 ? _winnerSpot : 0,
+            'recentWinners': _recentWinners,
             'hands': {
-              '0': h0.map((c) => c.toMap()).toList(),
-              '1': h1.map((c) => c.toMap()).toList(),
-              '2': h2.map((c) => c.toMap()).toList(),
+              '0': _spotHands[0].map((c) => c.toMap()).toList(),
+              '1': _spotHands[1].map((c) => c.toMap()).toList(),
+              '2': _spotHands[2].map((c) => c.toMap()).toList(),
             },
-            'phaseEndsAt': Timestamp.fromDate(
-                DateTime.now().add(const Duration(seconds: 6))),
+            'phaseEndsAt': Timestamp.fromDate(_phaseEndTime!),
           });
-        } else if (curPhase == "REVEAL") {
+        } else if (_phase == "ABOUT_TO_START") {
           tx.set(docRef, {
-            'roundNo': curRound + 1,
+            'roundNo': _roundNo,
             'phase': 'ABOUT_TO_START',
             'pots': [0, 0, 0],
             'winnerSpot': -1,
             'hands': {},
-            'recentWinners': data['recentWinners'] ?? [2, 0, 2, 1, 2],
-            'phaseEndsAt': Timestamp.fromDate(
-                DateTime.now().add(const Duration(seconds: 3))),
+            'recentWinners': _recentWinners,
+            'phaseEndsAt': Timestamp.fromDate(_phaseEndTime!),
           });
         }
       });
-    } catch (_) {
-    } finally {
-      _isSettlingRound = false;
-    }
+    } catch (_) {}
   }
 
   Future<void> _writeNewRoundToFirestore({
@@ -489,13 +588,13 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   }) async {
     await FirebaseFirestore.instance.doc(_gameDocPath).set({
       'roundNo': roundNo,
-      'phase': 'ABOUT_TO_START',
+      'phase': 'GUESSING',
       'pots': [0, 0, 0],
       'winnerSpot': -1,
       'hands': {},
       'recentWinners': recent,
       'phaseEndsAt':
-          Timestamp.fromDate(DateTime.now().add(const Duration(seconds: 3))),
+          Timestamp.fromDate(DateTime.now().add(const Duration(seconds: 15))),
     });
   }
 
@@ -503,7 +602,6 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     final int myWinningBet = _myBets[bestSpot];
     if (myWinningBet <= 0) return;
 
-    // Edge spots (0 and 2) multiply by x2; Center spot (1) multiplies by x4
     final int multiplier = _spotMultipliers[bestSpot];
     final int wonCoins = myWinningBet * multiplier;
 
@@ -513,12 +611,12 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
       _coins += wonCoins;
     });
     _w.onCoinsUpdated(_coins);
-    await _updateFirestoreCoins(wonCoins);
+    unawaited(_updateFirestoreCoins(wonCoins));
     _playCoinPayoutShowerSound();
-    _showToast("🎉 You won +$wonCoins Gold Coins (x$multiplier)!");
+    _showToast("🎉 You won +$wonCoins Coins (x$multiplier)!");
   }
 
-  void _spawnGoldCoinVisual(int spotIndex, int coinVal,
+  void _spawnCasinoChipVisual(int spotIndex, int coinVal,
       {bool fromOther = false}) {
     if (!mounted) return;
     _flySeq += 1;
@@ -528,7 +626,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     if (spotIndex == 0) targetX = -0.66;
     if (spotIndex == 2) targetX = 0.66;
 
-    double startX = -0.45 + (_selectedCoinIndex * 0.22);
+    double startX = -0.35 + (_selectedCoinIndex * 0.22);
     if (fromOther) {
       startX = _rng.nextBool() ? -0.92 : 0.92;
     }
@@ -544,7 +642,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
       _flyingCoins.add(fly);
     });
 
-    Future.delayed(const Duration(milliseconds: 300), () {
+    Future.delayed(const Duration(milliseconds: 220), () {
       if (!mounted) return;
       setState(() {
         _flyingCoins.removeWhere((item) => item.id == id);
@@ -552,16 +650,16 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
         list.add(_SpotCoin(
           value: coinVal,
           dx: (_rng.nextDouble() * 44) - 22,
-          dy: (_rng.nextDouble() * 18) - 9,
+          dy: (_rng.nextDouble() * 16) - 8,
         ));
-        if (list.length > 26) {
+        if (list.length > 28) {
           list.removeAt(0);
         }
       });
     });
   }
 
-  Future<void> _placeBetOnSpot(int spotIndex, {int? overrideAmount}) async {
+  void _placeBetOnSpot(int spotIndex, {int? overrideAmount}) {
     if (_phase != "GUESSING") {
       _showToast("Wait for Guessing Stage to place bets.");
       return;
@@ -573,8 +671,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
       return;
     }
 
+    // 1. Instant 0ms local update for ultra-fast, responsive gameplay
     _playCoinBetSound();
-    _spawnGoldCoinVisual(spotIndex, betVal);
+    _spawnCasinoChipVisual(spotIndex, betVal);
 
     setState(() {
       _coins -= betVal;
@@ -583,8 +682,13 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     });
 
     _w.onCoinsUpdated(_coins);
-    await _updateFirestoreCoins(-betVal);
 
+    // 2. Non-blocking background sync to Firestore
+    unawaited(_updateFirestoreCoins(-betVal));
+    unawaited(_syncPotIncrementToFirestore(spotIndex, betVal));
+  }
+
+  Future<void> _syncPotIncrementToFirestore(int spotIndex, int betVal) async {
     try {
       final docRef = FirebaseFirestore.instance.doc(_gameDocPath);
       await FirebaseFirestore.instance.runTransaction((tx) async {
@@ -602,7 +706,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     } catch (_) {}
   }
 
-  Future<void> _repeatLastBets() async {
+  void _repeatLastBets() {
     if (_phase != "GUESSING") {
       _showToast("Repeat is available during Guessing Stage.");
       return;
@@ -620,7 +724,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     for (int i = 0; i < 3; i++) {
       final int b = _lastBets[i];
       if (_gt(b, 0)) {
-        await _placeBetOnSpot(i, overrideAmount: b);
+        _placeBetOnSpot(i, overrideAmount: b);
       }
     }
   }
@@ -722,7 +826,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
             style: const TextStyle(
                 color: Colors.white, fontWeight: FontWeight.bold)),
         backgroundColor: const Color(0xFF4A2511),
-        duration: const Duration(seconds: 2),
+        duration: const Duration(milliseconds: 1400),
       ),
     );
   }
@@ -752,81 +856,110 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
     return "♠";
   }
 
-  /// Renders a realistic 3D metallic Golden Coin (ወርቃማ ሳንቲም)
-  Widget _buildGoldCoinWidget(
+  /// Renders a realistic notched Casino Chip matching the video:
+  /// 10 = Green, 100 = Blue, 500 = Purple, 1000 (1K) = Red
+  Widget _buildCasinoChipWidget(
     int value, {
     double size = 40,
     bool isSelected = false,
     bool compact = false,
   }) {
-    final List<Color> coinGradient = value >= 1000
-        ? const [Color(0xFFFFFBEB), Color(0xFFFACC15), Color(0xFFB45309)]
-        : value >= 500
-            ? const [Color(0xFFFEF9C3), Color(0xFFF59E0B), Color(0xFF92400E)]
-            : const [Color(0xFFFEF08A), Color(0xFFEAB308), Color(0xFFA16207)];
+    List<Color> chipColors;
+    Color rimColor;
+    if (value >= 1000) {
+      // 1K -> Crimson Red
+      chipColors = const [Color(0xFFF87171), Color(0xFFDC2626), Color(0xFF7F1D1D)];
+      rimColor = const Color(0xFFFCA5A5);
+    } else if (value >= 500) {
+      // 500 -> Royal Purple
+      chipColors = const [Color(0xFFC084FC), Color(0xFF7C3AED), Color(0xFF4C1D95)];
+      rimColor = const Color(0xFFE9D5FF);
+    } else if (value >= 100) {
+      // 100 -> Sapphire Blue
+      chipColors = const [Color(0xFF60A5FA), Color(0xFF2563EB), Color(0xFF1E3A8A)];
+      rimColor = const Color(0xFFBFDBFE);
+    } else {
+      // 10 -> Emerald Green
+      chipColors = const [Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF14532D)];
+      rimColor = const Color(0xFFBBF7D0);
+    }
 
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: coinGradient,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+        gradient: RadialGradient(
+          colors: chipColors,
+          center: const Alignment(-0.25, -0.25),
         ),
         border: Border.all(
-          color: isSelected ? Colors.white : const Color(0xFFFEF08A),
-          width: isSelected ? 2.4 : 1.4,
+          color: isSelected ? const Color(0xFFFFD700) : Colors.white,
+          width: isSelected ? 2.5 : 1.5,
         ),
         boxShadow: [
           BoxShadow(
             color: isSelected
-                ? const Color(0xFFFACC15).withOpacity(0.85)
-                : Colors.black.withOpacity(0.35),
-            blurRadius: isSelected ? 9 : 3,
+                ? const Color(0xFFFFD700).withOpacity(0.9)
+                : Colors.black.withOpacity(0.45),
+            blurRadius: isSelected ? 10 : 3,
             offset: const Offset(0, 1.5),
           ),
         ],
       ),
-      child: Center(
-        child: Container(
-          width: size * 0.76,
-          height: size * 0.76,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: const Color(0xFF78350F).withOpacity(0.55),
-              width: 1.0,
+      child: CustomPaint(
+        painter: _CasinoChipNotchPainter(notchColor: Colors.white),
+        child: Center(
+          child: Container(
+            width: size * 0.68,
+            height: size * 0.68,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.black.withOpacity(0.28),
+              border: Border.all(color: rimColor, width: 1.0),
             ),
-            gradient: const RadialGradient(
-              colors: [
-                Color(0xFFFEF9C3),
-                Color(0xFFF59E0B),
-              ],
-              center: Alignment(-0.3, -0.3),
+            child: Center(
+              child: compact
+                  ? const SizedBox.shrink()
+                  : Text(
+                      _formatCoinLabel(value),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: size * 0.24,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.3,
+                        shadows: const [
+                          Shadow(color: Colors.black87, blurRadius: 2),
+                        ],
+                      ),
+                    ),
             ),
           ),
-          child: Center(
-            child: compact
-                ? Text(
-                    "\$",
-                    style: TextStyle(
-                      color: const Color(0xFF78350F),
-                      fontSize: size * 0.45,
-                      fontWeight: FontWeight.w900,
-                      height: 1.0,
-                    ),
-                  )
-                : Text(
-                    _formatCoinLabel(value),
-                    style: TextStyle(
-                      color: const Color(0xFF451A03),
-                      fontSize: size * 0.23,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGoldCoinIcon({double size = 20}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(
+          colors: [Color(0xFFFEF9C3), Color(0xFFF59E0B), Color(0xFFB45309)],
+          center: Alignment(-0.3, -0.3),
+        ),
+        border: Border.all(color: const Color(0xFFFEF08A), width: 1.2),
+      ),
+      child: Center(
+        child: Text(
+          "\$",
+          style: TextStyle(
+            color: const Color(0xFF78350F),
+            fontSize: size * 0.56,
+            fontWeight: FontWeight.w900,
+            height: 1.0,
           ),
         ),
       ),
@@ -849,11 +982,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                 color: Color(0xFF4A2511), fontWeight: FontWeight.w900),
           ),
           content: const Text(
-            "1. Select a Golden Coin (100, 1K, 5K, 10K) and tap any of the 3 spots during the 15s Guessing Stage.\n\n"
-            "2. Payout Multipliers:\n"
-            "   • Left Edge (Kebab 🍢): x2 Payout\n"
-            "   • Center Spot (Matcha 🍵): x4 Payout\n"
-            "   • Right Edge (Cake 🍰): x2 Payout\n\n"
+            "1. Select a Chip (10, 100, 500, 1K) and tap any of the 3 spots during the 15s Guessing Stage.\n\n"
+            "2. Payout Multiplier:\n"
+            "   • Winning Spot pays x3 your bet!\n\n"
             "3. Each spot gets 3 cards. Highest TeenPatti hand wins:\n"
             "   • Trail (Three of a Kind)\n"
             "   • Pure Sequence (Straight Flush)\n"
@@ -966,8 +1097,8 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              Color(0xFF6E3B18),
-              Color(0xFF4A2511),
+              Color(0xFF9C5D32),
+              Color(0xFF6B3A19),
             ],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -1033,23 +1164,23 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                     ),
                   ),
 
-                  // 3. Royal Emerald Felt Table Container
+                  // 3. Warm Terracotta Wood Table Container (Matching Video Design)
                   Container(
                     margin: const EdgeInsets.fromLTRB(8, 6, 8, 6),
                     padding: const EdgeInsets.fromLTRB(8, 10, 8, 12),
                     decoration: BoxDecoration(
-                      gradient: const RadialGradient(
-                        center: Alignment.center,
-                        radius: 1.05,
+                      gradient: const LinearGradient(
                         colors: [
-                          Color(0xFF289672),
-                          Color(0xFF145A43),
-                          Color(0xFF0C3B2B),
+                          Color(0xFFC68B5E),
+                          Color(0xFFB57649),
+                          Color(0xFF9C5D32),
                         ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
                       ),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                          color: const Color(0xFFFACC15), width: 2.0),
+                          color: const Color(0xFF22C55E), width: 2.2),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withOpacity(0.45),
@@ -1060,7 +1191,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                     ),
                     child: Column(
                       children: [
-                        // History Row & Sound/Leaderboard/Rules Buttons
+                        // History Row & Trophy / Sound / Rules Buttons
                         Row(
                           children: [
                             Container(
@@ -1145,9 +1276,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                           ],
                         ),
 
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
 
-                        // 3 Betting Columns (Left x2, Center x4, Right x2) + Center Countdown Pill
+                        // 3 Betting Columns + Center Countdown Pill
                         Stack(
                           alignment: Alignment.center,
                           children: [
@@ -1164,7 +1295,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                                 padding: const EdgeInsets.fromLTRB(
                                     16, 6, 8, 6),
                                 decoration: BoxDecoration(
-                                  color: Colors.black.withOpacity(0.78),
+                                  color: Colors.black.withOpacity(0.76),
                                   borderRadius: BorderRadius.circular(24),
                                   border: Border.all(
                                       color: const Color(0xFFFACC15),
@@ -1218,14 +1349,14 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                     ),
                   ),
 
-                  // 4. Bottom Wood Control Bar (Golden Coin Balance + 4 Golden Coins + Repeat)
+                  // 4. Bottom Wood Control Bar (Coin Balance + 4 Casino Chips [10, 100, 500, 1K] + Repeat)
                   Container(
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
                         colors: [
-                          Color(0xFFA86432),
-                          Color(0xFF6E3B18),
+                          Color(0xFFB57649),
+                          Color(0xFF7B441E),
                         ],
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
@@ -1248,7 +1379,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                           ),
                           child: Row(
                             children: [
-                              _buildGoldCoinWidget(100, size: 19, compact: true),
+                              _buildGoldCoinIcon(size: 19),
                               const SizedBox(width: 5),
                               Text(
                                 "$_coins",
@@ -1263,7 +1394,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                         ),
                         const SizedBox(width: 6),
 
-                        // 4 Selectable Golden Coins (100, 1K, 5K, 10K)
+                        // 4 Selectable Colored Casino Chips (10, 100, 500, 1K)
                         Expanded(
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1278,9 +1409,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                                   _playCoinSelectSound();
                                 },
                                 child: AnimatedScale(
-                                  scale: selected ? 1.12 : 1.0,
-                                  duration: const Duration(milliseconds: 140),
-                                  child: _buildGoldCoinWidget(
+                                  scale: selected ? 1.14 : 1.0,
+                                  duration: const Duration(milliseconds: 120),
+                                  child: _buildCasinoChipWidget(
                                     val,
                                     size: 40,
                                     isSelected: selected,
@@ -1328,16 +1459,16 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                 ],
               ),
 
-              // Reveal Winner Summary Banner
-              if (_phase == "REVEAL" && _winnerSpot >= 0)
+              // Reveal Winner Banner
+              if (_phase == "REVEAL" && _winnerSpot >= 0 && _revealedColumns >= 3)
                 Positioned(
-                  top: 120,
+                  top: 118,
                   left: 24,
                   right: 24,
                   child: IgnorePointer(
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
+                          horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
                           colors: [Color(0xFF5C2D0C), Color(0xFF2B1404)],
@@ -1356,44 +1487,42 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            "🏆 ${_spotTitles[_winnerSpot]} (x${_spotMultipliers[_winnerSpot]}) Wins (${_spotEvals[_winnerSpot]?.label ?? ''})!",
+                            "🏆 ${_spotTitles[_winnerSpot]} Wins (${_spotEvals[_winnerSpot]?.label ?? ''})!",
                             style: const TextStyle(
                               color: Color(0xFFFEF08A),
                               fontSize: 13.5,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _gt(_lastWinAmount, 0)
-                                ? "Your Golden Prize: +$_lastWinAmount Coins 🎉"
-                                : "Next round starting soon...",
-                            style: TextStyle(
-                              color: _gt(_lastWinAmount, 0)
-                                  ? const Color(0xFF4ADE80)
-                                  : Colors.white70,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
+                          if (_gt(_lastWinAmount, 0)) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              "Your Prize: +$_lastWinAmount Coins 🎉",
+                              style: const TextStyle(
+                                color: Color(0xFF4ADE80),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                 ),
 
-              // Flying Golden Coins Overlay
+              // Flying Casino Chips Overlay
               ..._flyingCoins.map((f) {
                 return TweenAnimationBuilder(
                   key: ValueKey("tp_fly_${f.id}"),
                   tween: Tween(begin: 0.0, end: 1.0),
-                  duration: const Duration(milliseconds: 290),
+                  duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
                   builder: (context, rawT, child) {
                     final double t = (rawT as num).toDouble();
                     final double curX =
                         f.startX + ((f.targetX - f.startX) * t);
-                    final double curY = 0.88 - (0.36 * t);
+                    final double curY = 0.88 - (0.34 * t);
                     return Positioned.fill(
                       child: IgnorePointer(
                         child: Align(
@@ -1403,7 +1532,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                       ),
                     );
                   },
-                  child: _buildGoldCoinWidget(f.value, size: 26),
+                  child: _buildCasinoChipWidget(f.value, size: 24, compact: true),
                 );
               }),
             ],
@@ -1415,7 +1544,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
 
   Widget _buildTopTeenPattiBanner() {
     return Container(
-      height: 88,
+      height: 86,
       width: double.infinity,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -1437,9 +1566,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
             bottom: 8,
             child: Row(
               children: [
-                _buildGoldCoinWidget(1000, size: 32, compact: true),
+                _buildGoldCoinIcon(size: 32),
                 const SizedBox(width: 3),
-                _buildGoldCoinWidget(500, size: 25, compact: true),
+                _buildGoldCoinIcon(size: 25),
               ],
             ),
           ),
@@ -1548,10 +1677,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   Widget _buildSpotColumn(int spotIndex) {
     final int potVal = _pots[spotIndex];
     final int myVal = _myBets[spotIndex];
-    final int mult = _spotMultipliers[spotIndex];
-    final bool isCenterSpot = spotIndex == 1;
     final List<_SpotCoin> landed = _spotCoins[spotIndex];
-    final bool isWinner = _phase == "REVEAL" && _winnerSpot == spotIndex;
+    final bool isWinner =
+        _phase == "REVEAL" && _revealedColumns >= 3 && _winnerSpot == spotIndex;
 
     return Listener(
       behavior: HitTestBehavior.opaque,
@@ -1570,25 +1698,21 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                 padding: const EdgeInsets.fromLTRB(4, 22, 4, 6),
                 decoration: BoxDecoration(
                   color: isWinner
-                      ? const Color(0xFF1F7A5B)
-                      : (isCenterSpot
-                          ? const Color(0xFF124D39).withOpacity(0.94)
-                          : const Color(0xFF0E3E2E).withOpacity(0.88)),
+                      ? const Color(0xFF9C5D32)
+                      : const Color(0xFF9C5D32).withOpacity(0.92),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isWinner
                         ? const Color(0xFFFEF08A)
-                        : (isCenterSpot
-                            ? const Color(0xFFFACC15)
-                            : const Color(0xFFD99B52).withOpacity(0.75)),
-                    width: isWinner ? 2.8 : (isCenterSpot ? 1.8 : 1.4),
+                        : const Color(0xFFFACC15).withOpacity(0.85),
+                    width: isWinner ? 3.2 : 1.5,
                   ),
                   boxShadow: isWinner
                       ? [
                           BoxShadow(
                             color: const Color(0xFFFACC15)
-                                .withOpacity(0.45 + (_winGlowCtrl.value * 0.4)),
-                            blurRadius: 14,
+                                .withOpacity(0.55 + (_winGlowCtrl.value * 0.4)),
+                            blurRadius: 16,
                             spreadRadius: 2,
                           ),
                         ]
@@ -1599,41 +1723,18 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
             },
             child: Column(
               children: [
-                // Multiplier Badge (x2 on Left & Right edges, x4 in Center)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: isCenterSpot
-                          ? const [Color(0xFFEF4444), Color(0xFFB91C1C)]
-                          : const [Color(0xFFF59E0B), Color(0xFFB45309)],
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: const Color(0xFFFEF08A),
-                      width: 1.0,
-                    ),
-                  ),
-                  child: Text(
-                    "x$mult",
-                    style: const TextStyle(
-                      color: Color(0xFFFEF08A),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 3),
-
-                // POT Banner
+                // POT Banner (Matching Video Golden Strip)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 2.5),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF092A1F),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFB46936), Color(0xFF7D431D)],
+                    ),
                     borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                        color: const Color(0xFFFDE68A).withOpacity(0.65),
+                        width: 0.8),
                   ),
                   child: Text(
                     "POT: $potVal",
@@ -1655,21 +1756,21 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                   style: TextStyle(
                     color: _gt(myVal, 0)
                         ? const Color(0xFF4ADE80)
-                        : Colors.white70,
+                        : Colors.white,
                     fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 6),
 
-                // 3 Cards Area
+                // 3 Cards Area (Sequential Flip)
                 _buildThreeCardsRow(spotIndex),
 
                 const SizedBox(height: 6),
 
-                // Landed Golden Coins Tray Area
+                // Landed Colorful Casino Chips Tray Area
                 SizedBox(
-                  height: 38,
+                  height: 40,
                   width: double.infinity,
                   child: Stack(
                     alignment: Alignment.center,
@@ -1683,9 +1784,9 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                       ...landed.map((c) {
                         return Transform.translate(
                           offset: Offset(c.dx, c.dy),
-                          child: _buildGoldCoinWidget(
+                          child: _buildCasinoChipWidget(
                             c.value,
-                            size: 18,
+                            size: 17,
                             compact: true,
                           ),
                         );
@@ -1697,7 +1798,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
             ),
           ),
 
-          // Top Circular Food/Drink Emblem (Kebab, Matcha Tea, Cake)
+          // Top Circular Food/Drink Emblem (Kebab, Coffee, Cake)
           Positioned(
             top: 0,
             child: Container(
@@ -1738,7 +1839,8 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
   }
 
   Widget _buildThreeCardsRow(int spotIndex) {
-    final bool revealed = _phase == "REVEAL";
+    final bool spotRevealed =
+        _phase == "REVEAL" && _revealedColumns > spotIndex;
     final List<_TpCard> cards = _spotHands[spotIndex];
     final _TpHandEval? eval = _spotEvals[spotIndex];
 
@@ -1750,7 +1852,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(3, (cIdx) {
-              if (!revealed || _lt(cards.length, 3)) {
+              if (!spotRevealed || _lt(cards.length, 3)) {
                 return Container(
                   width: 28,
                   height: 48,
@@ -1816,7 +1918,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
           ),
 
           // Hand Rank Ribbon
-          if (revealed && eval != null)
+          if (spotRevealed && eval != null)
             Positioned(
               bottom: 0,
               child: Container(
@@ -1824,7 +1926,7 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: _winnerSpot == spotIndex
+                    colors: (_revealedColumns >= 3 && _winnerSpot == spotIndex)
                         ? [const Color(0xFFF59E0B), const Color(0xFFB45309)]
                         : [const Color(0xFF991B1B), const Color(0xFF7F1D1D)],
                   ),
@@ -1846,4 +1948,35 @@ class _TeenPattiDialogState extends State<TeenPattiDialog>
       ),
     );
   }
+}
+
+class _CasinoChipNotchPainter extends CustomPainter {
+  final Color notchColor;
+  const _CasinoChipNotchPainter({required this.notchColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2;
+    final paint = Paint()
+      ..color = notchColor.withOpacity(0.9)
+      ..strokeWidth = size.width * 0.09
+      ..strokeCap = StrokeCap.butt;
+
+    for (int i = 0; i < 6; i++) {
+      final double angle = (i * pi) / 3;
+      final p1 = Offset(
+        center.dx + cos(angle) * (radius * 0.72),
+        center.dy + sin(angle) * (radius * 0.72),
+      );
+      final p2 = Offset(
+        center.dx + cos(angle) * (radius * 0.96),
+        center.dy + sin(angle) * (radius * 0.96),
+      );
+      canvas.drawLine(p1, p2, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
