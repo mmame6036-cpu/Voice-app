@@ -22,6 +22,7 @@ import 'messages_screen.dart';
 import 'vip_screen.dart';
 import 'level_screen.dart';
 import 'task_screen.dart';
+import 'support_room_screen.dart';
 import '../main.dart';
 
 class RoomChatMessage {
@@ -5234,12 +5235,18 @@ onTap: () async {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
+          GreenSupportRoomButton(
+            userName: _effectiveUserName,
+            userUid: _resolvedUid,
+            userNumericId: _myAgoraUid > 0 ? _myAgoraUid : widget.userNumericId,
+          ),
+          const SizedBox(width: 6),
           GestureDetector(
             onTap: _openRoomToolsMenu,
             child: Container(
-              width: 40,
-              height: 40,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Colors.white.withOpacity(0.13),
@@ -5251,7 +5258,7 @@ onTap: () async {
               child: const Icon(
                 Icons.grid_view_rounded,
                 color: Colors.white,
-                size: 20,
+                size: 19,
               ),
             ),
           ),
