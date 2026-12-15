@@ -305,6 +305,12 @@ Map<String, dynamic>? _activeRedPacket;
     if (_isRoomOwner) return true;
     if (_roomAdmins.contains(_resolvedUid)) return true;
     if (_roomAdmins.contains(_effectiveUserName)) return true;
+    if (widget.userNumericId > 0 && _roomAdmins.contains('${widget.userNumericId}')) {
+      return true;
+    }
+    if (_myAgoraUid > 0 && _roomAdmins.contains('$_myAgoraUid')) {
+      return true;
+    }
     return false;
   }
 
@@ -931,7 +937,41 @@ void _initWalletAndProfileSync() {
     });
   }
 
+  Timer? _redPacketCountdownTimer;
+  int _redPacketSecondsLeft = 0;
+  bool _passwordVerifiedForSession = false;
+  bool _isShowingPasswordPrompt = false;
+
+  void _startRedPacketCountdownTicker() {
+    _redPacketCountdownTimer?.cancel();
+    _redPacketCountdownTimer =
+        Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_activeRedPacket == null) {
+        if (_redPacketSecondsLeft != 0) {
+          setState(() => _redPacketSecondsLeft = 0);
+        }
+        return;
+      }
+      final int expiresAtMs =
+          (_activeRedPacket!['expiresAtMs'] as num?)?.toInt() ?? 0;
+      if (expiresAtMs <= 0) return;
+      final int diffSec =
+          ((expiresAtMs - DateTime.now().millisecondsSinceEpoch) / 1000).ceil();
+      if (diffSec <= 0) {
+        setState(() {
+          _redPacketSecondsLeft = 0;
+          _activeRedPacket = null;
+          _activeRedPacketId = null;
+        });
+      } else {
+        setState(() => _redPacketSecondsLeft = diffSec);
+      }
+    });
+  }
+
   void _initRedPacketSync() {
+    _startRedPacketCountdownTicker();
     _redPacketSubscription = FirebaseFirestore.instance
         .collection('rooms')
         .doc(widget.roomId)
@@ -943,21 +983,32 @@ void _initWalletAndProfileSync() {
       if (!mounted) return;
       Map<String, dynamic>? foundPacket;
       String? foundId;
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
 
       for (final doc in snap.docs) {
         final d = doc.data();
         final int rem = (d['remainingCount'] as num?)?.toInt() ?? 0;
-        final List claimed = (d['claimedBy'] as List?) ?? [];
-        if (rem > 0 && !claimed.contains(_resolvedUid)) {
+        final int expMs = (d['expiresAtMs'] as num?)?.toInt() ?? 0;
+        final bool notExpired = expMs == 0 || expMs > nowMs;
+        if (rem > 0 && notExpired) {
           foundPacket = d;
           foundId = doc.id;
           break;
         }
       }
 
+      int initSec = 0;
+      if (foundPacket != null) {
+        final int expMs = (foundPacket['expiresAtMs'] as num?)?.toInt() ?? 0;
+        if (expMs > nowMs) {
+          initSec = ((expMs - nowMs) / 1000).ceil();
+        }
+      }
+
       setState(() {
         _activeRedPacket = foundPacket;
         _activeRedPacketId = foundId;
+        _redPacketSecondsLeft = initSec;
       });
     });
   }
@@ -984,13 +1035,14 @@ void _initWalletAndProfileSync() {
         final int remCount = (data['remainingCount'] as num?)?.toInt() ?? 0;
         final int remCoins = (data['remainingCoins'] as num?)?.toInt() ?? 0;
         final List claimed = List.from((data['claimedBy'] as List?) ?? []);
+        final List claimsList = List.from((data['claims'] as List?) ?? []);
         senderName = (data['senderName'] ?? 'User').toString();
 
         if (remCount <= 0) return;
         if (remCoins <= 0) return;
         if (claimed.contains(_resolvedUid)) return;
 
-if (remCount == 1) {
+        if (remCount == 1) {
           wonAmount = remCoins;
         } else {
           final int maxGrab = max(1, ((remCoins / remCount) * 2).floor());
@@ -999,10 +1051,17 @@ if (remCount == 1) {
         }
 
         claimed.add(_resolvedUid);
+        claimsList.add({
+          'uid': _resolvedUid,
+          'name': _effectiveUserName,
+          'coins': wonAmount,
+          'ts': DateTime.now().millisecondsSinceEpoch,
+        });
         tx.update(packetRef, {
           'remainingCount': remCount - 1,
           'remainingCoins': remCoins - wonAmount,
           'claimedBy': claimed,
+          'claims': claimsList,
         });
       });
 
@@ -1042,6 +1101,209 @@ if (remCount == 1) {
     _isClaimingPacket = false;
   }
 
+  String _formatCountdownMMSS(int totalSeconds) {
+    final int s = max(0, totalSeconds);
+    final int m = s ~/ 60;
+    final int rem = s % 60;
+    return "${m.toString().padLeft(2, '0')}:${rem.toString().padLeft(2, '0')}";
+  }
+
+  void _showRedPacketDetailsDialog() {
+    if (_activeRedPacket == null || _activeRedPacketId == null) return;
+    final String packetDocId = _activeRedPacketId!;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StreamBuilder<DocumentSnapshot>(
+        stream: FirebaseFirestore.instance
+            .collection('rooms')
+            .doc(widget.roomId)
+            .collection('red_packets')
+            .doc(packetDocId)
+            .snapshots(),
+        builder: (context, snap) {
+          final Map<String, dynamic> d =
+              (snap.data?.data() as Map<String, dynamic>?) ??
+                  _activeRedPacket ??
+                  {};
+          final String senderName = (d['senderName'] ?? 'User').toString();
+          final String note = (d['note'] ?? 'Good luck!').toString();
+          final int totalCoins = (d['totalCoins'] as num?)?.toInt() ?? 0;
+          final int remCoins = (d['remainingCoins'] as num?)?.toInt() ?? 0;
+          final int totalCount = (d['totalCount'] as num?)?.toInt() ?? 0;
+          final int remCount = (d['remainingCount'] as num?)?.toInt() ?? 0;
+          final List claimedBy = (d['claimedBy'] as List?) ?? [];
+          final List claims = (d['claims'] as List?) ?? [];
+          final bool alreadyClaimed = claimedBy.contains(_resolvedUid);
+
+          return AlertDialog(
+            backgroundColor: const Color(0xFF3B0909),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: const BorderSide(color: kGoldBright, width: 1.8),
+            ),
+            title: Column(
+              children: [
+                const Text("🧧 Red Packet",
+                    style: TextStyle(
+                        color: kGoldBright,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                Text(
+                  "From $senderName • ⏱ ${_formatCountdownMMSS(_redPacketSecondsLeft)}",
+                  style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.black26,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          note,
+                          style: const TextStyle(
+                              color: kGoldLight,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          "Remaining: $remCoins / $totalCoins Coins ($remCount / $totalCount pcs)",
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (!alreadyClaimed && remCount > 0)
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: kGoldBright,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () async {
+                          await _claimRedPacket();
+                        },
+                        child: const Text(
+                          "OPEN / GRAB 🧧",
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900, fontSize: 14),
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white10,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        alreadyClaimed
+                            ? "You already grabbed this Red Packet ✅"
+                            : "All packets grabbed!",
+                        style: const TextStyle(
+                            color: kGoldBright,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "Participants & Grabbed Coins:",
+                      style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    child: claims.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(10),
+                            child: Text("No one grabbed yet. Be first!",
+                                style: TextStyle(
+                                    color: Colors.white54, fontSize: 12)),
+                          )
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: claims.length,
+                            itemBuilder: (_, idx) {
+                              final c = claims[idx] is Map
+                                  ? claims[idx] as Map
+                                  : <String, dynamic>{};
+                              final String cName =
+                                  (c['name'] ?? 'User').toString();
+                              final int cCoins =
+                                  (c['coins'] as num?)?.toInt() ?? 0;
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 3),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      "• $cName",
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      "+$cCoins Coins",
+                                      style: const TextStyle(
+                                          color: kGoldBright,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Close",
+                    style: TextStyle(
+                        color: kGoldBright, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _syncMusicPlayback(Map<String, dynamic>? music) async {
     if (music == null || music['isPlaying'] != true) {
       if (_activeMusicKey.isNotEmpty) {
@@ -1056,10 +1318,11 @@ if (remCount == 1) {
     final String title = (music['trackTitle'] ?? '').toString();
     final String asset = (music['trackAsset'] ?? '').toString();
     final String url = (music['trackUrl'] ?? '').toString();
+    final String localPath = (music['localFilePath'] ?? '').toString();
     final double vol = _isRoomVoiceOn
         ? ((music['volume'] as num?)?.toDouble() ?? 0.6).clamp(0.0, 1.0)
         : 0.0;
-    final String key = "$title|$asset|$url";
+    final String key = "$title|$asset|$url|$localPath";
 
     try {
       await _musicPlayer.setVolume(vol);
@@ -1067,7 +1330,9 @@ if (remCount == 1) {
         _activeMusicKey = key;
         await _musicPlayer.stop();
         await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-        if (asset.isNotEmpty) {
+        if (localPath.isNotEmpty) {
+          await _musicPlayer.play(DeviceFileSource(localPath));
+        } else if (asset.isNotEmpty) {
           await _musicPlayer.play(AssetSource(asset));
         } else if (url.isNotEmpty) {
           await _musicPlayer.play(UrlSource(url));
@@ -1461,6 +1726,74 @@ if (snapshot.exists && snapshot.data() != null) {
           _allMicsClosed = allClosed;
           _isRoomOwnerAgent = agentHost;
           _roomPassword = (pass != null && pass.isNotEmpty) ? pass : null;
+          if (_roomPassword != null &&
+              !_isAdminUser &&
+              !_passwordVerifiedForSession &&
+              !_isShowingPasswordPrompt) {
+            _isShowingPasswordPrompt = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              final pinCtrl = TextEditingController();
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (dCtx) => AlertDialog(
+                  backgroundColor: const Color(0xFF1E1638),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18)),
+                  title: const Text("🔒 Room Locked",
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold)),
+                  content: TextField(
+                    controller: pinCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    style: const TextStyle(color: Colors.white, letterSpacing: 3),
+                    decoration: const InputDecoration(
+                      hintText: "Enter Room Password",
+                      hintStyle:
+                          TextStyle(color: Colors.white38, letterSpacing: 0),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(dCtx);
+                        _cleanupAndLeave();
+                        if (mounted) Navigator.pop(context);
+                      },
+                      child: const Text("Exit",
+                          style: TextStyle(color: Colors.redAccent)),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: kGoldBright),
+                      onPressed: () {
+                        if (pinCtrl.text.trim() == _roomPassword) {
+                          setState(() {
+                            _passwordVerifiedForSession = true;
+                            _isShowingPasswordPrompt = false;
+                          });
+                          Navigator.pop(dCtx);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text("Incorrect Room Password!")),
+                          );
+                        }
+                      },
+                      child: const Text("Unlock",
+                          style: TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              );
+            });
+          }
           _roomTheme = rTheme;
           _lockedSeats = parsedLocked;
           _roomAdmins = admins;
@@ -2523,6 +2856,7 @@ userNumericId: activeNumId,
       roomTitle: _liveRoomTitle,
       userName: _effectiveUserName,
       userUid: _resolvedUid,
+      userNumericId: _myAgoraUid > 0 ? _myAgoraUid : widget.userNumericId,
       userCoins: _myCoins,
       isHost: _isHostUser,
       isAdmin: _isAdminUser,
@@ -2542,6 +2876,15 @@ userNumericId: activeNumId,
             _seatFrames[_mySeatIndex!] = newFrame;
           }
         });
+      },
+      onLocalMusicSelected: (localPath, title) async {
+        _activeMusicKey = "$title|||$localPath";
+        try {
+          await _musicPlayer.stop();
+          await _musicPlayer.setReleaseMode(ReleaseMode.loop);
+          await _musicPlayer.setVolume(_isRoomVoiceOn ? 0.7 : 0.0);
+          await _musicPlayer.play(DeviceFileSource(localPath));
+        } catch (_) {}
       },
     );
   }
@@ -4170,6 +4513,7 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     _eventsSubscription?.cancel();
     _chatSubscription?.cancel();
     _redPacketSubscription?.cancel();
+    _redPacketCountdownTimer?.cancel();
     for (final t in _seatEmojiTimers) {
       t?.cancel();
     }
@@ -5236,9 +5580,13 @@ onTap: () async {
           ),
           const SizedBox(width: 6),
           GreenSupportRoomButton(
+            currentRoomId: widget.roomId,
             userName: _effectiveUserName,
             userUid: _resolvedUid,
             userNumericId: _myAgoraUid > 0 ? _myAgoraUid : widget.userNumericId,
+            onBeforeNavigate: () async {
+              _cleanupAndLeave();
+            },
           ),
           const SizedBox(width: 6),
           GestureDetector(
@@ -5951,29 +6299,47 @@ dynamic _buildSeatedUsersList() {
 
                 if (_activeRedPacket != null)
                   Positioned(
-                    right: 14,
-                    bottom: 124,
+                    left: 12,
+                    top: 76,
                     child: GestureDetector(
-                      onTap: _claimRedPacket,
+                      onTap: _showRedPacketDetailsDialog,
                       child: Container(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
-                            colors: [Color(0xFFEF4444), Color(0xFFB91C1C)],
+                            colors: [Color(0xFFEF4444), Color(0xFF991B1B)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: kGoldBright, width: 1.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.45),
+                              blurRadius: 8,
+                            ),
+                          ],
                         ),
-                        child: const Column(
+                        child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text("🧧", style: TextStyle(fontSize: 22)),
-                            Text(
-                              "Grab",
-                              style: TextStyle(
-                                color: kGoldBright,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
+                            const Text("🧧", style: TextStyle(fontSize: 22)),
+                            const SizedBox(height: 2),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                _formatCountdownMMSS(_redPacketSecondsLeft),
+                                style: const TextStyle(
+                                  color: kGoldBright,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
                               ),
                             ),
                           ],
@@ -6082,914 +6448,110 @@ dynamic _buildSeatedUsersList() {
     );
   }
 }
-class SupportRoomScreen extends StatefulWidget {
-  static const String supportRoomId = "100089";
-  static const String supportRoomTitle = "Support Room";
-
-  final String? roomId;
-  final String? roomTitle;
-  final String? userName;
-  final String? userUid;
-  final int? userNumericId;
-
-  const SupportRoomScreen({
-    super.key,
-    this.roomId,
-    this.roomTitle,
-    this.userName,
-    this.userUid,
-    this.userNumericId,
-  });
-
-  static Future<void> open(
-    BuildContext context, {
-    String? userName,
-    String? userUid,
-    int? userNumericId,
-  }) {
-    return Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => SupportRoomScreen(
-          roomId: supportRoomId,
-          roomTitle: supportRoomTitle,
-          userName: userName,
-          userUid: userUid,
-          userNumericId: userNumericId,
-        ),
-      ),
-    );
-  }
-
-  @override
-  State<SupportRoomScreen> createState() => _SupportRoomScreenState();
-}
-
-class _SupportRoomScreenState extends State<SupportRoomScreen> {
-  static const Color kBgTop = Color(0xFF062318);
-  static const Color kBgBottom = Color(0xFF03110C);
-  static const Color kEmeraldBright = Color(0xFF16A34A);
-  static const Color kEmeraldLight = Color(0xFF4ADE80);
-  static const Color kGoldAccent = Color(0xFFFFD700);
-  static const Color kCardBg = Color(0xFF0B2E20);
-
-  final AgoraService _agoraService = AgoraService();
-  final User? _currentUser = FirebaseAuth.instance.currentUser;
-  final TextEditingController _msgCtrl = TextEditingController();
-  final ScrollController _scrollCtrl = ScrollController();
-
-  String get _roomId {
-    final raw = widget.roomId?.trim();
-    if (raw != null && raw.isNotEmpty) return raw;
-    return SupportRoomScreen.supportRoomId;
-  }
-
-  String get _roomTitle {
-    final raw = widget.roomTitle?.trim();
-    if (raw != null && raw.isNotEmpty) return raw;
-    return SupportRoomScreen.supportRoomTitle;
-  }
-
-  String get _myUid {
-    if (_currentUser != null) return _currentUser!.uid;
-    final raw = widget.userUid?.trim();
-    if (raw != null && raw.isNotEmpty) return raw;
-    return "guest_$_myNumericId";
-  }
-
-  int get _myNumericId {
-    if (widget.userNumericId != null && widget.userNumericId! > 0) {
-      return widget.userNumericId!;
-    }
-    if (_currentUser != null) {
-      return (_currentUser!.uid.hashCode.abs() % 899999) + 100000;
-    }
-    return 100089;
-  }
-
-  String _myDisplayName = "User";
-  bool _isStaffAdmin = false;
-  bool _isMicMuted = true;
-  bool _isVoiceConnected = false;
-  int? _mySeatIndex;
-  bool _hasRequestedMic = false;
-
-  final List<String?> _seatNames = List.filled(7, null);
-  final List<String?> _seatUids = List.filled(7, null);
-  final List<bool> _seatMuted = List.filled(7, false);
-  final Set<String> _approvedMicUids = {};
-  final Set<String> _micRequests = {};
-  final List<Map<String, dynamic>> _messages = [];
-
-  StreamSubscription<DocumentSnapshot>? _roomSub;
-  StreamSubscription<QuerySnapshot>? _chatSub;
-
-  @override
-  void initState() {
-    super.initState();
-    _myDisplayName = (widget.userName?.trim().isNotEmpty == true)
-        ? widget.userName!.trim()
-        : (_currentUser?.displayName?.trim().isNotEmpty == true
-            ? _currentUser!.displayName!.trim()
-            : "User");
-    _bootSupportRoom();
-  }
-
-  Future<void> _bootSupportRoom() async {
-    await _loadUserRole();
-    await _initAgoraVoice();
-    _listenToRoom();
-    _listenToChat();
-  }
-
-  Future<void> _loadUserRole() async {
-    try {
-      final snap = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(_myUid)
-          .get();
-      if (!mounted || !snap.exists || snap.data() == null) return;
-      final d = snap.data()!;
-      final String name = (d['name'] ?? d['nickname'] ?? '').toString().trim();
-      final bool adminFlag = d['isAdmin'] == true ||
-          d['isSupportAdmin'] == true ||
-          (d['role'] ?? '').toString().toLowerCase() == 'admin' ||
-          (d['role'] ?? '').toString().toLowerCase() == 'support';
-      setState(() {
-        if (name.isNotEmpty) _myDisplayName = name;
-        _isStaffAdmin = adminFlag;
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _initAgoraVoice() async {
-    try {
-      await Permission.microphone.request();
-      await _agoraService.initEngine(
-        onUserJoined: (_) {},
-        onUserOffline: (_) {},
-        onVolumeChanged: (_) {},
-      );
-      if (_agoraService.engine != null) {
-        await _agoraService.joinRoom(
-          channelId: _roomId,
-          uid: _myNumericId,
-          isSpeaker: false,
-          roomTitle: _roomTitle,
-          seatCount: 7,
-        );
-        await _agoraService.setMicrophoneMute(true);
-        if (mounted) {
-          setState(() {
-            _isVoiceConnected = true;
-            _isMicMuted = true;
-          });
-        }
-      }
-    } catch (_) {}
-  }
-
-  void _listenToRoom() {
-    _roomSub = FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(_roomId)
-        .snapshots()
-        .listen((snap) {
-      if (!mounted || !snap.exists || snap.data() == null) return;
-      final data = snap.data()!;
-
-      final List<String?> nextNames = List.filled(7, null);
-      final List<String?> nextUids = List.filled(7, null);
-      final List<bool> nextMuted = List.filled(7, false);
-      int? foundSeat;
-
-      if (data['activeSeats'] is Map) {
-        final map = data['activeSeats'] as Map;
-        for (int i = 0; i < 7; i++) {
-          final entry = map['$i'];
-          if (entry is Map) {
-            final String uid = (entry['uid'] ?? '').toString();
-            final String name = (entry['name'] ?? 'User').toString();
-            final bool muted = entry['isMuted'] == true;
-            if (uid.isNotEmpty) {
-              nextNames[i] = name;
-              nextUids[i] = uid;
-              nextMuted[i] = muted;
-              if (uid == _myUid) {
-                foundSeat = i;
-                _isMicMuted = muted;
-              }
-            }
-          }
-        }
-      }
-
-      final Set<String> approved = {};
-      if (data['approvedMicUids'] is List) {
-        for (final u in (data['approvedMicUids'] as List)) {
-          approved.add(u.toString());
-        }
-      }
-
-      final Set<String> reqs = {};
-      if (data['micRequests'] is Map) {
-        (data['micRequests'] as Map).forEach((k, v) {
-          if (v is Map) {
-            reqs.add(k.toString());
-          }
-        });
-      }
-
-      final bool wasOnSeat = _mySeatIndex != null;
-      final bool isNowOnSeat = foundSeat != null;
-
-      setState(() {
-        for (int i = 0; i < 7; i++) {
-          _seatNames[i] = nextNames[i];
-          _seatUids[i] = nextUids[i];
-          _seatMuted[i] = nextMuted[i];
-        }
-        _mySeatIndex = foundSeat;
-        _approvedMicUids
-          ..clear()
-          ..addAll(approved);
-        _micRequests
-          ..clear()
-          ..addAll(reqs);
-        _hasRequestedMic = _micRequests.contains(_myUid);
-      });
-
-      if (!wasOnSeat && isNowOnSeat) {
-        _agoraService.switchRole(isSpeaker: true);
-        _agoraService.setMicrophoneMute(_isMicMuted);
-      } else if (wasOnSeat && !isNowOnSeat) {
-        setState(() => _isMicMuted = true);
-        _agoraService.switchRole(isSpeaker: false);
-        _agoraService.setMicrophoneMute(true);
-      }
-    });
-  }
-
-  void _listenToChat() {
-    _chatSub = FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(_roomId)
-        .collection('messages')
-        .orderBy('ts', descending: false)
-        .limitToLast(60)
-        .snapshots()
-        .listen((snap) {
-      if (!mounted) return;
-      final List<Map<String, dynamic>> list = [];
-      for (final doc in snap.docs) {
-        final d = doc.data();
-        list.add({
-          'sender': (d['sender'] ?? 'User').toString(),
-          'message': (d['message'] ?? '').toString(),
-          'isSystem': d['isSystem'] == true,
-          'isAdmin': d['isAdmin'] == true,
-        });
-      }
-      setState(() {
-        _messages
-          ..clear()
-          ..addAll(list);
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollCtrl.hasClients) {
-          _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
-        }
-      });
-    });
-  }
-
-  bool get _canSpeakOnSeat {
-    if (_mySeatIndex == null) return false;
-    if (_isStaffAdmin) return true;
-    return _approvedMicUids.contains(_myUid);
-  }
-
-  Future<void> _onSeatTap(int seatIndex) async {
-    final String? occupantUid = _seatUids[seatIndex];
-
-    if (occupantUid != null && occupantUid != _myUid) {
-      if (_isStaffAdmin) {
-        _showAdminSeatActionDialog(
-          seatIndex,
-          occupantUid,
-          _seatNames[seatIndex] ?? 'User',
-        );
-      }
-      return;
-    }
-
-    if (_mySeatIndex == seatIndex) {
-      await FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-        'activeSeats': {'$seatIndex': FieldValue.delete()},
-      }, SetOptions(merge: true));
-      setState(() {
-        _mySeatIndex = null;
-        _isMicMuted = true;
-      });
-      await _agoraService.switchRole(isSpeaker: false);
-      await _agoraService.setMicrophoneMute(true);
-      return;
-    }
-
-    if (!_isStaffAdmin && !_approvedMicUids.contains(_myUid)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "To present by voice on a seat, tap 'Mic' to request and wait for Admin approval.",
-          ),
-        ),
-      );
-      return;
-    }
-
-    await Permission.microphone.request();
-    await FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-      'activeSeats': {
-        '$seatIndex': {
-          'uid': _myUid,
-          'name': _myDisplayName,
-          'numericId': _myNumericId,
-          'isMuted': false,
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
-        }
-      }
-    }, SetOptions(merge: true));
-
-    setState(() {
-      _mySeatIndex = seatIndex;
-      _isMicMuted = false;
-    });
-    await _agoraService.switchRole(isSpeaker: true);
-    await _agoraService.setMicrophoneMute(false);
-  }
-
-  void _showAdminSeatActionDialog(
-    int seatIndex,
-    String targetUid,
-    String targetName,
-  ) {
-    final bool isApproved = _approvedMicUids.contains(targetUid);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kCardBg,
-        title: Text(
-          "Seat ${seatIndex + 1} • $targetName",
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-        content: const Text(
-          "Manage voice presentation permission for this user.",
-          style: TextStyle(color: Colors.white70, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-                'approvedMicUids': isApproved
-                    ? FieldValue.arrayRemove([targetUid])
-                    : FieldValue.arrayUnion([targetUid]),
-              }, SetOptions(merge: true));
-            },
-            child: Text(
-              isApproved ? "Revoke Mic Approval" : "Approve Mic",
-              style: const TextStyle(
-                color: kEmeraldLight,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-                'activeSeats': {'$seatIndex': FieldValue.delete()},
-              }, SetOptions(merge: true));
-            },
-            child: const Text(
-              "Remove Seat",
-              style: TextStyle(
-                color: Colors.redAccent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _requestVoiceMic() async {
-    final bool nextReq = !_hasRequestedMic;
-    await FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-      'micRequests': {
-        _myUid: nextReq
-            ? {
-                'uid': _myUid,
-                'name': _myDisplayName,
-                'ts': DateTime.now().millisecondsSinceEpoch,
-              }
-            : FieldValue.delete(),
-      }
-    }, SetOptions(merge: true));
-
-    if (nextReq) {
-      await FirebaseFirestore.instance
-          .collection('rooms')
-          .doc(_roomId)
-          .collection('messages')
-          .add({
-        'sender': 'System',
-        'message': "$_myDisplayName requested voice presentation permission.",
-        'isSystem': true,
-        'ts': DateTime.now().millisecondsSinceEpoch,
-      });
-    }
-  }
-
-  Future<void> _adminApproveRequester(String reqUid, String reqName) async {
-    int openSeat = -1;
-    for (int i = 1; i < 7; i++) {
-      if (_seatUids[i] == null || _seatUids[i]!.isEmpty) {
-        openSeat = i;
-        break;
-      }
-    }
-    if (openSeat == -1 && _seatUids[0] == null) {
-      openSeat = 0;
-    }
-
-    final Map<String, dynamic> updates = {
-      'approvedMicUids': FieldValue.arrayUnion([reqUid]),
-      'micRequests': {reqUid: FieldValue.delete()},
-    };
-    if (openSeat != -1) {
-      updates['activeSeats'] = {
-        '$openSeat': {
-          'uid': reqUid,
-          'name': reqName,
-          'isMuted': false,
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
-        }
-      };
-    }
-
-    await FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(_roomId)
-        .set(updates, SetOptions(merge: true));
-
-    await FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(_roomId)
-        .collection('messages')
-        .add({
-      'sender': 'System',
-      'message': "Admin approved $reqName for voice presentation.",
-      'isSystem': true,
-      'ts': DateTime.now().millisecondsSinceEpoch,
-    });
-  }
-
-  Future<void> _toggleMicMute() async {
-    if (!_canSpeakOnSeat) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Mic requires Admin approval on a seat."),
-        ),
-      );
-      return;
-    }
-    final bool nextMute = !_isMicMuted;
-    setState(() => _isMicMuted = nextMute);
-    await _agoraService.setMicrophoneMute(nextMute);
-    if (_mySeatIndex != null) {
-      await FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-        'activeSeats': {
-          '${_mySeatIndex!}': {
-            'isMuted': nextMute,
-            'updatedAt': DateTime.now().millisecondsSinceEpoch,
-          }
-        }
-      }, SetOptions(merge: true));
-    }
-  }
-
-  Future<void> _sendTextMessage() async {
-    final String text = _msgCtrl.text.trim();
-    if (text.isEmpty) return;
-    _msgCtrl.clear();
-
-    await FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(_roomId)
-        .collection('messages')
-        .add({
-      'sender': _myDisplayName,
-      'senderUid': _myUid,
-      'message': text,
-      'isSystem': false,
-      'isAdmin': _isStaffAdmin,
-      'ts': DateTime.now().millisecondsSinceEpoch,
-    });
-  }
-
-  @override
-  void dispose() {
-    _roomSub?.cancel();
-    _chatSub?.cancel();
-    _msgCtrl.dispose();
-    _scrollCtrl.dispose();
-    if (_mySeatIndex != null) {
-      FirebaseFirestore.instance.collection('rooms').doc(_roomId).set({
-        'activeSeats': {'${_mySeatIndex!}': FieldValue.delete()},
-      }, SetOptions(merge: true)).catchError((_) {});
-    }
-    _agoraService.leaveRoom();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [kBgTop, kBgBottom],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-      ),
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(
-              Icons.arrow_back_ios_new_rounded,
-              color: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(context),
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _roomTitle,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              Text(
-                "ID: $_roomId • ${_isVoiceConnected ? 'Voice Ready' : 'Connecting...'}",
-                style: const TextStyle(
-                  color: kEmeraldLight,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                decoration: BoxDecoration(
-                  color: kCardBg,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: kEmeraldLight.withOpacity(0.4)),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: List.generate(4, (idx) => _buildSeatItem(idx)),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: List.generate(3, (i) => _buildSeatItem(i + 4)),
-                    ),
-                  ],
-                ),
-              ),
-              if (_isStaffAdmin && _micRequests.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF14532D),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kGoldAccent),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.record_voice_over,
-                        color: kGoldAccent,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          "${_micRequests.length} user(s) requesting voice mic",
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kEmeraldBright,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () {
-                          final firstUid = _micRequests.first;
-                          _adminApproveRequester(firstUid, "User");
-                        },
-                        child: const Text(
-                          "Approve Mic",
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: ListView.builder(
-                  controller: _scrollCtrl,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  itemCount: _messages.length,
-                  itemBuilder: (context, idx) {
-                    final m = _messages[idx];
-                    final bool isSys = m['isSystem'] == true;
-                    final bool isAdm = m['isAdmin'] == true;
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSys
-                            ? Colors.white.withOpacity(0.06)
-                            : (isAdm
-                                ? kEmeraldBright.withOpacity(0.22)
-                                : Colors.white.withOpacity(0.10)),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isAdm ? kEmeraldLight : Colors.white12,
-                          width: isAdm ? 1.1 : 0.7,
-                        ),
-                      ),
-                      child: RichText(
-                        text: TextSpan(
-                          children: [
-                            TextSpan(
-                              text: isAdm
-                                  ? "[Admin] ${m['sender']}: "
-                                  : "${m['sender']}: ",
-                              style: TextStyle(
-                                color: isSys
-                                    ? kGoldAccent
-                                    : (isAdm ? kEmeraldLight : Colors.white70),
-                                fontWeight: FontWeight.w900,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                            TextSpan(
-                              text: m['message'],
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.45),
-                  border: Border(
-                    top: BorderSide(color: kEmeraldLight.withOpacity(0.35)),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    if (!_isStaffAdmin)
-                      GestureDetector(
-                        onTap: _canSpeakOnSeat ? _toggleMicMute : _requestVoiceMic,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            color: _canSpeakOnSeat
-                                ? (_isMicMuted
-                                    ? Colors.redAccent
-                                    : kEmeraldBright)
-                                : (_hasRequestedMic
-                                    ? const Color(0xFF15803D)
-                                    : Colors.white.withOpacity(0.14)),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: kEmeraldLight),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _canSpeakOnSeat
-                                    ? (_isMicMuted ? Icons.mic_off : Icons.mic)
-                                    : Icons.pan_tool_rounded,
-                                color: Colors.white,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _canSpeakOnSeat
-                                    ? (_isMicMuted ? "Unmute" : "Mic On")
-                                    : (_hasRequestedMic ? "Requested" : "Mic"),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      GestureDetector(
-                        onTap: _toggleMicMute,
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _isMicMuted ? Colors.redAccent : kEmeraldBright,
-                          ),
-                          child: Icon(
-                            _isMicMuted ? Icons.mic_off : Icons.mic,
-                            color: Colors.white,
-                            size: 19,
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: Container(
-                        height: 38,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: TextField(
-                          controller: _msgCtrl,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          decoration: const InputDecoration(
-                            hintText: "Write your message...",
-                            hintStyle: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 12.5,
-                            ),
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(vertical: 9),
-                          ),
-                          onSubmitted: (_) => _sendTextMessage(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: _sendTextMessage,
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: kEmeraldBright,
-                        ),
-                        child: const Icon(
-                          Icons.send_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSeatItem(int index) {
-    final String? name = _seatNames[index];
-    final bool occupied = name != null && name.isNotEmpty;
-    final bool muted = _seatMuted[index];
-
-    return GestureDetector(
-      onTap: () => _onSeatTap(index),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: occupied ? kEmeraldBright.withOpacity(0.28) : Colors.black38,
-              border: Border.all(
-                color: occupied ? kEmeraldLight : Colors.white24,
-                width: occupied ? 1.8 : 1.0,
-              ),
-            ),
-            child: Center(
-              child: Icon(
-                occupied
-                    ? (muted ? Icons.mic_off_rounded : Icons.mic_rounded)
-                    : Icons.chair_alt_rounded,
-                color: occupied ? kEmeraldLight : Colors.white54,
-                size: 20,
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
-          SizedBox(
-            width: 62,
-            child: Text(
-              occupied ? name : "${index + 1}",
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class GreenSupportRoomButton extends StatelessWidget {
+  final String currentRoomId;
   final String? userName;
   final String? userUid;
   final int? userNumericId;
+  final Future<void> Function()? onBeforeNavigate;
 
   const GreenSupportRoomButton({
     super.key,
+    this.currentRoomId = '',
     this.userName,
     this.userUid,
     this.userNumericId,
+    this.onBeforeNavigate,
   });
+
+  Future<void> _enterSupportRoom(BuildContext context) async {
+    const String targetSupportId = "100089";
+    if (currentRoomId.trim() == targetSupportId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("You are already inside Support Room (100089)!"),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    String resolvedRoomDocId = targetSupportId;
+    String resolvedTitle = "Support Room";
+    String resolvedHostName = "Support";
+
+    try {
+      final db = FirebaseFirestore.instance;
+      final directSnap =
+          await db.collection('rooms').doc(targetSupportId).get();
+      if (directSnap.exists && directSnap.data() != null) {
+        final d = directSnap.data()!;
+        resolvedRoomDocId = directSnap.id;
+        final t = (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
+        final h = (d['hostName'] ?? '').toString().trim();
+        if (t.isNotEmpty) resolvedTitle = t;
+        if (h.isNotEmpty) resolvedHostName = h;
+      } else {
+        final q1 = await db
+            .collection('rooms')
+            .where('roomId', isEqualTo: targetSupportId)
+            .limit(1)
+            .get();
+        if (q1.docs.isNotEmpty) {
+          final doc = q1.docs.first;
+          final d = doc.data();
+          resolvedRoomDocId = doc.id;
+          final t = (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
+          final h = (d['hostName'] ?? '').toString().trim();
+          if (t.isNotEmpty) resolvedTitle = t;
+          if (h.isNotEmpty) resolvedHostName = h;
+        } else {
+          final q2 = await db
+              .collection('rooms')
+              .where('shortId', isEqualTo: 100089)
+              .limit(1)
+              .get();
+          if (q2.docs.isNotEmpty) {
+            final doc = q2.docs.first;
+            final d = doc.data();
+            resolvedRoomDocId = doc.id;
+            final t = (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
+            final h = (d['hostName'] ?? '').toString().trim();
+            if (t.isNotEmpty) resolvedTitle = t;
+            if (h.isNotEmpty) resolvedHostName = h;
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (onBeforeNavigate != null) {
+      await onBeforeNavigate!();
+    }
+
+    if (!context.mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => VoiceRoomScreen(
+          roomTitle: resolvedTitle,
+          roomId: resolvedRoomDocId,
+          hostName: resolvedHostName,
+          userNumericId: userNumericId ?? 0,
+          userUid: (userUid != null && userUid!.isNotEmpty)
+              ? userUid!
+              : "user_guest_id",
+          userName: (userName != null && userName!.isNotEmpty)
+              ? userName!
+              : "Me",
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => SupportRoomScreen.open(
-        context,
-        userName: userName,
-        userUid: userUid,
-        userNumericId: userNumericId,
-      ),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _enterSupportRoom(context),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
