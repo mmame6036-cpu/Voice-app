@@ -1,14 +1,16 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../screens/room_settings_screen.dart';
-import 'dragon_tiger_sheet.dart';
 
 class RoomToolsSheet extends StatelessWidget {
+  final BuildContext parentContext;
   final String roomId;
   final String roomTitle;
   final String userName;
   final String userUid;
+  final int userNumericId;
   final int userCoins;
   final bool isHost;
   final bool isAdmin;
@@ -22,13 +24,16 @@ class RoomToolsSheet extends StatelessWidget {
   final Map<String, dynamic>? musicData;
   final String equippedFrame;
   final Function(String frameId)? onFrameChanged;
+  final Function(String localFilePath, String trackTitle)? onLocalMusicSelected;
 
   const RoomToolsSheet({
     super.key,
+    required this.parentContext,
     required this.roomId,
     required this.roomTitle,
     required this.userName,
     this.userUid = '',
+    this.userNumericId = 0,
     this.userCoins = 0,
     required this.isHost,
     this.isAdmin = false,
@@ -42,6 +47,7 @@ class RoomToolsSheet extends StatelessWidget {
     this.musicData,
     this.equippedFrame = 'default',
     this.onFrameChanged,
+    this.onLocalMusicSelected,
   });
 
   static void show(
@@ -50,6 +56,7 @@ class RoomToolsSheet extends StatelessWidget {
     required String roomTitle,
     required String userName,
     String userUid = '',
+    int userNumericId = 0,
     int userCoins = 0,
     required bool isHost,
     bool isAdmin = false,
@@ -63,16 +70,19 @@ class RoomToolsSheet extends StatelessWidget {
     Map<String, dynamic>? musicData,
     String equippedFrame = 'default',
     Function(String frameId)? onFrameChanged,
+    Function(String localFilePath, String trackTitle)? onLocalMusicSelected,
   }) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) => RoomToolsSheet(
+        parentContext: context,
         roomId: roomId,
         roomTitle: roomTitle,
         userName: userName,
         userUid: userUid,
+        userNumericId: userNumericId,
         userCoins: userCoins,
         isHost: isHost,
         isAdmin: isAdmin,
@@ -86,11 +96,18 @@ class RoomToolsSheet extends StatelessWidget {
         musicData: musicData,
         equippedFrame: equippedFrame,
         onFrameChanged: onFrameChanged,
+        onLocalMusicSelected: onLocalMusicSelected,
       ),
     );
   }
 
-  bool get _canManageRoom => isHost || isAdmin;
+  bool get _canManageRoom {
+    if (isHost || isAdmin) return true;
+    if (userUid.isNotEmpty && admins.contains(userUid)) return true;
+    if (userNumericId > 0 && admins.contains('$userNumericId')) return true;
+    if (userName.isNotEmpty && admins.contains(userName)) return true;
+    return false;
+  }
 
   Future<void> _sendSystemChat(String text) async {
     await FirebaseFirestore.instance
@@ -128,8 +145,7 @@ class RoomToolsSheet extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.white24,
                 borderRadius: BorderRadius.circular(2),
-
-),
+              ),
             ),
             const SizedBox(height: 14),
             const Text(
@@ -147,11 +163,13 @@ class RoomToolsSheet extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.06),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFFFD700).withOpacity(0.4)),
+                border:
+                    Border.all(color: const Color(0xFFFFD700).withOpacity(0.4)),
               ),
               child: Text(
                 inviteText,
-                style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.4),
+                style: const TextStyle(
+                    color: Colors.white70, fontSize: 12.5, height: 1.4),
               ),
             ),
             const SizedBox(height: 16),
@@ -163,16 +181,20 @@ class RoomToolsSheet extends StatelessWidget {
                       foregroundColor: const Color(0xFFFFD700),
                       side: const BorderSide(color: Color(0xFFFFD700)),
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.tag, size: 18),
-                    label: Text("Copy ID ($roomId)", style: const TextStyle(fontSize: 12)),
+                    label: Text("Copy ID ($roomId)",
+                        style: const TextStyle(fontSize: 12)),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: roomId));
                       Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text("Room ID $roomId copied!")),
-                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text("Room ID $roomId copied!")),
+                        );
+                      }
                     },
                   ),
                 ),
@@ -183,17 +205,23 @@ class RoomToolsSheet extends StatelessWidget {
                       backgroundColor: const Color(0xFFFFD700),
                       foregroundColor: Colors.black,
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.copy, size: 18),
                     label: const Text("Copy Invite",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12)),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: inviteText));
                       Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("Room invite copied to clipboard!")),
-                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content:
+                                  Text("Room invite copied to clipboard!")),
+                        );
+                      }
                     },
                   ),
                 ),
@@ -212,19 +240,50 @@ class RoomToolsSheet extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1E1638),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text("Set Room Password",
-            style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+        title: Row(
+          children: [
+            Icon(
+              (currentPassword != null && currentPassword!.isNotEmpty)
+                  ? Icons.lock
+                  : Icons.lock_open,
+              color: const Color(0xFFFFD700),
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            const Text("Room Lock & Password",
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold)),
+          ],
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              (currentPassword != null && currentPassword!.isNotEmpty)
+                  ? "Status: Locked (PIN: $currentPassword)"
+                  : "Status: Unlocked (Anyone can enter)",
+              style: TextStyle(
+                color: (currentPassword != null && currentPassword!.isNotEmpty)
+                    ? const Color(0xFFFFD700)
+                    : const Color(0xFF1ED7B5),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: controller,
               keyboardType: TextInputType.number,
               maxLength: 6,
-
-style: const TextStyle(color: Colors.white, letterSpacing: 3),
+              style: const TextStyle(
+                  color: Colors.white,
+                  letterSpacing: 3,
+                  fontWeight: FontWeight.bold),
               decoration: const InputDecoration(
-                hintText: "Enter 4-digit PIN",
+                hintText: "Enter 4-digit PIN to lock",
                 hintStyle: TextStyle(color: Colors.white38, letterSpacing: 0),
                 counterStyle: TextStyle(color: Colors.white38),
               ),
@@ -235,37 +294,72 @@ style: const TextStyle(color: Colors.white, letterSpacing: 3),
           if (currentPassword != null && currentPassword!.isNotEmpty)
             TextButton(
               onPressed: () async {
-                await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
-                  'password': FieldValue.delete(),
+                final roomRef = FirebaseFirestore.instance
+                    .collection('rooms')
+                    .doc(roomId);
+                await roomRef.set({
+                  'password': '',
+                  'isLocked': false,
                 }, SetOptions(merge: true));
+                await roomRef.update({
+                  'password': FieldValue.delete(),
+                }).catchError((_) {});
                 await _sendSystemChat("$userName unlocked the room password 🔓");
                 if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Room Unlocked! 🔓")),
+                  );
+                }
               },
-              child: const Text("Remove PIN", style: TextStyle(color: Colors.redAccent)),
+              child: const Text("Unlock Room",
+                  style: TextStyle(
+                      color: Color(0xFF1ED7B5), fontWeight: FontWeight.bold)),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel", style: TextStyle(color: Colors.white54)),
+            child:
+                const Text("Cancel", style: TextStyle(color: Colors.white54)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD700)),
             onPressed: () async {
               final pin = controller.text.trim();
+              final roomRef =
+                  FirebaseFirestore.instance.collection('rooms').doc(roomId);
               if (pin.isEmpty) {
-                await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
+                await roomRef.set({
+                  'password': '',
+                  'isLocked': false,
+                }, SetOptions(merge: true));
+                await roomRef.update({
                   'password': FieldValue.delete(),
-                }, SetOptions(merge: true));
+                }).catchError((_) {});
                 await _sendSystemChat("$userName unlocked the room password 🔓");
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Room Unlocked! 🔓")),
+                  );
+                }
               } else {
-                await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
+                await roomRef.set({
                   'password': pin,
+                  'isLocked': true,
                 }, SetOptions(merge: true));
-                await _sendSystemChat("$userName set a room password 🔒");
+                await _sendSystemChat("$userName locked the room with PIN 🔒");
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Room Locked with PIN: $pin 🔒")),
+                  );
+                }
               }
-              if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text("Save",
-                style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+            child: const Text("Lock / Save",
+                style: TextStyle(
+                    color: Colors.black, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -281,18 +375,22 @@ style: const TextStyle(color: Colors.white, letterSpacing: 3),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: Container(
-          height: 430,
+          height: 440,
           padding: const EdgeInsets.all(18),
           decoration: const BoxDecoration(
             color: Color(0xFF130F26),
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: StreamBuilder<DocumentSnapshot>(
-            stream: FirebaseFirestore.instance.collection('rooms').doc(roomId).snapshots(),
+            stream: FirebaseFirestore.instance
+                .collection('rooms')
+                .doc(roomId)
+                .snapshots(),
             builder: (context, snap) {
               final data = (snap.data?.data() as Map<String, dynamic>?) ?? {};
               final List<String> liveAdmins =
-                  (data['admins'] as List?)?.map((e) => e.toString()).toList() ?? [];
+                  (data['admins'] as List?)?.map((e) => e.toString()).toList() ??
+                      [];
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -311,23 +409,26 @@ style: const TextStyle(color: Colors.white, letterSpacing: 3),
                   const Text(
                     "Room Admin & Member Control",
                     style: TextStyle(
-                        color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-
-),
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: controller,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: "Enter username or UID to add admin",
-                            hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                            hintText: "Enter ID, UID, or username",
+                            hintStyle: const TextStyle(
+                                color: Colors.white38, fontSize: 12),
                             filled: true,
                             fillColor: Colors.white.withOpacity(0.06),
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: BorderSide.none,
@@ -339,20 +440,40 @@ style: const TextStyle(color: Colors.white, letterSpacing: 3),
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFFFD700),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                         onPressed: () async {
                           final target = controller.text.trim();
-                          if (target.isNotEmpty) {
-                            await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
-                              'admins': FieldValue.arrayUnion([target]),
-                            }, SetOptions(merge: true));
-                            controller.clear();
+                          if (target.isEmpty) return;
+                          final List<String> keysToAdd = [target];
+                          final int? numId = int.tryParse(target);
+                          if (numId != null) {
+                            final q = await FirebaseFirestore.instance
+                                .collection('users')
+                                .where('numericId', isEqualTo: numId)
+                                .limit(1)
+                                .get();
+                            if (q.docs.isNotEmpty) {
+                              keysToAdd.add(q.docs.first.id);
+                            }
                           }
+                          await FirebaseFirestore.instance
+                              .collection('rooms')
+                              .doc(roomId)
+                              .set({
+                            'admins': FieldValue.arrayUnion(keysToAdd),
+                          }, SetOptions(merge: true));
+                          await _sendSystemChat(
+                              "🛡️ $target was appointed Room Admin!");
+                          controller.clear();
                         },
                         child: const Text("Add",
-                            style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                            style: TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ),
@@ -366,13 +487,19 @@ style: const TextStyle(color: Colors.white, letterSpacing: 3),
                         ...seatedUsers.map((u) {
                           final String name = (u['name'] ?? 'User').toString();
                           final String uid = (u['uid'] ?? '').toString();
-                          final int seatNum = ((u['seatIndex'] as num?)?.toInt() ?? 0) + 1;
-                          final bool isUserAdmin =
-                              liveAdmins.contains(uid) || liveAdmins.contains(name);
+                          final String numStr =
+                              (u['numericId'] ?? '').toString();
+                          final int seatNum =
+                              ((u['seatIndex'] as num?)?.toInt() ?? 0) + 1;
+                          final bool isUserAdmin = liveAdmins.contains(uid) ||
+                              liveAdmins.contains(name) ||
+                              (numStr.isNotEmpty &&
+                                  liveAdmins.contains(numStr));
 
                           return Container(
                             margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
                               color: Colors.white.withOpacity(0.06),
                               borderRadius: BorderRadius.circular(12),
@@ -381,11 +508,11 @@ style: const TextStyle(color: Colors.white, letterSpacing: 3),
                               children: [
                                 CircleAvatar(
                                   radius: 16,
-                                  backgroundColor: const Color(0xFFFFD700).withOpacity(0.2),
+                                  backgroundColor:
+                                      const Color(0xFFFFD700).withOpacity(0.2),
                                   child: Text("$seatNum",
                                       style: const TextStyle(
-
-color: Color(0xFFFFD700),
+                                          color: Color(0xFFFFD700),
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold)),
                                 ),
@@ -402,21 +529,28 @@ color: Color(0xFFFFD700),
                                 ),
                                 TextButton(
                                   onPressed: () async {
-                                    final key = uid.isNotEmpty ? uid : name;
+                                    final List<String> keys = [
+                                      if (uid.isNotEmpty) uid,
+                                      if (name.isNotEmpty) name,
+                                      if (numStr.isNotEmpty && numStr != '0')
+                                        numStr,
+                                    ];
                                     if (isUserAdmin) {
                                       await FirebaseFirestore.instance
                                           .collection('rooms')
                                           .doc(roomId)
                                           .set({
-                                        'admins': FieldValue.arrayRemove([uid, name]),
+                                        'admins': FieldValue.arrayRemove(keys),
                                       }, SetOptions(merge: true));
                                     } else {
                                       await FirebaseFirestore.instance
                                           .collection('rooms')
                                           .doc(roomId)
                                           .set({
-                                        'admins': FieldValue.arrayUnion([key]),
+                                        'admins': FieldValue.arrayUnion(keys),
                                       }, SetOptions(merge: true));
+                                      await _sendSystemChat(
+                                          "🛡️ $name is now a Room Admin!");
                                     }
                                   },
                                   child: Text(
@@ -436,13 +570,22 @@ color: Color(0xFFFFD700),
                                         color: Colors.redAccent, size: 18),
                                     tooltip: "Kick User",
                                     onPressed: () async {
+                                      final int sIdx =
+                                          (u['seatIndex'] as num?)?.toInt() ??
+                                              -1;
                                       await FirebaseFirestore.instance
                                           .collection('rooms')
                                           .doc(roomId)
                                           .set({
-                                        'kickedUsers': FieldValue.arrayUnion([uid]),
+                                        'kickedUsers':
+                                            FieldValue.arrayUnion([uid]),
+                                        if (sIdx >= 0)
+                                          'activeSeats': {
+                                            '$sIdx': FieldValue.delete()
+                                          },
                                       }, SetOptions(merge: true));
-                                      await _sendSystemChat("$name was kicked from the room");
+                                      await _sendSystemChat(
+                                          "$name was kicked from the room");
                                     },
                                   ),
                               ],
@@ -450,13 +593,14 @@ color: Color(0xFFFFD700),
                           );
                         }),
                         ...liveAdmins
-                            .where((a) => !seatedUsers
-                                .any((u) => u['uid'] == a || u['name'] == a))
+                            .where((a) => !seatedUsers.any((u) =>
+                                u['uid'] == a ||
+                                u['name'] == a ||
+                                '${u['numericId']}' == a))
                             .map((adminName) => Container(
-
-margin: const EdgeInsets.only(bottom: 8),
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
                                   decoration: BoxDecoration(
                                     color: Colors.white.withOpacity(0.05),
                                     borderRadius: BorderRadius.circular(12),
@@ -469,7 +613,8 @@ margin: const EdgeInsets.only(bottom: 8),
                                       Expanded(
                                         child: Text(adminName,
                                             style: const TextStyle(
-                                                color: Colors.white, fontSize: 13)),
+                                                color: Colors.white,
+                                                fontSize: 13)),
                                       ),
                                       TextButton(
                                         onPressed: () async {
@@ -477,12 +622,14 @@ margin: const EdgeInsets.only(bottom: 8),
                                               .collection('rooms')
                                               .doc(roomId)
                                               .set({
-                                            'admins': FieldValue.arrayRemove([adminName]),
+                                            'admins': FieldValue.arrayRemove(
+                                                [adminName]),
                                           }, SetOptions(merge: true));
                                         },
                                         child: const Text("Remove",
                                             style: TextStyle(
-                                                color: Colors.redAccent, fontSize: 11)),
+                                                color: Colors.redAccent,
+                                                fontSize: 11)),
                                       ),
                                     ],
                                   ),
@@ -500,9 +647,26 @@ margin: const EdgeInsets.only(bottom: 8),
   }
 
   Future<void> _setAllMicsState(BuildContext context, bool closeAll) async {
-    await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
+    final roomRef = FirebaseFirestore.instance.collection('rooms').doc(roomId);
+    final Map<String, dynamic> seatMuteUpdates = {};
+
+    for (final u in seatedUsers) {
+      if (u is Map) {
+        final int idx = (u['seatIndex'] as num?)?.toInt() ?? -1;
+        final String sUid = (u['uid'] ?? '').toString();
+        if (idx >= 0 && idx != 0 && sUid != userUid) {
+          seatMuteUpdates['activeSeats.$idx.isMuted'] = closeAll;
+        }
+      }
+    }
+
+    await roomRef.set({
       'allMicsClosed': closeAll,
     }, SetOptions(merge: true));
+
+    if (seatMuteUpdates.isNotEmpty) {
+      await roomRef.update(seatMuteUpdates).catchError((_) {});
+    }
 
     await _sendSystemChat(
       closeAll
@@ -513,7 +677,9 @@ margin: const EdgeInsets.only(bottom: 8),
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(closeAll ? "All mics closed!" : "All mics opened!"),
+          content: Text(closeAll
+              ? "All seat microphones muted! 🔇"
+              : "All seat microphones unlocked! 🎙️"),
         ),
       );
     }
@@ -522,6 +688,8 @@ margin: const EdgeInsets.only(bottom: 8),
   void _showRedPacketSheet(BuildContext context) {
     int selectedCoins = 100;
     int selectedQty = 5;
+    int selectedDurationMin = 3;
+    bool isSending = false;
     final noteCtrl = TextEditingController(text: "Good luck everyone! 🧧");
 
     showModalBottomSheet(
@@ -545,8 +713,7 @@ margin: const EdgeInsets.only(bottom: 8),
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-
-Center(
+                Center(
                   child: Container(
                     width: 40,
                     height: 4,
@@ -569,11 +736,12 @@ Center(
                     ),
                     Text(
                       "Balance: $userCoins",
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 const Text("Total Coins",
                     style: TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 8),
@@ -608,8 +776,8 @@ Center(
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 14),
-                const Text("Number of Packets",
+                const SizedBox(height: 12),
+                const Text("Number of Packets & Timer",
                     style: TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 8),
                 Row(
@@ -621,7 +789,7 @@ Center(
                         onTap: () => setSheetState(() => selectedQty = qty),
                         child: Container(
                           margin: const EdgeInsets.symmetric(horizontal: 4),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
                           decoration: BoxDecoration(
                             color: sel
                                 ? const Color(0xFFFFD700)
@@ -630,8 +798,7 @@ Center(
                           ),
                           child: Center(
                             child: Text(
-
-"$qty pcs",
+                              "$qty pcs",
                               style: TextStyle(
                                 color: sel ? Colors.black : Colors.white,
                                 fontWeight: FontWeight.bold,
@@ -644,7 +811,39 @@ Center(
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
+                Row(
+                  children: [1, 3, 5].map((mins) {
+                    final sel = selectedDurationMin == mins;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () =>
+                            setSheetState(() => selectedDurationMin = mins),
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          decoration: BoxDecoration(
+                            color: sel
+                                ? const Color(0xFFEF4444)
+                                : Colors.white.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Center(
+                            child: Text(
+                              "⏱ $mins Min",
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: noteCtrl,
                   style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -657,7 +856,7 @@ Center(
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
@@ -665,51 +864,68 @@ Center(
                       backgroundColor: const Color(0xFFFFD700),
                       foregroundColor: Colors.black,
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
                     ),
-                    onPressed: () async {
-                      if (userCoins < selectedCoins) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text("Insufficient coins balance!")),
-                        );
-                        return;
-                      }
-                      if (userUid.isNotEmpty) {
-                        await FirebaseFirestore.instance
-                            .collection('users')
-                            .doc(userUid)
-                            .set({
-                          'coins': FieldValue.increment(-selectedCoins),
-                        }, SetOptions(merge: true));
-                      }
+                    onPressed: isSending
+                        ? null
+                        : () async {
+                            if (userCoins < selectedCoins) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content:
+                                          Text("Insufficient coins balance!")),
+                                );
+                              }
+                              return;
+                            }
+                            setSheetState(() => isSending = true);
+                            final int nowMs =
+                                DateTime.now().millisecondsSinceEpoch;
+                            final int expiresAtMs = nowMs +
+                                (selectedDurationMin * 60 * 1000);
 
-                      await FirebaseFirestore.instance
-                          .collection('rooms')
-                          .doc(roomId)
-                          .collection('red_packets')
-                          .add({
-                        'senderUid': userUid,
-                        'senderName': userName,
-                        'totalCoins': selectedCoins,
-                        'remainingCoins': selectedCoins,
-                        'totalCount': selectedQty,
-                        'remainingCount': selectedQty,
-                        'note': noteCtrl.text.trim().isEmpty
-                            ? "Good luck!"
-                            : noteCtrl.text.trim(),
-                        'claimedBy': [],
-                        'createdAt': FieldValue.serverTimestamp(),
-                      });
+                            if (userUid.isNotEmpty) {
+                              await FirebaseFirestore.instance
+                                  .collection('users')
+                                  .doc(userUid)
+                                  .set({
+                                'coins': FieldValue.increment(-selectedCoins),
+                              }, SetOptions(merge: true));
+                            }
 
-                      await _sendSystemChat(
-                        "🧧 $userName dropped a $selectedCoins-coin Red Packet ($selectedQty packets)!",
-                      );
+                            await FirebaseFirestore.instance
+                                .collection('rooms')
+                                .doc(roomId)
+                                .collection('red_packets')
+                                .add({
+                              'senderUid': userUid,
+                              'senderName': userName,
+                              'totalCoins': selectedCoins,
+                              'remainingCoins': selectedCoins,
+                              'totalCount': selectedQty,
+                              'remainingCount': selectedQty,
+                              'note': noteCtrl.text.trim().isEmpty
+                                  ? "Good luck!"
+                                  : noteCtrl.text.trim(),
+                              'claimedBy': [],
+                              'claims': [],
+                              'createdAtMs': nowMs,
+                              'expiresAtMs': expiresAtMs,
+                              'createdAt': FieldValue.serverTimestamp(),
+                            });
 
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
+                            await _sendSystemChat(
+                              "🧧 $userName dropped a $selectedCoins-coin Red Packet ($selectedQty packets)!",
+                            );
+
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
                     child: Text(
                       "Send Red Packet ($selectedCoins Coins)",
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14),
                     ),
                   ),
                 ),
@@ -721,12 +937,45 @@ Center(
     );
   }
 
+  Future<List<File>> _scanDeviceAudioFiles() async {
+    final List<File> found = [];
+    final List<String> candidateDirs = [
+      '/storage/emulated/0/Music',
+      '/storage/emulated/0/Download',
+      '/storage/emulated/0/Downloads',
+      '/storage/emulated/0/Audio',
+      '/storage/emulated/0/Recordings',
+      '/storage/emulated/0/Sounds',
+      '/sdcard/Music',
+      '/sdcard/Download',
+    ];
+    const exts = ['.mp3', '.m4a', '.wav', '.aac', '.ogg'];
+
+    for (final dirPath in candidateDirs) {
+      try {
+        final dir = Directory(dirPath);
+        if (!await dir.exists()) continue;
+        await for (final entity
+            in dir.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            final lower = entity.path.toLowerCase();
+            if (exts.any((e) => lower.endsWith(e))) {
+              found.add(entity);
+              if (found.length >= 60) return found;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return found;
+  }
+
   void _showMusicSheet(BuildContext context) {
     final urlController = TextEditingController(
       text: (musicData?['trackUrl'] ?? '').toString(),
     );
 
-final List tracks = [
+    final List<Map<String, String>> builtInTracks = [
       {
         'title': '🎉 VIP Party Celebration Beat',
         'asset': 'sounds/Five_win.mp3',
@@ -744,9 +993,14 @@ final List tracks = [
       },
     ];
 
-    double currentVol = ((musicData?['volume'] as num?)?.toDouble() ?? 0.6).clamp(0.1, 1.0);
+    double currentVol =
+        ((musicData?['volume'] as num?)?.toDouble() ?? 0.6).clamp(0.1, 1.0);
     bool isPlaying = musicData?['isPlaying'] == true;
-    String activeTitle = (musicData?['trackTitle'] ?? tracks[0]['title']!).toString();
+    String activeTitle =
+        (musicData?['trackTitle'] ?? builtInTracks[0]['title']!).toString();
+    List<File> deviceAudioFiles = [];
+    bool isScanningFiles = false;
+    bool showedDeviceFiles = false;
 
     showModalBottomSheet(
       context: context,
@@ -756,193 +1010,351 @@ final List tracks = [
         builder: (ctx, setSheetState) => Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
           child: Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+            ),
             padding: const EdgeInsets.all(20),
             decoration: const BoxDecoration(
               color: Color(0xFF130F26),
               borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      "🎵 Room Music Player",
-                      style: TextStyle(
-                          color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    if (isPlaying)
-                      TextButton.icon(
-                        onPressed: () async {
-                          await FirebaseFirestore.instance
-                              .collection('rooms')
-                              .doc(roomId)
-                              .set({
-                            'musicState': {
-                              'isPlaying': false,
-                              'trackTitle': activeTitle,
-                              'volume': currentVol,
-                            }
-                          }, SetOptions(merge: true));
-                          setSheetState(() => isPlaying = false);
-                        },
-                        icon: const Icon(Icons.stop_circle, color: Colors.redAccent, size: 18),
-                        label: const Text("Stop", style: TextStyle(color: Colors.redAccent)),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        "🎵 Room Music Player",
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ...tracks.map((t) {
-                  final selected = activeTitle == t['title'] && isPlaying;
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? const Color(0xFFFF4081).withOpacity(0.18)
-                          : Colors.white.withOpacity(0.06),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: selected ? const Color(0xFFFF4081) : Colors.transparent,
+                      if (isPlaying)
+                        TextButton.icon(
+                          onPressed: () async {
+                            await FirebaseFirestore.instance
+                                .collection('rooms')
+                                .doc(roomId)
+                                .set({
+                              'musicState': {
+                                'isPlaying': false,
+                                'trackTitle': activeTitle,
+                                'volume': currentVol,
+                              }
+                            }, SetOptions(merge: true));
+                            setSheetState(() => isPlaying = false);
+                          },
+                          icon: const Icon(Icons.stop_circle,
+                              color: Colors.redAccent, size: 18),
+                          label: const Text("Stop",
+                              style: TextStyle(color: Colors.redAccent)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFD700),
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
-                    ),
-
-child: ListTile(
-                      dense: true,
-                      leading: Icon(
-                        selected ? Icons.equalizer : Icons.music_note,
-                        color: const Color(0xFFFF4081),
-                      ),
-                      title: Text(
-                        t['title']!,
+                      icon: const Icon(Icons.folder_open_rounded, size: 20),
+                      label: Text(
+                        isScanningFiles
+                            ? "Scanning Phone Audio Files..."
+                            : "Select Music from Phone Files 📂",
                         style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+                            fontWeight: FontWeight.w900, fontSize: 13),
                       ),
-                      trailing: IconButton(
-                        icon: Icon(
-                          selected ? Icons.pause_circle_filled : Icons.play_circle_fill,
-                          color: const Color(0xFFFFD700),
-                          size: 28,
+                      onPressed: isScanningFiles
+                          ? null
+                          : () async {
+                              setSheetState(() => isScanningFiles = true);
+                              final files = await _scanDeviceAudioFiles();
+                              setSheetState(() {
+                                deviceAudioFiles = files;
+                                isScanningFiles = false;
+                                showedDeviceFiles = true;
+                              });
+                            },
+                    ),
+                  ),
+                  if (showedDeviceFiles) ...[
+                    const SizedBox(height: 10),
+                    if (deviceAudioFiles.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.06),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          "No MP3/M4A files found in Music/Download folders. Make sure storage permission is allowed or paste an audio URL/path below.",
+                          style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                        ),
+                      )
+                    else ...[
+                      Text(
+                        "Phone Audio Files (${deviceAudioFiles.length})",
+                        style: const TextStyle(
+                            color: Color(0xFFFFD700),
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 170),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: deviceAudioFiles.length,
+                          itemBuilder: (_, idx) {
+                            final file = deviceAudioFiles[idx];
+                            final fileName =
+                                file.path.split(Platform.pathSeparator).last;
+                            final selected =
+                                activeTitle == fileName && isPlaying;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? const Color(0xFF1ED7B5).withOpacity(0.2)
+                                    : Colors.white.withOpacity(0.06),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.audio_file_rounded,
+                                    color: Color(0xFF1ED7B5)),
+                                title: Text(
+                                  fileName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                trailing: Icon(
+                                  selected
+                                      ? Icons.pause_circle_filled
+                                      : Icons.play_circle_fill,
+                                  color: const Color(0xFFFFD700),
+                                  size: 26,
+                                ),
+                                onTap: () async {
+                                  setSheetState(() {
+                                    activeTitle = fileName;
+                                    isPlaying = true;
+                                  });
+                                  if (onLocalMusicSelected != null) {
+                                    onLocalMusicSelected!(file.path, fileName);
+                                  }
+                                  await FirebaseFirestore.instance
+                                      .collection('rooms')
+                                      .doc(roomId)
+                                      .set({
+                                    'musicState': {
+                                      'isPlaying': true,
+                                      'trackTitle': fileName,
+                                      'trackAsset': '',
+                                      'trackUrl': '',
+                                      'localFilePath': file.path,
+                                      'volume': currentVol,
+                                      'updatedBy': userName,
+                                    }
+                                  }, SetOptions(merge: true));
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  const Text("Built-in Room Tracks",
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  ...builtInTracks.map((t) {
+                    final selected = activeTitle == t['title'] && isPlaying;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? const Color(0xFFFF4081).withOpacity(0.18)
+                            : Colors.white.withOpacity(0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: selected
+                              ? const Color(0xFFFF4081)
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(
+                          selected ? Icons.equalizer : Icons.music_note,
+                          color: const Color(0xFFFF4081),
+                        ),
+                        title: Text(
+                          t['title']!,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13),
+                        ),
+                        trailing: IconButton(
+                          icon: Icon(
+                            selected
+                                ? Icons.pause_circle_filled
+                                : Icons.play_circle_fill,
+                            color: const Color(0xFFFFD700),
+                            size: 28,
+                          ),
+                          onPressed: () async {
+                            final nextPlay = !selected;
+                            setSheetState(() {
+                              activeTitle = t['title']!;
+                              isPlaying = nextPlay;
+                            });
+                            await FirebaseFirestore.instance
+                                .collection('rooms')
+                                .doc(roomId)
+                                .set({
+                              'musicState': {
+                                'isPlaying': nextPlay,
+                                'trackTitle': t['title'],
+                                'trackAsset': t['asset'],
+                                'trackUrl': t['url'],
+                                'localFilePath': '',
+                                'volume': currentVol,
+                                'updatedBy': userName,
+                              }
+                            }, SetOptions(merge: true));
+                          },
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: urlController,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 12),
+                          decoration: InputDecoration(
+                            hintText: "Or paste MP3 link / local file path...",
+                            hintStyle: const TextStyle(
+                                color: Colors.white38, fontSize: 12),
+                            filled: true,
+                            fillColor: Colors.white.withOpacity(0.06),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFFF4081),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                         onPressed: () async {
-                          final nextPlay = !selected;
+                          final customInput = urlController.text.trim();
+                          if (customInput.isEmpty) return;
+                          final bool isLocalPath =
+                              customInput.startsWith('/');
+                          final String label = isLocalPath
+                              ? customInput.split('/').last
+                              : "Custom Stream";
                           setSheetState(() {
-                            activeTitle = t['title']!;
-                            isPlaying = nextPlay;
+                            activeTitle = label;
+                            isPlaying = true;
                           });
+                          if (isLocalPath && onLocalMusicSelected != null) {
+                            onLocalMusicSelected!(customInput, label);
+                          }
                           await FirebaseFirestore.instance
                               .collection('rooms')
                               .doc(roomId)
                               .set({
                             'musicState': {
-                              'isPlaying': nextPlay,
-                              'trackTitle': t['title'],
-                              'trackAsset': t['asset'],
-                              'trackUrl': t['url'],
+                              'isPlaying': true,
+                              'trackTitle': label,
+                              'trackAsset': '',
+                              'trackUrl': isLocalPath ? '' : customInput,
+                              'localFilePath': isLocalPath ? customInput : '',
                               'volume': currentVol,
                               'updatedBy': userName,
                             }
                           }, SetOptions(merge: true));
                         },
+                        child: const Text("Play",
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold)),
                       ),
-                    ),
-                  );
-                }),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: urlController,
-                        style: const TextStyle(color: Colors.white, fontSize: 12),
-                        decoration: InputDecoration(
-                          hintText: "Or paste direct MP3 audio link...",
-                          hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
-                          filled: true,
-                          fillColor: Colors.white.withOpacity(0.06),
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(Icons.volume_down,
+                          color: Colors.white54, size: 20),
+                      Expanded(
+                        child: Slider(
+                          value: currentVol,
+                          min: 0.1,
+                          max: 1.0,
+                          activeColor: const Color(0xFFFFD700),
+                          onChanged: (val) {
+                            setSheetState(() => currentVol = val);
+                          },
+                          onChangeEnd: (val) async {
+                            await FirebaseFirestore.instance
+                                .collection('rooms')
+                                .doc(roomId)
+                                .set({
+                              'musicState': {
+                                'volume': val,
+                              }
+                            }, SetOptions(merge: true));
+                          },
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF4081),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: () async {
-                        final customUrl = urlController.text.trim();
-                        if (customUrl.isEmpty) return;
-                        setSheetState(() {
-                          activeTitle = "Custom Stream";
-                          isPlaying = true;
-                        });
-                        await FirebaseFirestore.instance
-                            .collection('rooms')
-                            .doc(roomId)
-                            .set({
-                          'musicState': {
-                            'isPlaying': true,
-
-'trackTitle': "Custom Stream",
-                            'trackAsset': '',
-                            'trackUrl': customUrl,
-                            'volume': currentVol,
-                            'updatedBy': userName,
-                          }
-                        }, SetOptions(merge: true));
-                      },
-                      child: const Text("Play",
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const Icon(Icons.volume_down, color: Colors.white54, size: 20),
-                    Expanded(
-                      child: Slider(
-                        value: currentVol,
-                        min: 0.1,
-                        max: 1.0,
-                        activeColor: const Color(0xFFFFD700),
-                        onChanged: (val) {
-                          setSheetState(() => currentVol = val);
-                        },
-                        onChangeEnd: (val) async {
-                          await FirebaseFirestore.instance
-                              .collection('rooms')
-                              .doc(roomId)
-                              .set({
-                            'musicState': {
-                              'volume': val,
-                            }
-                          }, SetOptions(merge: true));
-                        },
-                      ),
-                    ),
-                    const Icon(Icons.volume_up, color: Colors.white54, size: 20),
-                  ],
-                ),
-              ],
+                      const Icon(Icons.volume_up,
+                          color: Colors.white54, size: 20),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1008,11 +1420,12 @@ child: ListTile(
               const Text(
                 "🎒 My Backpack & Seat Frames",
                 style: TextStyle(
-                    color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 4),
-
-const Text(
+              const Text(
                 "Equip a frame to highlight your seat in the room",
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
@@ -1037,7 +1450,9 @@ const Text(
                         color: Colors.white.withOpacity(0.06),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: isEquipped ? const Color(0xFFFFD700) : Colors.white12,
+                          color: isEquipped
+                              ? const Color(0xFFFFD700)
+                              : Colors.white12,
                           width: isEquipped ? 1.8 : 1.0,
                         ),
                       ),
@@ -1072,7 +1487,8 @@ const Text(
                                 backgroundColor: isEquipped
                                     ? Colors.white24
                                     : const Color(0xFFFFD700),
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 14),
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8)),
                               ),
@@ -1086,14 +1502,15 @@ const Text(
                                   await FirebaseFirestore.instance
                                       .collection('users')
                                       .doc(userUid)
-                                      .set({'equippedFrame': newId}, SetOptions(merge: true));
-
-}
+                                      .set({'equippedFrame': newId},
+                                          SetOptions(merge: true));
+                                }
                               },
                               child: Text(
                                 isEquipped ? "Equipped" : "Equip",
                                 style: TextStyle(
-                                  color: isEquipped ? Colors.white : Colors.black,
+                                  color:
+                                      isEquipped ? Colors.white : Colors.black,
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -1147,7 +1564,9 @@ const Text(
                 const Text(
                   "🥊 Room PK Battle",
                   style: TextStyle(
-                      color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
                 const Text(
@@ -1171,7 +1590,8 @@ const Text(
                             Text(
                               (pkData?['redName'] ?? 'Red Team').toString(),
                               style: const TextStyle(
-                                  color: Colors.redAccent, fontWeight: FontWeight.bold),
+                                  color: Colors.redAccent,
+                                  fontWeight: FontWeight.bold),
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -1183,8 +1603,7 @@ const Text(
                             ),
                           ],
                         ),
-
-const Text("VS",
+                        const Text("VS",
                             style: TextStyle(
                                 color: Color(0xFFFFD700),
                                 fontSize: 18,
@@ -1194,7 +1613,8 @@ const Text("VS",
                             Text(
                               (pkData?['blueName'] ?? 'Blue Team').toString(),
                               style: const TextStyle(
-                                  color: Color(0xFF2979FF), fontWeight: FontWeight.bold),
+                                  color: Color(0xFF2979FF),
+                                  fontWeight: FontWeight.bold),
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -1216,25 +1636,35 @@ const Text("VS",
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.redAccent,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
                       ),
                       onPressed: () async {
-                        final int rScore = (pkData?['redScore'] as num?)?.toInt() ?? 0;
-                        final int bScore = (pkData?['blueScore'] as num?)?.toInt() ?? 0;
+                        final int rScore =
+                            (pkData?['redScore'] as num?)?.toInt() ?? 0;
+                        final int bScore =
+                            (pkData?['blueScore'] as num?)?.toInt() ?? 0;
                         String resultMsg = "PK Ended in a Draw! 🤝";
                         if (rScore > bScore) {
-                          resultMsg = "🏆 ${pkData?['redName'] ?? 'Red Team'} won the PK Battle!";
+                          resultMsg =
+                              "🏆 ${pkData?['redName'] ?? 'Red Team'} won the PK Battle!";
                         } else if (bScore > rScore) {
-                          resultMsg = "🏆 ${pkData?['blueName'] ?? 'Blue Team'} won the PK Battle!";
+                          resultMsg =
+                              "🏆 ${pkData?['blueName'] ?? 'Blue Team'} won the PK Battle!";
                         }
-                        await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
+                        await FirebaseFirestore.instance
+                            .collection('rooms')
+                            .doc(roomId)
+                            .set({
                           'pkBattle': {'active': false},
                         }, SetOptions(merge: true));
                         await _sendSystemChat(resultMsg);
                         if (ctx.mounted) Navigator.pop(ctx);
                       },
                       child: const Text("End PK Battle Now",
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ] else ...[
@@ -1243,10 +1673,12 @@ const Text("VS",
                       Expanded(
                         child: TextField(
                           controller: redCtrl,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13),
                           decoration: InputDecoration(
                             labelText: "Left Side (Red)",
-                            labelStyle: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                            labelStyle: const TextStyle(
+                                color: Colors.redAccent, fontSize: 12),
                             filled: true,
                             fillColor: Colors.white.withOpacity(0.06),
                             border: OutlineInputBorder(
@@ -1258,13 +1690,13 @@ const Text("VS",
                       const SizedBox(width: 10),
                       Expanded(
                         child: TextField(
-
-controller: blueCtrl,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                          controller: blueCtrl,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13),
                           decoration: InputDecoration(
                             labelText: "Right Side (Blue)",
-                            labelStyle:
-                                const TextStyle(color: Color(0xFF2979FF), fontSize: 12),
+                            labelStyle: const TextStyle(
+                                color: Color(0xFF2979FF), fontSize: 12),
                             filled: true,
                             fillColor: Colors.white.withOpacity(0.06),
                             border: OutlineInputBorder(
@@ -1282,7 +1714,8 @@ controller: blueCtrl,
                       final sel = selectedMinutes == mins;
                       return Expanded(
                         child: GestureDetector(
-                          onTap: () => setSheetState(() => selectedMinutes = mins),
+                          onTap: () =>
+                              setSheetState(() => selectedMinutes = mins),
                           child: Container(
                             margin: const EdgeInsets.symmetric(horizontal: 4),
                             padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1314,13 +1747,17 @@ controller: blueCtrl,
                         backgroundColor: const Color(0xFFFFD700),
                         foregroundColor: Colors.black,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
                       ),
                       onPressed: () async {
                         final endMs = DateTime.now()
                             .add(Duration(minutes: selectedMinutes))
                             .millisecondsSinceEpoch;
-                        await FirebaseFirestore.instance.collection('rooms').doc(roomId).set({
+                        await FirebaseFirestore.instance
+                            .collection('rooms')
+                            .doc(roomId)
+                            .set({
                           'pkBattle': {
                             'active': true,
                             'redName': redCtrl.text.trim().isEmpty
@@ -1334,14 +1771,14 @@ controller: blueCtrl,
                             'endTimeMs': endMs,
                             'startedBy': userName,
                           },
-
-}, SetOptions(merge: true));
+                        }, SetOptions(merge: true));
                         await _sendSystemChat(
                             "🥊 $userName started a $selectedMinutes-minute PK Battle!");
                         if (ctx.mounted) Navigator.pop(ctx);
                       },
                       child: const Text("Start PK Battle",
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 14)),
                     ),
                   ),
                 ],
@@ -1411,9 +1848,10 @@ controller: blueCtrl,
                   label: "Share",
                   iconColor: Colors.white,
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    _showShareSheet(nav.context);
+                    Navigator.pop(context);
+                    if (parentContext.mounted) {
+                      _showShareSheet(parentContext);
+                    }
                   },
                 ),
                 _buildToolItem(
@@ -1423,9 +1861,10 @@ controller: blueCtrl,
                       ? const Color(0xFF1ED7B5)
                       : Colors.white,
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    _showMusicSheet(nav.context);
+                    Navigator.pop(context);
+                    if (parentContext.mounted) {
+                      _showMusicSheet(parentContext);
+                    }
                   },
                 ),
                 _buildToolItem(
@@ -1434,15 +1873,17 @@ controller: blueCtrl,
                   iconColor: Colors.white,
                   onTap: () {
                     Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (ctx) => RoomSettingsScreen(
-                          roomId: roomId,
-                          currentRoomTitle: roomTitle,
+                    if (parentContext.mounted) {
+                      Navigator.push(
+                        parentContext,
+                        MaterialPageRoute(
+                          builder: (ctx) => RoomSettingsScreen(
+                            roomId: roomId,
+                            currentRoomTitle: roomTitle,
+                          ),
                         ),
-                      ),
-                    );
+                      );
+                    }
                   },
                 ),
                 _buildToolItem(
@@ -1450,35 +1891,38 @@ controller: blueCtrl,
                   label: "Room Admin",
                   iconColor: Colors.white,
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
+                    Navigator.pop(context);
+                    if (!parentContext.mounted) return;
                     if (!_canManageRoom) {
-                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
                         const SnackBar(
                             content:
                                 Text("Only Host or Admins can manage admins")),
                       );
                       return;
                     }
-                    _showAdminManagementSheet(nav.context);
+                    _showAdminManagementSheet(parentContext);
                   },
                 ),
                 _buildToolItem(
                   icon: Icons.lock_outline_rounded,
                   label: "Set Password",
-                  iconColor: Colors.white,
+                  iconColor: (currentPassword != null &&
+                          currentPassword!.isNotEmpty)
+                      ? const Color(0xFFFFD700)
+                      : Colors.white,
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
+                    Navigator.pop(context);
+                    if (!parentContext.mounted) return;
                     if (!_canManageRoom) {
-                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
                         const SnackBar(
                             content:
                                 Text("Only Host or Admins can set password")),
                       );
                       return;
                     }
-                    _showSetPasswordDialog(nav.context);
+                    _showSetPasswordDialog(parentContext);
                   },
                 ),
                 _buildToolItem(
@@ -1487,17 +1931,17 @@ controller: blueCtrl,
                   iconColor:
                       !isAllMicClosed ? const Color(0xFF1ED7B5) : Colors.white,
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
+                    Navigator.pop(context);
+                    if (!parentContext.mounted) return;
                     if (!_canManageRoom) {
-                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
                         const SnackBar(
-                            content: Text(
-                                "Only Host or Admins can open all mics")),
+                            content:
+                                Text("Only Host or Admins can open all mics")),
                       );
                       return;
                     }
-                    _setAllMicsState(nav.context, false);
+                    _setAllMicsState(parentContext, false);
                   },
                 ),
                 _buildToolItem(
@@ -1506,17 +1950,17 @@ controller: blueCtrl,
                   iconColor:
                       isAllMicClosed ? Colors.redAccent : Colors.white,
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
+                    Navigator.pop(context);
+                    if (!parentContext.mounted) return;
                     if (!_canManageRoom) {
-                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
                         const SnackBar(
                             content: Text(
                                 "Only Host or Admins can close all mics")),
                       );
                       return;
                     }
-                    _setAllMicsState(nav.context, true);
+                    _setAllMicsState(parentContext, true);
                   },
                 ),
                 _buildToolItem(
@@ -1524,9 +1968,10 @@ controller: blueCtrl,
                   label: "Red Packet",
                   iconColor: const Color(0xFFEF4444),
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    _showRedPacketSheet(nav.context);
+                    Navigator.pop(context);
+                    if (parentContext.mounted) {
+                      _showRedPacketSheet(parentContext);
+                    }
                   },
                 ),
                 _buildToolItem(
@@ -1534,9 +1979,10 @@ controller: blueCtrl,
                   label: "Backpack",
                   iconColor: const Color(0xFFF59E0B),
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    _showBackpackSheet(nav.context);
+                    Navigator.pop(context);
+                    if (parentContext.mounted) {
+                      _showBackpackSheet(parentContext);
+                    }
                   },
                 ),
                 _buildToolItem(
@@ -1544,8 +1990,7 @@ controller: blueCtrl,
                   label: "Effect Setting",
                   iconColor: const Color(0xFFA855F7),
                   onTap: () async {
-                    final nav = Navigator.of(context);
-                    nav.pop();
+                    Navigator.pop(context);
                     final roomRef = FirebaseFirestore.instance
                         .collection('rooms')
                         .doc(roomId);
@@ -1555,13 +2000,15 @@ controller: blueCtrl,
                     final next = !cur;
                     await roomRef.set(
                         {'giftEffectsEnabled': next}, SetOptions(merge: true));
-                    ScaffoldMessenger.of(nav.context).showSnackBar(
-                      SnackBar(
-                        content: Text(next
-                            ? "Gift Effects: ON ✨"
-                            : "Gift Effects: OFF"),
-                      ),
-                    );
+                    if (parentContext.mounted) {
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
+                        SnackBar(
+                          content: Text(next
+                              ? "Gift Effects: ON ✨"
+                              : "Gift Effects: OFF"),
+                        ),
+                      );
+                    }
                   },
                 ),
                 _buildToolItem(
@@ -1571,17 +2018,16 @@ controller: blueCtrl,
                       ? Colors.redAccent
                       : const Color(0xFF38BDF8),
                   onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
+                    Navigator.pop(context);
+                    if (!parentContext.mounted) return;
                     if (!_canManageRoom) {
-                      ScaffoldMessenger.of(nav.context).showSnackBar(
+                      ScaffoldMessenger.of(parentContext).showSnackBar(
                         const SnackBar(
-                            content:
-                                Text("Only Host or Admins can manage PK")),
+                            content: Text("Only Host or Admins can manage PK")),
                       );
                       return;
                     }
-                    _showPkSheet(nav.context);
+                    _showPkSheet(parentContext);
                   },
                 ),
               ],
