@@ -135,6 +135,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   static const Color kGoldBlackBottom = Color(0xFF120D08);
   static const Color kGoldBorder = Color(0xFFD49B42);
   static const Color kGoldBright = Color(0xFFFFD700);
+  static const Color kGoldLight = Color(0xFFFEF08A);
   static const Color kMintLive = Color(0xFF26E6C8);
   static const int kMinWinSoundThreshold = 2000;
 
@@ -1175,7 +1176,7 @@ void _initWalletAndProfileSync() {
                         Text(
                           note,
                           style: const TextStyle(
-                              color: kGoldLight,
+                              color: const Color(0xFFFEF08A),
                               fontSize: 13,
                               fontWeight: FontWeight.bold),
                         ),
