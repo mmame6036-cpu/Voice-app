@@ -22,20 +22,9 @@ import 'agency_screen.dart';
 import 'coin_seller_screen.dart';
 import 'support_screen.dart';
 import 'settings_screen.dart';
+import 'messages_screen.dart';
 import '../widgets/lucky_island_dialog.dart';
 import '../services/user_id_service.dart';
-
-bool _gte(num a, num b) {
-  return a.compareTo(b).sign != -1;
-}
-
-bool _lte(num a, num b) {
-  return a.compareTo(b).sign != 1;
-}
-
-dynamic _d(Object? v) {
-  return v;
-}
 
 String _gradeFromAgencyPoints(int pts) {
   if (pts >= 50000000) return 'S';
@@ -45,7 +34,10 @@ String _gradeFromAgencyPoints(int pts) {
   return 'D';
 }
 
-String _resolveEffectiveGrade(Map data, {int? agencyCombinedPoints}) {
+String _resolveEffectiveGrade(
+  Map<String, dynamic> data, {
+  int? agencyCombinedPoints,
+}) {
   if (agencyCombinedPoints != null) {
     return _gradeFromAgencyPoints(agencyCombinedPoints);
   }
@@ -75,17 +67,23 @@ String _resolveEffectiveGrade(Map data, {int? agencyCombinedPoints}) {
   return _gradeFromAgencyPoints(pts);
 }
 
-Color _resolveAgentRankColor(Map data, {int? agencyCombinedPoints}) {
+Color _resolveAgentRankColor(
+  Map<String, dynamic> data, {
+  int? agencyCombinedPoints,
+}) {
   final String grade =
       _resolveEffectiveGrade(data, agencyCombinedPoints: agencyCombinedPoints);
-  if (grade == 'S') return const Color(0xFFD97706); // Gold / ወርቃማ
-  if (grade == 'A') return const Color(0xFFDC2626); // Red / ቀይ
-  if (grade == 'B') return const Color(0xFF16A34A); // Green / አረንጓዴ
-  if (grade == 'C') return const Color(0xFF78350F); // Brown / ቡኒ
-  return const Color(0xFF2563EB); // D -> Blue / ሰማያዊ
+  if (grade == 'S') return const Color(0xFFD97706);
+  if (grade == 'A') return const Color(0xFFDC2626);
+  if (grade == 'B') return const Color(0xFF16A34A);
+  if (grade == 'C') return const Color(0xFF78350F);
+  return const Color(0xFF2563EB);
 }
 
-String _resolveAgentRankLabel(Map data, {int? agencyCombinedPoints}) {
+String _resolveAgentRankLabel(
+  Map<String, dynamic> data, {
+  int? agencyCombinedPoints,
+}) {
   final String grade =
       _resolveEffectiveGrade(data, agencyCombinedPoints: agencyCombinedPoints);
   return "AGENT · $grade";
@@ -102,16 +100,10 @@ class ProfileScreen extends StatefulWidget {
   });
 
   @override
-  State createState() {
-    return _ProfileScreenState();
-  }
+  State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State {
-  ProfileScreen get _w {
-    return widget as ProfileScreen;
-  }
-
+class _ProfileScreenState extends State<ProfileScreen> {
   final User? _currentUser = FirebaseAuth.instance.currentUser;
   final ImagePicker _picker = ImagePicker();
   late int _coins;
@@ -119,10 +111,11 @@ class _ProfileScreenState extends State {
   bool _isAgencyOwnerFromDb = false;
   String _checkedAgentCacheKey = "";
   int? _agencyCombinedPoints;
-  StreamSubscription? _agencyDocSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _agencyDocSub;
   String _subscribedAgencyUid = "";
   int _resolvedPermanentId = 0;
   bool _isEnsuringPermanentId = false;
+  String _lastSyncedLevelsKey = "";
 
   @override
   void dispose() {
@@ -133,7 +126,7 @@ class _ProfileScreenState extends State {
   @override
   void initState() {
     super.initState();
-    _coins = _w.currentCoins;
+    _coins = widget.currentCoins;
     _ensurePermanentNumericId();
   }
 
@@ -159,10 +152,12 @@ class _ProfileScreenState extends State {
   }
 
   void _updateCoins(int newAmount) {
-    setState(() {
-      _coins = newAmount;
-    });
-    _w.onCoinsUpdated?.call(newAmount);
+    if (_coins != newAmount) {
+      setState(() {
+        _coins = newAmount;
+      });
+    }
+    widget.onCoinsUpdated?.call(newAmount);
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -185,20 +180,22 @@ class _ProfileScreenState extends State {
     _showSnack("ID $displayId copied to clipboard");
   }
 
-  bool _isUserAgentFromMap(Map data) {
+  bool _isUserAgentFromMap(Map<String, dynamic> data) {
     if (data['isAgent'] == true) return true;
     if (data['isCoinSeller'] == true) return true;
     final String role = (data['role'] ?? '').toString().trim().toLowerCase();
-    if (role == 'agent') return true;
-    if (role == 'agency') return true;
-    if (role == 'coinseller') return true;
-    if (role == 'agency_owner') return true;
+    if (role == 'agent' ||
+        role == 'agency' ||
+        role == 'coinseller' ||
+        role == 'agency_owner') {
+      return true;
+    }
     final String agencyId = (data['agencyId'] ?? '').toString().trim();
     if (agencyId.isNotEmpty) return true;
     return false;
   }
 
-  Future _verifyAgencyOwnershipFromDb(String uid, int numericId) async {
+  Future<void> _verifyAgencyOwnershipFromDb(String uid, int numericId) async {
     if (uid.isEmpty) return;
     final String cacheKey = "${uid}_$numericId";
     if (_checkedAgentCacheKey == cacheKey) return;
@@ -211,7 +208,7 @@ class _ProfileScreenState extends State {
           .limit(1)
           .get();
       if (byUid.docs.isNotEmpty) {
-        if (mounted) {
+        if (mounted && !_isAgencyOwnerFromDb) {
           setState(() {
             _isAgencyOwnerFromDb = true;
           });
@@ -225,7 +222,7 @@ class _ProfileScreenState extends State {
             .limit(1)
             .get();
         if (byNum.docs.isNotEmpty) {
-          if (mounted) {
+          if (mounted && !_isAgencyOwnerFromDb) {
             setState(() {
               _isAgencyOwnerFromDb = true;
             });
@@ -235,7 +232,11 @@ class _ProfileScreenState extends State {
     } catch (_) {}
   }
 
-  void _syncAgencyCombinedPoints(String uid, int numericId, String joinedAgencyId) {
+  void _syncAgencyCombinedPoints(
+    String uid,
+    int numericId,
+    String joinedAgencyId,
+  ) {
     if (uid.isEmpty) return;
     if (_subscribedAgencyUid == uid) return;
     _subscribedAgencyUid = uid;
@@ -249,7 +250,7 @@ class _ProfileScreenState extends State {
         .listen((snap) async {
       if (!mounted) return;
       final db = FirebaseFirestore.instance;
-      DocumentSnapshot? agencyDoc;
+      DocumentSnapshot<Map<String, dynamic>>? agencyDoc;
       if (snap.docs.isNotEmpty) {
         agencyDoc = snap.docs.first;
       } else if (joinedAgencyId.isNotEmpty) {
@@ -259,8 +260,8 @@ class _ProfileScreenState extends State {
       if (agencyDoc == null) return;
 
       final String agencyId = agencyDoc.id;
-      final Map agencyData =
-          agencyDoc.data() is Map ? agencyDoc.data() as Map : {};
+      final Map<String, dynamic> agencyData =
+          agencyDoc.data() ?? <String, dynamic>{};
 
       if (agencyData['combinedAgencyPoints'] != null) {
         final int synced = (agencyData['combinedAgencyPoints'] as num).toInt();
@@ -279,10 +280,11 @@ class _ProfileScreenState extends State {
 
         int totalHostPoints = 0;
         for (final doc in hostsSnap.docs) {
-          final Map hData = doc.data();
+          final Map<String, dynamic> hData = doc.data();
           int pts = (hData['points'] as num?)?.toInt() ?? 0;
           final int dia = (hData['diamonds'] as num?)?.toInt() ?? 0;
-          final int recGift = (hData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+          final int recGift =
+              (hData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
           final int weekPts = (hData['weekTaskPoints'] as num?)?.toInt() ?? 0;
           if (dia > pts) pts = dia;
           if (recGift > pts) pts = recGift;
@@ -303,7 +305,7 @@ class _ProfileScreenState extends State {
 
         final List<String> approvedSubIds = [];
         for (final sDoc in subSnap.docs) {
-          final Map sMap = sDoc.data();
+          final Map<String, dynamic> sMap = sDoc.data();
           final String sStatus = (sMap['status'] ?? 'APPROVED').toString();
           if (sStatus == 'APPROVED') {
             approvedSubIds.add(sDoc.id);
@@ -317,10 +319,11 @@ class _ProfileScreenState extends State {
               .where('agencyId', whereIn: approvedSubIds.take(10).toList())
               .get();
           for (final shDoc in subHostsSnap.docs) {
-            final Map shData = shDoc.data();
+            final Map<String, dynamic> shData = shDoc.data();
             int sPts = (shData['points'] as num?)?.toInt() ?? 0;
             final int sDia = (shData['diamonds'] as num?)?.toInt() ?? 0;
-            final int sRec = (shData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
+            final int sRec =
+                (shData['receivedGiftPoints'] as num?)?.toInt() ?? 0;
             if (sDia > sPts) sPts = sDia;
             if (sRec > sPts) sPts = sRec;
             totalSubHostPoints += sPts;
@@ -328,7 +331,7 @@ class _ProfileScreenState extends State {
         }
 
         final int combined = totalHostPoints + totalSubHostPoints;
-        if (mounted) {
+        if (mounted && _agencyCombinedPoints != combined) {
           setState(() {
             _agencyCombinedPoints = combined;
           });
@@ -339,20 +342,54 @@ class _ProfileScreenState extends State {
 
   ImageProvider? _resolveAvatarProvider(String? avatarUrl) {
     if (avatarUrl == null) return null;
-    if (avatarUrl.isEmpty) return null;
-    if (avatarUrl.startsWith('data:image')) {
+    final String clean = avatarUrl.trim();
+    if (clean.isEmpty) return null;
+    if (clean.startsWith('data:image')) {
       try {
-        final commaIdx = avatarUrl.indexOf(',');
+        final commaIdx = clean.indexOf(',');
         if (commaIdx != -1) {
-          final Uint8List bytes =
-              base64Decode(avatarUrl.substring(commaIdx + 1));
+          final Uint8List bytes = base64Decode(clean.substring(commaIdx + 1));
           return MemoryImage(bytes);
         }
       } catch (_) {
         return null;
       }
     }
-    return NetworkImage(avatarUrl);
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return NetworkImage(clean);
+    }
+    return null;
+  }
+
+  void _openSocialRelationsSheet({
+    required int initialTabIndex,
+    required String myUid,
+    required String myName,
+    required String myAvatar,
+    required List<String> followedUids,
+    required List<String> followingUids,
+    required List<String> friendUids,
+  }) {
+    if (myUid.isEmpty) {
+      _showSnack("Please sign in to view your connections.", isError: true);
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SocialRelationsSheet(
+        initialTabIndex: initialTabIndex,
+        myUid: myUid,
+        myName: myName,
+        myAvatar: myAvatar,
+        initialFollowedUids: followedUids,
+        initialFollowingUids: followingUids,
+        initialFriendUids: friendUids,
+        resolveAvatar: _resolveAvatarProvider,
+      ),
+    );
   }
 
   void _showAvatarPickerSheet() {
@@ -474,7 +511,7 @@ class _ProfileScreenState extends State {
     );
   }
 
-  Future _pickAndSaveAvatar(
+  Future<void> _pickAndSaveAvatar(
     ImageSource source, {
     bool useMediaPicker = false,
   }) async {
@@ -522,7 +559,7 @@ class _ProfileScreenState extends State {
         );
         savedUrl = await uploadTask.ref.getDownloadURL();
       } catch (_) {
-        if (_lte(imageBytes.length, 700000)) {
+        if (imageBytes.length <= 700000) {
           savedUrl = "data:image/jpeg;base64,${base64Encode(imageBytes)}";
         } else {
           final XFile? smaller = await _picker.pickImage(
@@ -543,9 +580,9 @@ class _ProfileScreenState extends State {
       }
 
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'avatarUrl': _d(savedUrl),
-        'photoURL': _d(savedUrl),
-        'updatedAt': _d(FieldValue.serverTimestamp()),
+        'avatarUrl': savedUrl,
+        'photoURL': savedUrl,
+        'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
       if (savedUrl.startsWith('http')) {
@@ -597,9 +634,7 @@ class _ProfileScreenState extends State {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) {
-          return const VipScreen();
-        },
+        builder: (_) => const VipScreen(),
       ),
     );
   }
@@ -609,9 +644,7 @@ class _ProfileScreenState extends State {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) {
-        return const LuckyIslandDialog();
-      },
+      builder: (_) => const LuckyIslandDialog(),
     );
   }
 
@@ -619,9 +652,7 @@ class _ProfileScreenState extends State {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) {
-          return const PointsWalletScreen();
-        },
+        builder: (_) => const PointsWalletScreen(),
       ),
     );
   }
@@ -630,16 +661,18 @@ class _ProfileScreenState extends State {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) {
-          return const SettingsScreen();
-        },
+        builder: (_) => const SettingsScreen(),
       ),
     );
   }
 
-  String _lastSyncedLevelsKey = "";
-
-  void _syncLevelsIfNeeded(String uid, int wealthLvl, int charmLvl, int storedWealth, int storedCharm) {
+  void _syncLevelsIfNeeded(
+    String uid,
+    int wealthLvl,
+    int charmLvl,
+    int storedWealth,
+    int storedCharm,
+  ) {
     if (uid.isEmpty) return;
     if (wealthLvl == storedWealth && charmLvl == storedCharm) return;
     final String key = "${uid}_${wealthLvl}_$charmLvl";
@@ -649,53 +682,57 @@ class _ProfileScreenState extends State {
     Future.microtask(() async {
       try {
         await FirebaseFirestore.instance.collection('users').doc(uid).set({
-          'wealthLevel': _d(wealthLvl),
-          'charmLevel': _d(charmLvl),
+          'wealthLevel': wealthLvl,
+          'charmLevel': charmLvl,
         }, SetOptions(merge: true));
       } catch (_) {}
     });
   }
 
+  List<String> _extractUidList(dynamic raw) {
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList();
+    }
+    if (raw is Map) {
+      return raw.keys
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty && raw[e] == true)
+          .toList();
+    }
+    return const [];
+  }
+
   @override
   Widget build(BuildContext context) {
-    String uid = "";
-    if (_currentUser != null) {
-      uid = _currentUser!.uid;
-    }
+    final String uid = _currentUser?.uid ?? "";
 
-    Stream? userStream;
-    if (uid.isNotEmpty) {
-      userStream =
-          FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
-    }
+    final Stream<DocumentSnapshot<Map<String, dynamic>>>? userStream =
+        uid.isNotEmpty
+            ? FirebaseFirestore.instance.collection('users').doc(uid).snapshots()
+            : null;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF3F5F7),
       body: Stack(
         children: [
-          StreamBuilder(
+          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
             stream: userStream,
             builder: (context, snapshot) {
-              DocumentSnapshot? docSnap;
-              if (snapshot.hasData) {
-                docSnap = snapshot.data as DocumentSnapshot?;
-              }
-
-              Object? rawData;
-              if (docSnap != null) {
-                if (docSnap.exists) {
-                  rawData = docSnap.data();
-                }
-              }
-              final Map userData = rawData is Map ? rawData : {};
+              final DocumentSnapshot<Map<String, dynamic>>? docSnap =
+                  snapshot.data;
+              final Map<String, dynamic> userData =
+                  (docSnap != null && docSnap.exists && docSnap.data() != null)
+                      ? docSnap.data()!
+                      : <String, dynamic>{};
 
               String fallbackName = "User";
-              if (_currentUser != null) {
-                if (_currentUser!.displayName != null) {
-                  if (_currentUser!.displayName!.isNotEmpty) {
-                    fallbackName = _currentUser!.displayName!;
-                  }
-                }
+              if (_currentUser?.displayName != null &&
+                  _currentUser!.displayName!.isNotEmpty) {
+                fallbackName = _currentUser!.displayName!;
               }
 
               final String displayName =
@@ -706,8 +743,7 @@ class _ProfileScreenState extends State {
               final String country =
                   (userData['country'] ?? 'Ethiopia 🇪🇹').toString();
 
-              int numericId =
-                  (userData['numericId'] as num?)?.toInt() ?? 0;
+              int numericId = (userData['numericId'] as num?)?.toInt() ?? 0;
               if (numericId > 0 && _resolvedPermanentId != numericId) {
                 _resolvedPermanentId = numericId;
               } else if (numericId <= 0) {
@@ -722,7 +758,10 @@ class _ProfileScreenState extends State {
 
               _verifyAgencyOwnershipFromDb(uid, numericId);
               _syncAgencyCombinedPoints(
-                  uid, numericId, (userData['agencyId'] ?? '').toString().trim());
+                uid,
+                numericId,
+                (userData['agencyId'] ?? '').toString().trim(),
+              );
               bool isAuthorizedAgent = _isUserAgentFromMap(userData);
               if (_isAgencyOwnerFromDb) {
                 isAuthorizedAgent = true;
@@ -735,12 +774,32 @@ class _ProfileScreenState extends State {
                       (userData['points'] as num?)?.toDouble() ??
                       0.0;
 
-              final int followedCount =
+              final List<String> followedUids = _extractUidList(
+                userData['followedUids'] ?? userData['followers'],
+              );
+              final List<String> followingUids = _extractUidList(
+                userData['followingUids'] ?? userData['following'],
+              );
+              final List<String> mutualFriends = followedUids
+                  .where((id) => followingUids.contains(id))
+                  .toList();
+
+              final int rawFollowedCount =
                   (userData['followedCount'] as num?)?.toInt() ?? 0;
-              final int followingCount =
+              final int rawFollowingCount =
                   (userData['followingCount'] as num?)?.toInt() ?? 0;
-              final int friendsCount =
+              final int rawFriendsCount =
                   (userData['friendsCount'] as num?)?.toInt() ?? 0;
+
+              final int followedCount = followedUids.isNotEmpty
+                  ? followedUids.length
+                  : rawFollowedCount;
+              final int followingCount = followingUids.isNotEmpty
+                  ? followingUids.length
+                  : rawFollowingCount;
+              final int friendsCount = mutualFriends.isNotEmpty
+                  ? mutualFriends.length
+                  : rawFriendsCount;
 
               final int wealthExp =
                   (userData['wealthExp'] as num?)?.toInt() ?? 0;
@@ -760,7 +819,12 @@ class _ProfileScreenState extends State {
               final int storedCharmLvl =
                   (userData['charmLevel'] as num?)?.toInt() ?? 0;
               _syncLevelsIfNeeded(
-                  uid, wealthLevel, charmLevel, storedWealthLvl, storedCharmLvl);
+                uid,
+                wealthLevel,
+                charmLevel,
+                storedWealthLvl,
+                storedCharmLvl,
+              );
 
               final int chatLevel =
                   (userData['chatLevel'] as num?)?.toInt() ?? 0;
@@ -773,9 +837,8 @@ class _ProfileScreenState extends State {
                   userData['vipExpiresAt'] as Timestamp?;
               bool isVipActive = false;
               if (vipLevel > 0) {
-                if (vipExpiresAt == null) {
-                  isVipActive = true;
-                } else if (vipExpiresAt.toDate().isAfter(DateTime.now())) {
+                if (vipExpiresAt == null ||
+                    vipExpiresAt.toDate().isAfter(DateTime.now())) {
                   isVipActive = true;
                 }
               }
@@ -785,13 +848,7 @@ class _ProfileScreenState extends State {
               final String? agencyId = userData['agencyId']?.toString();
               final String? avatarUrl =
                   (userData['avatarUrl'] ?? userData['photoURL'])?.toString();
-
-              bool hasAgency = false;
-              if (agencyId != null) {
-                if (agencyId.isNotEmpty) {
-                  hasAgency = true;
-                }
-              }
+              final bool hasAgency = agencyId != null && agencyId.isNotEmpty;
 
               return SingleChildScrollView(
                 child: Column(
@@ -817,6 +874,7 @@ class _ProfileScreenState extends State {
                       child: Column(
                         children: [
                           _buildHeaderSection(
+                            uid: uid,
                             name: displayName,
                             bio: bio,
                             gender: gender,
@@ -834,6 +892,9 @@ class _ProfileScreenState extends State {
                             followed: followedCount,
                             following: followingCount,
                             friends: friendsCount,
+                            followedUids: followedUids,
+                            followingUids: followingUids,
+                            friendUids: mutualFriends,
                           ),
                           const SizedBox(height: 16),
                           _buildVipClubCard(
@@ -842,7 +903,6 @@ class _ProfileScreenState extends State {
                         ],
                       ),
                     ),
-
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: _buildAssetsCard(
@@ -852,7 +912,6 @@ class _ProfileScreenState extends State {
                       ),
                     ),
                     const SizedBox(height: 12),
-
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: _buildMainFeaturesGrid(
@@ -861,7 +920,6 @@ class _ProfileScreenState extends State {
                       ),
                     ),
                     const SizedBox(height: 12),
-
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: _buildPromoRechargeBanner(
@@ -870,7 +928,6 @@ class _ProfileScreenState extends State {
                       ),
                     ),
                     const SizedBox(height: 12),
-
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: _buildBusinessSection(
@@ -911,6 +968,7 @@ class _ProfileScreenState extends State {
   }
 
   Widget _buildHeaderSection({
+    required String uid,
     required String name,
     required String bio,
     required String gender,
@@ -924,10 +982,13 @@ class _ProfileScreenState extends State {
     required int vipLevel,
     required int activeFrameLevel,
     required bool hasAgency,
-    required Map userData,
+    required Map<String, dynamic> userData,
     required int followed,
     required int following,
     required int friends,
+    required List<String> followedUids,
+    required List<String> followingUids,
+    required List<String> friendUids,
   }) {
     final ImageProvider? avatarImg = _resolveAvatarProvider(avatarUrl);
 
@@ -1093,9 +1154,7 @@ class _ProfileScreenState extends State {
                           ),
                           const SizedBox(height: 6),
                           GestureDetector(
-                            onTap: () {
-                              _copyId(displayId);
-                            },
+                            onTap: () => _copyId(displayId),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1139,11 +1198,53 @@ class _ProfileScreenState extends State {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            _buildStatItem("$followed", "Followed"),
+            Expanded(
+              child: _buildStatItem(
+                "$followed",
+                "Followed",
+                onTap: () => _openSocialRelationsSheet(
+                  initialTabIndex: 0,
+                  myUid: uid,
+                  myName: name,
+                  myAvatar: avatarUrl ?? "",
+                  followedUids: followedUids,
+                  followingUids: followingUids,
+                  friendUids: friendUids,
+                ),
+              ),
+            ),
             Container(height: 22, width: 1, color: Colors.black12),
-            _buildStatItem("$following", "Following"),
+            Expanded(
+              child: _buildStatItem(
+                "$following",
+                "Following",
+                onTap: () => _openSocialRelationsSheet(
+                  initialTabIndex: 1,
+                  myUid: uid,
+                  myName: name,
+                  myAvatar: avatarUrl ?? "",
+                  followedUids: followedUids,
+                  followingUids: followingUids,
+                  friendUids: friendUids,
+                ),
+              ),
+            ),
             Container(height: 22, width: 1, color: Colors.black12),
-            _buildStatItem("$friends", "Friends"),
+            Expanded(
+              child: _buildStatItem(
+                "$friends",
+                "Friends",
+                onTap: () => _openSocialRelationsSheet(
+                  initialTabIndex: 2,
+                  myUid: uid,
+                  myName: name,
+                  myAvatar: avatarUrl ?? "",
+                  followedUids: followedUids,
+                  followingUids: followingUids,
+                  friendUids: friendUids,
+                ),
+              ),
+            ),
           ],
         ),
       ],
@@ -1172,25 +1273,36 @@ class _ProfileScreenState extends State {
     );
   }
 
-  Widget _buildStatItem(String count, String label) {
-    return Column(
-      children: [
-        Text(
-          count,
-          style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-              color: Color(0xFF111827)),
+  Widget _buildStatItem(
+    String count,
+    String label, {
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          children: [
+            Text(
+              count,
+              style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF111827)),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF475569)),
+            ),
+          ],
         ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF475569)),
-        ),
-      ],
+      ),
     );
   }
 
@@ -1275,10 +1387,7 @@ class _ProfileScreenState extends State {
     required double points,
     required int numericId,
   }) {
-    String currentUid = "";
-    if (_currentUser != null) {
-      currentUid = _currentUser!.uid;
-    }
+    final String currentUid = _currentUser?.uid ?? "";
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
@@ -1301,14 +1410,12 @@ class _ProfileScreenState extends State {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) {
-                      return WalletScreen(
-                        currentCoins: coins,
-                        userNumericId: numericId,
-                        userUid: currentUid,
-                        onCoinsRecharged: _updateCoins,
-                      );
-                    },
+                    builder: (_) => WalletScreen(
+                      currentCoins: coins,
+                      userNumericId: numericId,
+                      userUid: currentUid,
+                      onCoinsRecharged: _updateCoins,
+                    ),
                   ),
                 );
               },
@@ -1395,10 +1502,7 @@ class _ProfileScreenState extends State {
   }
 
   Widget _buildMainFeaturesGrid({required int coins, required int numericId}) {
-    String currentUid = "";
-    if (_currentUser != null) {
-      currentUid = _currentUser!.uid;
-    }
+    final String currentUid = _currentUser?.uid ?? "";
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
@@ -1429,14 +1533,12 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return WalletScreen(
-                      currentCoins: coins,
-                      userNumericId: numericId,
-                      userUid: currentUid,
-                      onCoinsRecharged: _updateCoins,
-                    );
-                  },
+                  builder: (_) => WalletScreen(
+                    currentCoins: coins,
+                    userNumericId: numericId,
+                    userUid: currentUid,
+                    onCoinsRecharged: _updateCoins,
+                  ),
                 ),
               );
             },
@@ -1449,13 +1551,11 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return StoreScreen(
-                      userCoins: coins,
-                      userNumericId: numericId,
-                      onCoinsDeducted: _updateCoins,
-                    );
-                  },
+                  builder: (_) => StoreScreen(
+                    userCoins: coins,
+                    userNumericId: numericId,
+                    onCoinsDeducted: _updateCoins,
+                  ),
                 ),
               );
             },
@@ -1468,9 +1568,7 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return const InvitationScreen();
-                  },
+                  builder: (_) => const InvitationScreen(),
                 ),
               );
             },
@@ -1483,9 +1581,7 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return const BackpackScreen();
-                  },
+                  builder: (_) => const BackpackScreen(),
                 ),
               );
             },
@@ -1504,9 +1600,7 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return const LevelScreen();
-                  },
+                  builder: (_) => const LevelScreen(),
                 ),
               );
             },
@@ -1519,9 +1613,7 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return const TaskScreen();
-                  },
+                  builder: (_) => const TaskScreen(),
                 ),
               );
             },
@@ -1534,9 +1626,7 @@ class _ProfileScreenState extends State {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) {
-                    return const BadgeScreen();
-                  },
+                  builder: (_) => const BadgeScreen(),
                 ),
               );
             },
@@ -1546,26 +1636,23 @@ class _ProfileScreenState extends State {
     );
   }
 
-  Widget _buildPromoRechargeBanner(
-      {required int coins, required int numericId}) {
-    String currentUid = "";
-    if (_currentUser != null) {
-      currentUid = _currentUser!.uid;
-    }
+  Widget _buildPromoRechargeBanner({
+    required int coins,
+    required int numericId,
+  }) {
+    final String currentUid = _currentUser?.uid ?? "";
 
     return GestureDetector(
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) {
-              return WalletScreen(
-                currentCoins: coins,
-                userNumericId: numericId,
-                userUid: currentUid,
-                onCoinsRecharged: _updateCoins,
-              );
-            },
+            builder: (_) => WalletScreen(
+              currentCoins: coins,
+              userNumericId: numericId,
+              userUid: currentUid,
+              onCoinsRecharged: _updateCoins,
+            ),
           ),
         );
       },
@@ -1624,7 +1711,7 @@ class _ProfileScreenState extends State {
     required int numericId,
     required bool showCoinSeller,
   }) {
-    final List items = [
+    final List<Widget> items = [
       _buildTealServiceTile(
         icon: Icons.stars_rounded,
         label: "Points Wallet",
@@ -1637,9 +1724,7 @@ class _ProfileScreenState extends State {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) {
-                return const HostCenterScreen();
-              },
+              builder: (_) => const HostCenterScreen(),
             ),
           );
         },
@@ -1651,9 +1736,7 @@ class _ProfileScreenState extends State {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) {
-                return AgencyScreen(userNumericId: numericId);
-              },
+              builder: (_) => AgencyScreen(userNumericId: numericId),
             ),
           );
         },
@@ -1666,9 +1749,7 @@ class _ProfileScreenState extends State {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) {
-                  return const CoinSellerScreen();
-                },
+                builder: (_) => const CoinSellerScreen(),
               ),
             );
           },
@@ -1680,9 +1761,7 @@ class _ProfileScreenState extends State {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) {
-                return const SupportScreen();
-              },
+              builder: (_) => const SupportScreen(),
             ),
           );
         },
@@ -1714,23 +1793,19 @@ class _ProfileScreenState extends State {
         mainAxisSpacing: 16,
         crossAxisSpacing: 6,
         childAspectRatio: 0.9,
-        children: List.generate(items.length, (i) {
-          return items[i] as Widget;
-        }),
+        children: items,
       ),
     );
   }
 
   Widget _buildBoldFeatureTile({
     required IconData icon,
-    required List colors,
+    required List<Color> colors,
     required String label,
     required VoidCallback onTap,
   }) {
-    final List typedColors = List.generate(colors.length, (i) {
-      return colors[i] as Color;
-    });
-    final Color lastColor = typedColors.last as Color;
+    final Color firstColor = colors.first;
+    final Color lastColor = colors.last;
 
     return GestureDetector(
       onTap: onTap,
@@ -1745,10 +1820,7 @@ class _ProfileScreenState extends State {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [
-                  typedColors[0] as Color,
-                  lastColor,
-                ],
+                colors: [firstColor, lastColor],
               ),
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
@@ -1813,6 +1885,495 @@ class _ProfileScreenState extends State {
 }
 
 // ============================================================================
+// SOCIAL RELATIONS BOTTOM SHEET (Followed / Following / Friends)
+// ============================================================================
+class _SocialRelationsSheet extends StatefulWidget {
+  final int initialTabIndex;
+  final String myUid;
+  final String myName;
+  final String myAvatar;
+  final List<String> initialFollowedUids;
+  final List<String> initialFollowingUids;
+  final List<String> initialFriendUids;
+  final ImageProvider? Function(String? url) resolveAvatar;
+
+  const _SocialRelationsSheet({
+    required this.initialTabIndex,
+    required this.myUid,
+    required this.myName,
+    required this.myAvatar,
+    required this.initialFollowedUids,
+    required this.initialFollowingUids,
+    required this.initialFriendUids,
+    required this.resolveAvatar,
+  });
+
+  @override
+  State<_SocialRelationsSheet> createState() => _SocialRelationsSheetState();
+}
+
+class _SocialRelationsSheetState extends State<_SocialRelationsSheet> {
+  late int _selectedTab;
+  bool _isLoading = true;
+  List<String> _followedUids = [];
+  List<String> _followingUids = [];
+  List<String> _friendUids = [];
+  final Map<String, Map<String, dynamic>> _profilesCache = {};
+  final Set<String> _busyUids = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTab = widget.initialTabIndex;
+    _followedUids = List<String>.from(widget.initialFollowedUids);
+    _followingUids = List<String>.from(widget.initialFollowingUids);
+    _friendUids = List<String>.from(widget.initialFriendUids);
+    _loadAllRelations();
+  }
+
+  Future<void> _loadAllRelations() async {
+    final db = FirebaseFirestore.instance;
+    try {
+      // 1. Read user doc arrays
+      final myDoc = await db.collection('users').doc(widget.myUid).get();
+      final data = myDoc.data() ?? <String, dynamic>{};
+
+      final Set<String> followedSet = <String>{
+        ..._followedUids,
+        ..._toStringList(data['followedUids'] ?? data['followers']),
+      };
+      final Set<String> followingSet = <String>{
+        ..._followingUids,
+        ..._toStringList(data['followingUids'] ?? data['following']),
+      };
+
+      // 2. Also check subcollections if used anywhere in the app
+      try {
+        final followersSub = await db
+            .collection('users')
+            .doc(widget.myUid)
+            .collection('followers')
+            .limit(100)
+            .get();
+        for (final d in followersSub.docs) {
+          followedSet.add(d.id);
+        }
+      } catch (_) {}
+
+      try {
+        final followingSub = await db
+            .collection('users')
+            .doc(widget.myUid)
+            .collection('following')
+            .limit(100)
+            .get();
+        for (final d in followingSub.docs) {
+          followingSet.add(d.id);
+        }
+      } catch (_) {}
+
+      // 3. Also check top-level 'follows' collection if used
+      try {
+        final fByMe = await db
+            .collection('follows')
+            .where('followerUid', isEqualTo: widget.myUid)
+            .limit(100)
+            .get();
+        for (final d in fByMe.docs) {
+          final t = (d.data()['targetUid'] ?? d.data()['followingUid'] ?? '')
+              .toString()
+              .trim();
+          if (t.isNotEmpty) followingSet.add(t);
+        }
+      } catch (_) {}
+
+      try {
+        final fToMe = await db
+            .collection('follows')
+            .where('targetUid', isEqualTo: widget.myUid)
+            .limit(100)
+            .get();
+        for (final d in fToMe.docs) {
+          final f = (d.data()['followerUid'] ?? d.data()['uid'] ?? '')
+              .toString()
+              .trim();
+          if (f.isNotEmpty) followedSet.add(f);
+        }
+      } catch (_) {}
+
+      followedSet.remove(widget.myUid);
+      followingSet.remove(widget.myUid);
+
+      final List<String> mutual =
+          followedSet.where((id) => followingSet.contains(id)).toList();
+
+      final Set<String> allToFetch = <String>{
+        ...followedSet,
+        ...followingSet,
+        ...mutual,
+      };
+
+      for (final targetUid in allToFetch) {
+        if (_profilesCache.containsKey(targetUid)) continue;
+        try {
+          final snap = await db.collection('users').doc(targetUid).get();
+          if (snap.exists && snap.data() != null) {
+            _profilesCache[targetUid] = snap.data()!;
+          } else {
+            _profilesCache[targetUid] = {
+              'name': 'User',
+              'numericId': 0,
+            };
+          }
+        } catch (_) {
+          _profilesCache[targetUid] = {
+            'name': 'User',
+            'numericId': 0,
+          };
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _followedUids = followedSet.toList();
+          _followingUids = followingSet.toList();
+          _friendUids = mutual;
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  List<String> _toStringList(dynamic raw) {
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
+  Future<void> _toggleFollowUser(String targetUid) async {
+    if (_busyUids.contains(targetUid)) return;
+    setState(() => _busyUids.add(targetUid));
+
+    final db = FirebaseFirestore.instance;
+    final bool currentlyFollowing = _followingUids.contains(targetUid);
+
+    try {
+      final myRef = db.collection('users').doc(widget.myUid);
+      final targetRef = db.collection('users').doc(targetUid);
+
+      if (currentlyFollowing) {
+        await myRef.set({
+          'followingUids': FieldValue.arrayRemove([targetUid]),
+          'followingCount': FieldValue.increment(-1),
+        }, SetOptions(merge: true));
+
+        await targetRef.set({
+          'followedUids': FieldValue.arrayRemove([widget.myUid]),
+          'followedCount': FieldValue.increment(-1),
+        }, SetOptions(merge: true));
+
+        _followingUids.remove(targetUid);
+      } else {
+        await myRef.set({
+          'followingUids': FieldValue.arrayUnion([targetUid]),
+          'followingCount': FieldValue.increment(1),
+        }, SetOptions(merge: true));
+
+        await targetRef.set({
+          'followedUids': FieldValue.arrayUnion([widget.myUid]),
+          'followedCount': FieldValue.increment(1),
+        }, SetOptions(merge: true));
+
+        if (!_followingUids.contains(targetUid)) {
+          _followingUids.add(targetUid);
+        }
+      }
+
+      _friendUids = _followedUids
+          .where((id) => _followingUids.contains(id))
+          .toList();
+
+      await myRef.set({
+        'friendsCount': _friendUids.length,
+      }, SetOptions(merge: true));
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _busyUids.remove(targetUid));
+      }
+    }
+  }
+
+  Future<void> _openDirectChat(String peerUid, Map<String, dynamic> peerData) async {
+    final db = FirebaseFirestore.instance;
+    final String peerName =
+        (peerData['name'] ?? peerData['nickname'] ?? 'User').toString();
+    final String peerAvatar =
+        (peerData['avatarUrl'] ?? peerData['photoURL'] ?? '').toString();
+
+    final ids = [widget.myUid, peerUid]..sort();
+    final String chatId = "${ids[0]}_${ids[1]}";
+
+    try {
+      await db.collection('direct_chats').doc(chatId).set({
+        'participants': [widget.myUid, peerUid],
+        'participantNames': {
+          widget.myUid: widget.myName,
+          peerUid: peerName,
+        },
+        'participantAvatars': {
+          widget.myUid: widget.myAvatar,
+          peerUid: peerAvatar,
+        },
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+
+    if (!mounted) return;
+    Navigator.pop(context);
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DirectChatScreen(
+          myUid: widget.myUid,
+          peerUid: peerUid,
+          peerName: peerName,
+          peerAvatar: peerAvatar,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> activeList = _selectedTab == 0
+        ? _followedUids
+        : (_selectedTab == 1 ? _followingUids : _friendUids);
+
+    final String emptyLabel = _selectedTab == 0
+        ? "No followers yet"
+        : (_selectedTab == 1
+            ? "You are not following anyone yet"
+            : "No mutual friends yet");
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.72,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF3F5F7),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 42,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.black26,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Top Segmented Tabs
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  _tabButton(0, "Followed (${_followedUids.length})"),
+                  _tabButton(1, "Following (${_followingUids.length})"),
+                  _tabButton(2, "Friends (${_friendUids.length})"),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF14B8A6)),
+                  )
+                : activeList.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.people_outline_rounded,
+                                size: 48, color: Color(0xFF94A3B8)),
+                            const SizedBox(height: 8),
+                            Text(
+                              emptyLabel,
+                              style: const TextStyle(
+                                color: Color(0xFF64748B),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        itemCount: activeList.length,
+                        itemBuilder: (context, idx) {
+                          final String targetUid = activeList[idx];
+                          final Map<String, dynamic> uData =
+                              _profilesCache[targetUid] ?? <String, dynamic>{};
+                          final String uName =
+                              (uData['name'] ?? uData['nickname'] ?? 'User')
+                                  .toString();
+                          final int uNumId =
+                              (uData['numericId'] as num?)?.toInt() ?? 0;
+                          final String? uAvatar =
+                              (uData['avatarUrl'] ?? uData['photoURL'])
+                                  ?.toString();
+                          final ImageProvider? imgProv =
+                              widget.resolveAvatar(uAvatar);
+                          final bool isFollowing =
+                              _followingUids.contains(targetUid);
+                          final bool isBusy = _busyUids.contains(targetUid);
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 23,
+                                  backgroundColor: const Color(0xFF9B87B5),
+                                  backgroundImage: imgProv,
+                                  child: imgProv == null
+                                      ? const Icon(Icons.person_rounded,
+                                          color: Colors.white, size: 26)
+                                      : null,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        uName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF111827),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        uNumId > 0
+                                            ? "ID: $uNumId"
+                                            : "Member",
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF64748B),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    color: Color(0xFF14B8A6),
+                                    size: 21,
+                                  ),
+                                  tooltip: "Message",
+                                  onPressed: () =>
+                                      _openDirectChat(targetUid, uData),
+                                ),
+                                const SizedBox(width: 4),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: isFollowing
+                                        ? const Color(0xFFE2E8F0)
+                                        : const Color(0xFF14B8A6),
+                                    foregroundColor: isFollowing
+                                        ? const Color(0xFF334155)
+                                        : Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                  onPressed: isBusy
+                                      ? null
+                                      : () => _toggleFollowUser(targetUid),
+                                  child: Text(
+                                    isFollowing ? "Following" : "Follow",
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabButton(int index, String label) {
+    final bool isSelected = _selectedTab == index;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _selectedTab = index),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFF14B8A6) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: isSelected ? Colors.white : const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
 // FULL EDIT PROFILE PAGE (Photo + Nickname + Bio + Gender + Country)
 // ============================================================================
 class _EditProfileScreen extends StatefulWidget {
@@ -1837,23 +2398,17 @@ class _EditProfileScreen extends StatefulWidget {
   });
 
   @override
-  State createState() {
-    return _EditProfileScreenState();
-  }
+  State<_EditProfileScreen> createState() => _EditProfileScreenState();
 }
 
-class _EditProfileScreenState extends State {
-  _EditProfileScreen get _w {
-    return widget as _EditProfileScreen;
-  }
-
+class _EditProfileScreenState extends State<_EditProfileScreen> {
   late TextEditingController _nameController;
   late TextEditingController _bioController;
   late String _selectedGender;
   late String _selectedCountry;
   bool _saving = false;
 
-  static const List _countries = [
+  static const List<String> _countries = [
     "Ethiopia 🇪🇹",
     "Saudi Arabia 🇸🇦",
     "UAE 🇦🇪",
@@ -1867,12 +2422,12 @@ class _EditProfileScreenState extends State {
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: _w.currentName);
-    _bioController = TextEditingController(text: _w.currentBio);
+    _nameController = TextEditingController(text: widget.currentName);
+    _bioController = TextEditingController(text: widget.currentBio);
     _selectedGender =
-        _w.currentGender.isNotEmpty ? _w.currentGender : "Male";
-    _selectedCountry = _countries.contains(_w.currentCountry)
-        ? _w.currentCountry
+        widget.currentGender.isNotEmpty ? widget.currentGender : "Male";
+    _selectedCountry = _countries.contains(widget.currentCountry)
+        ? widget.currentCountry
         : "Ethiopia 🇪🇹";
   }
 
@@ -1883,7 +2438,7 @@ class _EditProfileScreenState extends State {
     super.dispose();
   }
 
-  Future _saveProfile() async {
+  Future<void> _saveProfile() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
@@ -1903,13 +2458,13 @@ class _EditProfileScreenState extends State {
       final String flagOnly = _selectedCountry.split(' ').last;
 
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'name': _d(newName),
-        'nickname': _d(newName),
-        'bio': _d(newBio),
-        'gender': _d(_selectedGender),
-        'country': _d(_selectedCountry),
-        'flag': _d(flagOnly),
-        'updatedAt': _d(FieldValue.serverTimestamp()),
+        'name': newName,
+        'nickname': newName,
+        'bio': newBio,
+        'gender': _selectedGender,
+        'country': _selectedCountry,
+        'flag': flagOnly,
+        'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
       try {
@@ -1946,7 +2501,7 @@ class _EditProfileScreenState extends State {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final uid = user?.uid ?? "";
+    final String uid = user?.uid ?? "";
 
     return Scaffold(
       backgroundColor: const Color(0xFFF3F5F7),
@@ -1957,9 +2512,7 @@ class _EditProfileScreenState extends State {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new,
               color: Color(0xFF111827), size: 19),
-          onPressed: () {
-            Navigator.pop(context);
-          },
+          onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
           "Edit Profile",
@@ -1991,29 +2544,26 @@ class _EditProfileScreenState extends State {
           ),
         ],
       ),
-      body: StreamBuilder(
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: uid.isNotEmpty
             ? FirebaseFirestore.instance.collection('users').doc(uid).snapshots()
             : null,
         builder: (context, snapshot) {
-          String? liveAvatar = _w.currentAvatarUrl;
-          if (snapshot.hasData) {
-            final doc = snapshot.data as DocumentSnapshot?;
-            final data = doc?.data() as Map?;
-            if (data != null) {
-              liveAvatar =
-                  (data['avatarUrl'] ?? data['photoURL'] ?? liveAvatar)
-                      ?.toString();
-            }
+          String? liveAvatar = widget.currentAvatarUrl;
+          final Map<String, dynamic>? data = snapshot.data?.data();
+          if (data != null) {
+            liveAvatar =
+                (data['avatarUrl'] ?? data['photoURL'] ?? liveAvatar)
+                    ?.toString();
           }
-          final avatarImg = _w.resolveAvatar(liveAvatar);
+          final avatarImg = widget.resolveAvatar(liveAvatar);
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
                 GestureDetector(
-                  onTap: _w.onChangePhotoTap,
+                  onTap: widget.onChangePhotoTap,
                   child: Column(
                     children: [
                       Stack(
@@ -2074,7 +2624,6 @@ class _EditProfileScreenState extends State {
                   ),
                 ),
                 const SizedBox(height: 22),
-
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -2123,11 +2672,8 @@ class _EditProfileScreenState extends State {
                         children: [
                           Expanded(
                             child: GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _selectedGender = "Male";
-                                });
-                              },
+                              onTap: () =>
+                                  setState(() => _selectedGender = "Male"),
                               child: Container(
                                 height: 44,
                                 decoration: BoxDecoration(
@@ -2153,11 +2699,8 @@ class _EditProfileScreenState extends State {
                           const SizedBox(width: 12),
                           Expanded(
                             child: GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _selectedGender = "Female";
-                                });
-                              },
+                              onTap: () =>
+                                  setState(() => _selectedGender = "Female"),
                               child: Container(
                                 height: 44,
                                 decoration: BoxDecoration(
@@ -2199,12 +2742,11 @@ class _EditProfileScreenState extends State {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: DropdownButtonHideUnderline(
-                          child: DropdownButton(
+                          child: DropdownButton<String>(
                             value: _selectedCountry,
                             isExpanded: true,
-                            items: _countries.map((rawC) {
-                              final String c = rawC.toString();
-                              return DropdownMenuItem(
+                            items: _countries.map((c) {
+                              return DropdownMenuItem<String>(
                                 value: c,
                                 child: Text(
                                   c,
@@ -2217,9 +2759,7 @@ class _EditProfileScreenState extends State {
                             }).toList(),
                             onChanged: (val) {
                               if (val != null) {
-                                setState(() {
-                                  _selectedCountry = val.toString();
-                                });
+                                setState(() => _selectedCountry = val);
                               }
                             },
                           ),
