@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 class LuckyWheelDialog extends StatefulWidget {
   final int currentCoins;
-  final Function(int) onCoinsUpdated;
+  final ValueChanged<int> onCoinsUpdated;
 
   const LuckyWheelDialog({
     super.key,
@@ -27,7 +27,7 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
   String _resultText = "Spin to win up to 5,000 Coins!";
   final int _spinCost = 100;
 
-  // 8 Wheel Sectors & Rewards
+  // 8 Wheel Sectors & Rewards (clockwise starting at top 12 o'clock)
   final List<int> _rewards = [0, 50, 200, 500, 50, 1000, 100, 5000];
   final List<Color> _sectorColors = [
     const Color(0xFF6C5CE7),
@@ -48,6 +48,53 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
       vsync: this,
       duration: const Duration(milliseconds: 4000),
     );
+
+    _animation = AlwaysStoppedAnimation<double>(_currentAngle);
+
+    _animController.addListener(() {
+      if (!mounted) return;
+      setState(() {
+        _currentAngle = _animation.value % (2 * pi);
+      });
+    });
+
+    _animController.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        if (!mounted) return;
+        final int landedIndex = _resolveLandedIndex(_currentAngle);
+        final int reward = _rewards[landedIndex];
+        setState(() {
+          _isSpinning = false;
+          if (reward > 0) {
+            _coins += reward;
+            _resultText = "🎉 Congratulations! You won 🪙$reward!";
+          } else {
+            _resultText = "Better luck next time!";
+          }
+        });
+        widget.onCoinsUpdated(_coins);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant LuckyWheelDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isSpinning && oldWidget.currentCoins != widget.currentCoins) {
+      _coins = widget.currentCoins;
+    }
+  }
+
+  // Top pointer sits at -pi/2 (12 o'clock).
+  // Sector i is drawn from startAngle = (i * sweepAngle) - (pi / 2)
+  // to startAngle + sweepAngle, then rotated by _currentAngle.
+  int _resolveLandedIndex(double angle) {
+    final int count = _rewards.length;
+    final double sweepAngle = (2 * pi) / count;
+    final double normalizedAngle = angle % (2 * pi);
+    final double pointerRelativeToWheel = (2 * pi - normalizedAngle) % (2 * pi);
+    final int idx = (pointerRelativeToWheel / sweepAngle).floor() % count;
+    return idx;
   }
 
   void _spin() {
@@ -59,46 +106,42 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
       return;
     }
 
+    final int count = _rewards.length;
+    final double sweepAngle = (2 * pi) / count;
+    final Random rng = Random();
+    final int targetIdx = rng.nextInt(count);
+
+    // Center of target sector relative to top pointer (12 o'clock)
+    final double targetCenterFromTop = (targetIdx * sweepAngle) + (sweepAngle / 2);
+    // Angle the wheel must stop at so targetCenterFromTop aligns under the top pointer
+    final double desiredEndMod = (2 * pi - targetCenterFromTop) % (2 * pi);
+
+    final double currentMod = _currentAngle % (2 * pi);
+    double deltaToDesired = (desiredEndMod - currentMod) % (2 * pi);
+    if (deltaToDesired < 0.05) {
+      deltaToDesired += 2 * pi;
+    }
+
+    final int extraRotations = 5 + rng.nextInt(3);
+    final double startAngle = currentMod;
+    final double endAngle = startAngle + (extraRotations * 2 * pi) + deltaToDesired;
+
     setState(() {
       _coins -= _spinCost;
       _isSpinning = true;
       _resultText = "Spinning...";
+      _currentAngle = startAngle;
     });
     widget.onCoinsUpdated(_coins);
 
-    // Random target index (0 to 7)
-    final rng = Random();
-    final targetIdx = rng.nextInt(_rewards.length);
-
-    // Sector angle = 2 * PI / 8
-    const double sectorAngle = (2 * pi) / 8;
-
-    // Calculate final stop angle with at least 5 full rotations
-    final double fullRotations = (5 + rng.nextInt(3)) * 2 * pi;
-    final double targetSectorOffset = (targetIdx * sectorAngle) + (sectorAngle / 2);
-    final double targetAngle = _currentAngle + fullRotations + (2 * pi - (_currentAngle % (2 * pi))) + targetSectorOffset;
-
-    _animation = Tween<double>(begin: _currentAngle, end: targetAngle).animate(
+    _animation = Tween<double>(
+      begin: startAngle,
+      end: endAngle,
+    ).animate(
       CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic),
-    )..addListener(() {
-        setState(() {
-          _currentAngle = _animation.value;
-        });
-      });
+    );
 
-    _animController.forward(from: 0.0).then((_) {
-      final reward = _rewards[targetIdx];
-      setState(() {
-        _isSpinning = false;
-        if (reward > 0) {
-          _coins += reward;
-          _resultText = "🎉 Congratulations! You won 🪙$reward!";
-        } else {
-          _resultText = "Better luck next time!";
-        }
-      });
-      widget.onCoinsUpdated(_coins);
-    });
+    _animController.forward(from: 0.0);
   }
 
   @override
@@ -121,7 +164,10 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
           Container(
             width: 40,
             height: 4,
-            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -129,9 +175,12 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
             children: [
               const Text(
                 "🎰 Lucky Spin Wheel",
-                style: TextStyle(color: Color(0xFFFFD700), fontSize: 17, fontWeight: FontWeight.bold),
-
-),
+                style: TextStyle(
+                  color: Color(0xFFFFD700),
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -141,9 +190,20 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.monetization_on, color: Color(0xFFFFD700), size: 14),
+                    const Icon(
+                      Icons.monetization_on,
+                      color: Color(0xFFFFD700),
+                      size: 14,
+                    ),
                     const SizedBox(width: 4),
-                    Text("$_coins", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                    Text(
+                      "$_coins",
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -152,7 +212,11 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
           const SizedBox(height: 10),
           Text(
             _resultText,
-            style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 18),
@@ -168,7 +232,10 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
                     angle: _currentAngle,
                     child: CustomPaint(
                       size: const Size(260, 260),
-                      painter: WheelPainter(rewards: _rewards, colors: _sectorColors),
+                      painter: WheelPainter(
+                        rewards: _rewards,
+                        colors: _sectorColors,
+                      ),
                     ),
                   ),
                   // Outer Frame
@@ -177,34 +244,47 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
                     height: 270,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFFFFD700), width: 4),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700),
+                        width: 4,
+                      ),
                     ),
                   ),
-                  // Top Pointer
+                  // Top Pointer (12 o'clock)
                   Positioned(
                     top: 0,
                     child: Container(
-                      width: 18,
-                      height: 26,
-                      decoration: const BoxDecoration(
+                      width: 22,
+                      height: 28,
+                      decoration: BoxDecoration(
                         color: Colors.redAccent,
                         shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 1.5),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black54, blurRadius: 4),
+                        ],
                       ),
                       child: const Center(
-                        child: Icon(Icons.arrow_downward, color: Colors.white, size: 14),
+                        child: Icon(
+                          Icons.arrow_downward,
+                          color: Colors.white,
+                          size: 14,
+                        ),
                       ),
                     ),
                   ),
-                  // Center Button
+                  // Center Spin Button
                   GestureDetector(
-                    onTap: _spin,
+                    onTap: _isSpinning ? null : _spin,
                     child: Container(
                       width: 68,
                       height: 68,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: _isSpinning ? Colors.grey : const Color(0xFFFFD700),
-                        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black54, blurRadius: 8),
+                        ],
                         border: Border.all(color: Colors.white, width: 2),
                       ),
                       child: Center(
@@ -243,7 +323,7 @@ class WheelPainter extends CustomPainter {
 
   WheelPainter({required this.rewards, required this.colors});
 
-@override
+  @override
   void paint(Canvas canvas, Size size) {
     final double radius = size.width / 2;
     final Offset center = Offset(radius, radius);
@@ -255,7 +335,8 @@ class WheelPainter extends CustomPainter {
         ..color = colors[i % colors.length]
         ..style = PaintingStyle.fill;
 
-      final startAngle = i * sweepAngle;
+      // Start index 0 at 12 o'clock (-pi / 2) so pointer alignment matches _rewards
+      final double startAngle = (i * sweepAngle) - (pi / 2);
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius),
         startAngle,
@@ -264,7 +345,7 @@ class WheelPainter extends CustomPainter {
         paint,
       );
 
-      // Draw Reward Text
+      // Draw Reward Text centered inside each sector
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(startAngle + (sweepAngle / 2));
@@ -275,6 +356,9 @@ class WheelPainter extends CustomPainter {
           color: Colors.white,
           fontSize: 11,
           fontWeight: FontWeight.bold,
+          shadows: [
+            Shadow(color: Colors.black54, blurRadius: 2, offset: Offset(0, 1)),
+          ],
         ),
       );
       final textPainter = TextPainter(
@@ -282,11 +366,16 @@ class WheelPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       );
       textPainter.layout();
-      textPainter.paint(canvas, Offset(radius * 0.45, -textPainter.height / 2));
+      textPainter.paint(
+        canvas,
+        Offset(radius * 0.45, -textPainter.height / 2),
+      );
       canvas.restore();
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant WheelPainter oldDelegate) {
+    return oldDelegate.rewards != rewards || oldDelegate.colors != colors;
+  }
 }
