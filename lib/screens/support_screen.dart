@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'messages_screen.dart';
+// TODO: የVoice Chat Room screen ፋይልህን እዚህ import አድርግ (ለምሳሌ: import 'voice_room_screen.dart';)
 
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
@@ -31,6 +32,7 @@ class _SupportScreenState extends State<SupportScreen> {
   static const String kOfficialWhatsapp = "251993105987";
   static const String kOfficialEmail = "support@nilevoiceapp.com";
   static const int kAdminNumericId = 100001;
+  static const int kSupportRoomId = 100089;
 
   final List<String> _issueCategories = const [
     "Recharge Issue",
@@ -94,6 +96,56 @@ class _SupportScreenState extends State<SupportScreen> {
     }
   }
 
+  Future<void> _openSupportRoom100089() async {
+    if (_isOpeningChat) return;
+    final user = _currentUser;
+    if (user == null) {
+      _showToast("Please log in to join Support Room.");
+      return;
+    }
+
+    setState(() => _isOpeningChat = true);
+
+    try {
+      final db = FirebaseFirestore.instance;
+      final roomRef = db.collection('rooms').doc(kSupportRoomId.toString());
+      final roomSnap = await roomRef.get();
+
+      if (!roomSnap.exists) {
+        await roomRef.set({
+          'roomId': kSupportRoomId,
+          'title': 'Official Support Room',
+          'isActive': true,
+          'maxSeats': 30,
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } else {
+        await roomRef.set({
+          'roomId': kSupportRoomId,
+          'isActive': true,
+        }, SetOptions(merge: true));
+      }
+
+      if (!mounted) return;
+
+      // TODO: ከታች ያለውን YourVoiceRoomScreen በእውነተኛው የVoice Room screen ስምህ ቀይር
+      // ለምሳሌ:
+      // await Navigator.push(
+      //   context,
+      //   MaterialPageRoute(
+      //     builder: (_) => VoiceChatRoomScreen(roomId: kSupportRoomId),
+      //   ),
+      // );
+      _showToast("Support Room ID: $kSupportRoomId ready.");
+    } catch (e) {
+      _showToast("Unable to open room $kSupportRoomId: $e");
+    } finally {
+      if (mounted) {
+        setState(() => _isOpeningChat = false);
+      }
+    }
+  }
+
   Future<void> _openLiveSupportChat() async {
     if (_isOpeningChat) return;
     final user = _currentUser;
@@ -110,7 +162,6 @@ class _SupportScreenState extends State<SupportScreen> {
       String supportName = "Official Customer Support";
       String supportAvatar = "";
 
-      // 1. Look up Super Admin / Official Support account in Firestore
       QuerySnapshot adminQuery = await db
           .collection('users')
           .where('isSuperAdmin', isEqualTo: true)
@@ -153,7 +204,6 @@ class _SupportScreenState extends State<SupportScreen> {
         return;
       }
 
-      // 2. Ensure direct chat thread exists so MessagesScreen & Admin Dashboard both see it
       final mySnap = await db.collection('users').doc(user.uid).get();
       final myData = mySnap.data() ?? {};
       final String myName =
@@ -562,7 +612,7 @@ class _SupportScreenState extends State<SupportScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Live Support Banner -> Direct Chat with Admin Staff
+            // 1. Support Room 100089 Banner
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -607,7 +657,7 @@ class _SupportScreenState extends State<SupportScreen> {
                         ),
                         SizedBox(height: 4),
                         Text(
-                          "Direct live chat with official staff",
+                          "Join Support Room ID: $kSupportRoomId",
                           style: TextStyle(color: Colors.white70, fontSize: 11),
                         ),
                       ],
@@ -622,7 +672,7 @@ class _SupportScreenState extends State<SupportScreen> {
                           horizontal: 14, vertical: 8),
                       elevation: 0,
                     ),
-                    onPressed: _isOpeningChat ? null : _openLiveSupportChat,
+                    onPressed: _isOpeningChat ? null : _openSupportRoom100089,
                     child: _isOpeningChat
                         ? const SizedBox(
                             width: 14,
