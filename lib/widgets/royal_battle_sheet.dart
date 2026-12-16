@@ -162,6 +162,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   bool _showResultSummary = false;
   bool _isSettlingRound = false;
   int _settledRoundNo = -1;
+  int _animatedRevealRoundNo = -1;
+
+  // Per-round bet ledger so round transitions or quick taps never drop or double-count bets
+  final Map<int, Map<String, int>> _roundBetsLedger = {};
 
   final Map<String, int> _myBets = {
     'blue': 0,
@@ -315,8 +319,8 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           : ['B', 'R', 'B', 'B', 'R', 'B', 'R', 'R', 'B', 'R'];
 
       final bool isNewRound = incomingRound != _roundNo;
-      final bool enteringReveal =
-          _phase != 'REVEAL' && incomingPhase == 'REVEAL';
+      final bool shouldTriggerReveal = incomingPhase == 'REVEAL' &&
+          _animatedRevealRoundNo != incomingRound;
 
       // Animate real human players' incoming bets on zones
       if (incomingPhase == 'BETTING' && !isNewRound) {
@@ -351,6 +355,9 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           DateTime.now()
               .add(Duration(seconds: incomingPhase == 'BETTING' ? 20 : 15));
 
+      final Map<String, int> ledgerForRound =
+          _roundBetsLedger[incomingRound] ?? {};
+
       setState(() {
         _roundNo = incomingRound;
         _phase = incomingPhase;
@@ -369,12 +376,14 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
         for (final k in _totalPoolBets.keys) {
           final int poolV = (incomingPools[k] as num?)?.toInt() ?? 0;
+          final int myLedgerV = ledgerForRound[k] ?? 0;
           if (isNewRound) {
-            _myBets[k] = 0;
-            _totalPoolBets[k] = poolV;
+            _myBets[k] = myLedgerV;
+            _totalPoolBets[k] = max(poolV, myLedgerV);
             _zoneChips[k]!.clear();
-          } else if (poolV >= (_totalPoolBets[k] ?? 0)) {
-            _totalPoolBets[k] = poolV;
+          } else {
+            _myBets[k] = myLedgerV;
+            _totalPoolBets[k] = max(max(poolV, _totalPoolBets[k] ?? 0), myLedgerV);
           }
         }
 
@@ -390,6 +399,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           _blueEval = null;
           _redEval = null;
           _flyingChips.clear();
+          _roundBetsLedger.removeWhere((r, _) => r < incomingRound - 2);
         }
       });
 
@@ -397,9 +407,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
         _flashBanner(isStart: true);
       }
 
-      if (enteringReveal &&
+      if (shouldTriggerReveal &&
           parsedBlue.length == 3 &&
           parsedRed.length == 3) {
+        _animatedRevealRoundNo = incomingRound;
         _runRevealSequence(
           blue: parsedBlue,
           red: parsedRed,
@@ -553,8 +564,8 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     });
   }
 
-  void _placeBet(String zone) {
-    if (_phase != 'BETTING') {
+  Future<void> _placeBet(String zone) async {
+    if (_phase != 'BETTING' || _secondsLeft <= 0) {
       _showToast("Round is revealing cards. Wait for next round!");
       return;
     }
@@ -565,23 +576,51 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       return;
     }
 
-    // 1. Instant 0ms local update (zero lag when tapping repeatedly)
+    final int activeRound = _roundNo;
+    final roundMap = _roundBetsLedger.putIfAbsent(activeRound, () => {});
+    roundMap[zone] = (roundMap[zone] ?? 0) + chipAmount;
+
     _playSound();
     _spawnChipFly(zone, chipAmount, fromOtherPlayer: false);
 
     setState(() {
       _userCoins -= chipAmount;
-      _myBets[zone] = (_myBets[zone] ?? 0) + chipAmount;
+      _myBets[zone] = roundMap[zone]!;
       _totalPoolBets[zone] = (_totalPoolBets[zone] ?? 0) + chipAmount;
     });
 
-    // 2. Sync to Firestore wallet & shared room pool in background
-    if (!widget.userUid.startsWith('guest_')) {
-      FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.userUid)
-          .update({'coins': FieldValue.increment(-chipAmount)}).catchError((_) {});
+    // Atomic wallet deduction in Firestore with rollback if insufficient/failed
+    if (!widget.userUid.startsWith('guest_') && widget.userUid.isNotEmpty) {
+      final userRef =
+          FirebaseFirestore.instance.collection('users').doc(widget.userUid);
+      try {
+        await FirebaseFirestore.instance.runTransaction((tx) async {
+          final userSnap = await tx.get(userRef);
+          final int serverCoins =
+              (userSnap.data()?['coins'] as num?)?.toInt() ?? 0;
+          if (serverCoins < chipAmount) {
+            throw StateError('INSUFFICIENT_SERVER_COINS');
+          }
+          tx.update(userRef, {'coins': serverCoins - chipAmount});
+        });
+      } catch (e) {
+        roundMap[zone] = max(0, (roundMap[zone] ?? 0) - chipAmount);
+        if (mounted) {
+          setState(() {
+            if (_roundNo == activeRound) {
+              _myBets[zone] = roundMap[zone]!;
+              _totalPoolBets[zone] =
+                  max(0, (_totalPoolBets[zone] ?? 0) - chipAmount);
+            }
+            if (e is StateError) {
+              _showToast("Insufficient coins! Recharge in Wallet.");
+            }
+          });
+        }
+        return;
+      }
     }
+
     FirebaseFirestore.instance.doc(_gameDocPath).set({
       'pools': {zone: FieldValue.increment(chipAmount)}
     }, SetOptions(merge: true)).catchError((_) {});
@@ -666,10 +705,12 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     if (winningHandEval.category == 5) winZones.add('pure_seq');
     if (winningHandEval.category == 6) winZones.add('set');
 
-    int totalBet = _myBets.values.fold<int>(0, (s, v) => s + v);
+    final Map<String, int> roundBets =
+        Map<String, int>.from(_roundBetsLedger[roundNo] ?? _myBets);
+    final int totalBet = roundBets.values.fold<int>(0, (s, v) => s + v);
     int payout = 0;
     for (final z in winZones) {
-      final int bet = _myBets[z] ?? 0;
+      final int bet = roundBets[z] ?? 0;
       if (bet > 0) {
         payout += (bet * (_multipliers[z] ?? 0)).round();
       }
@@ -693,12 +734,12 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     }
 
     await Future.delayed(const Duration(milliseconds: 550));
-    if (!mounted || _phase != 'REVEAL') return;
+    if (!mounted || _phase != 'REVEAL' || _roundNo != roundNo) return;
     setState(() => _revealedCardCount = 2);
     _playSound(heavy: true);
 
     await Future.delayed(const Duration(milliseconds: 550));
-    if (!mounted || _phase != 'REVEAL') return;
+    if (!mounted || _phase != 'REVEAL' || _roundNo != roundNo) return;
     setState(() => _revealedCardCount = 3);
     _playSound(heavy: true);
 
@@ -706,7 +747,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
     if (payout > 0 && _settledRoundNo != roundNo) {
       _settledRoundNo = roundNo;
-      if (!widget.userUid.startsWith('guest_')) {
+      if (!widget.userUid.startsWith('guest_') && widget.userUid.isNotEmpty) {
         await FirebaseFirestore.instance
             .collection('users')
             .doc(widget.userUid)
@@ -719,12 +760,28 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
         });
       }
 
-      // Record real winner in shared Top Winner list if they won
-      FirebaseFirestore.instance.doc(_gameDocPath).set({
-        'topWinners': FieldValue.arrayUnion([
-          {'name': widget.userName, 'win': payout}
-        ])
-      }, SetOptions(merge: true)).catchError((_) {});
+      // Update Top Winners cleanly (keep top 5 sorted by win amount)
+      final docRef = FirebaseFirestore.instance.doc(_gameDocPath);
+      FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(docRef);
+        if (!snap.exists) return;
+        final List rawWinners = (snap.data()?['topWinners'] as List?) ?? [];
+        final List<Map<String, dynamic>> updated = rawWinners
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .where((e) => e['uid'] != widget.userUid)
+            .toList();
+        updated.add({
+          'uid': widget.userUid,
+          'name': widget.userName,
+          'win': payout,
+        });
+        updated.sort(
+            (a, b) => ((b['win'] as num?) ?? 0).compareTo((a['win'] as num?) ?? 0));
+        if (updated.length > 5) {
+          updated.removeRange(5, updated.length);
+        }
+        tx.update(docRef, {'topWinners': updated});
+      }).catchError((_) {});
 
       if (payout >= 5000 && widget.roomId.isNotEmpty) {
         FirebaseFirestore.instance
@@ -742,8 +799,8 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       }
     }
 
-    await Future.delayed(const Duration(milliseconds: 3500));
-    if (!mounted || _phase != 'REVEAL') return;
+    await Future.delayed(const Duration(milliseconds: 2200));
+    if (!mounted || _phase != 'REVEAL' || _roundNo != roundNo) return;
     setState(() {
       _showResultSummary = true;
     });
@@ -1747,7 +1804,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                   ),
                 ),
 
-              // 6b. 'SHOW' Banner when cards reveal (matching video_1.mp4)
+              // 6b. 'SHOW' Banner when cards reveal
               if (_isShowBanner)
                 Positioned.fill(
                   child: IgnorePointer(
