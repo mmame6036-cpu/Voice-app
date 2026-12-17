@@ -61,6 +61,7 @@ class GiftDialog extends StatefulWidget {
   final String roomId;
   final dynamic activeUsers;
   final int userCoins;
+  final String senderName;
   final Function(int newCoins)? onCoinsUpdated;
 
   const GiftDialog({
@@ -68,6 +69,7 @@ class GiftDialog extends StatefulWidget {
     required this.roomId,
     required this.activeUsers,
     required this.userCoins,
+    this.senderName = "",
     this.onCoinsUpdated,
   });
 
@@ -82,6 +84,7 @@ class _GiftDialogState extends State<GiftDialog> {
   late int _coins;
   int _userNumericId = 0;
   bool _isSending = false;
+  String? _sendError;
   StreamSubscription? _walletSub;
 
   final Set<int> _selectedSeatIndices = {};
@@ -397,9 +400,13 @@ class _GiftDialogState extends State<GiftDialog> {
     }
 
     if (_isSending) return;
-    setState(() => _isSending = true);
+    setState(() {
+      _isSending = true;
+      _sendError = null;
+    });
     HapticFeedback.lightImpact();
 
+    bool popped = false;
     try {
       int wonCoins = 0;
       int maxMultiplier = 0;
@@ -447,17 +454,25 @@ class _GiftDialogState extends State<GiftDialog> {
       final int nowMs = DateTime.now().millisecondsSinceEpoch;
       final String burstId =
           "${user.uid}_${DateTime.now().microsecondsSinceEpoch}";
-      final String senderDisplayName =
-          (user.displayName ?? '').trim().isNotEmpty
+      String senderDisplayName = widget.senderName.trim().isNotEmpty
+          ? widget.senderName.trim()
+          : ((user.displayName ?? '').trim().isNotEmpty
               ? user.displayName!.trim()
-              : "VIP";
+              : "VIP");
 
-      // Atomic Transaction: verifies sender balance in Firestore BEFORE crediting recipients or room events!
+      // Atomic balance & points transaction (room doc kept outside tx to avoid heartbeat contention/hangs)
       int verifiedPostBalance = _coins + netDeduction;
       await db.runTransaction((tx) async {
         final senderSnap = await tx.get(senderRef);
         final senderData = senderSnap.data() ?? <String, dynamic>{};
         final int liveDbCoins = (senderData['coins'] as num?)?.toInt() ?? 0;
+
+        final String dbName = (senderData['name'] ?? senderData['nickname'] ?? '')
+            .toString()
+            .trim();
+        if (dbName.isNotEmpty) {
+          senderDisplayName = dbName;
+        }
 
         if (liveDbCoins < totalCost) {
           throw Exception("Insufficient coins balance!");
@@ -526,13 +541,16 @@ class _GiftDialogState extends State<GiftDialog> {
             SetOptions(merge: true),
           );
         });
+      }).timeout(const Duration(seconds: 12));
 
+      // Write room seatGifts + event in a separate non-blocking batch (prevents infinite spinner on room contention)
+      try {
+        final WriteBatch roomBatch = db.batch();
         final Map<String, dynamic> seatGiftIncrements = {};
         for (final sIndex in _selectedSeatIndices) {
           seatGiftIncrements['$sIndex'] = FieldValue.increment(fullSeatCost);
         }
-
-        tx.set(
+        roomBatch.set(
           roomRef,
           {
             if (seatGiftIncrements.isNotEmpty) 'seatGifts': seatGiftIncrements,
@@ -556,8 +574,7 @@ class _GiftDialogState extends State<GiftDialog> {
           },
           SetOptions(merge: true),
         );
-
-        tx.set(roomRef.collection('events').doc(burstId), {
+        roomBatch.set(roomRef.collection('events').doc(burstId), {
           'type': 'gift',
           'burstId': burstId,
           'senderId': user.uid,
@@ -577,7 +594,8 @@ class _GiftDialogState extends State<GiftDialog> {
           'ts': nowMs,
           'createdAt': FieldValue.serverTimestamp(),
         });
-      });
+        await roomBatch.commit().timeout(const Duration(seconds: 6));
+      } catch (_) {}
 
       if (wonCoins >= kMinWinSoundThreshold) {
         _playLuckyCoinSound();
@@ -586,6 +604,7 @@ class _GiftDialogState extends State<GiftDialog> {
       widget.onCoinsUpdated?.call(verifiedPostBalance);
 
       if (mounted) {
+        popped = true;
         Navigator.pop(
           context,
           GiftSendResult(
@@ -600,13 +619,22 @@ class _GiftDialogState extends State<GiftDialog> {
           ),
         );
       }
+    } on TimeoutException {
+      if (mounted) {
+        setState(() {
+          _sendError = "Network timeout — please check internet and retry.";
+        });
+      }
     } catch (e) {
       if (mounted) {
-        setState(() => _isSending = false);
         final msg = e.toString().replaceFirst('Exception: ', '');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
-        );
+        setState(() {
+          _sendError = msg;
+        });
+      }
+    } finally {
+      if (mounted && !popped) {
+        setState(() => _isSending = false);
       }
     }
   }
@@ -633,9 +661,9 @@ class _GiftDialogState extends State<GiftDialog> {
         borderRadius: BorderRadius.circular(10),
         child: Image.asset(
           gift.imageAsset,
-          width: 58,
-          height: 58,
-          fit: BoxFit.contain,
+          width: 56,
+          height: 56,
+          fit: BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (ctx, err, stack) => Center(
             child: Text(
@@ -841,17 +869,42 @@ class _GiftDialogState extends State<GiftDialog> {
               }),
             ),
           ),
-          Expanded(
-            child: GridView.builder(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-              itemCount: currentGifts.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 0.78,
+          if (_sendError != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.redAccent, width: 1),
               ),
+              child: Text(
+                _sendError!,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final int cols = constraints.maxWidth >= 560 ? 5 : 4;
+                return GridView.builder(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+                  itemCount: currentGifts.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 108,
+                  ),
               itemBuilder: (context, index) {
                 final gift = currentGifts[index];
                 final isSelected = _selectedGiftIndex == index;
@@ -923,6 +976,8 @@ class _GiftDialogState extends State<GiftDialog> {
                       ],
                     ),
                   ),
+                );
+              },
                 );
               },
             ),
