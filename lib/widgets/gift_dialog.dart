@@ -406,237 +406,257 @@ class _GiftDialogState extends State<GiftDialog> {
     });
     HapticFeedback.lightImpact();
 
-    bool popped = false;
-    try {
-      int wonCoins = 0;
-      int maxMultiplier = 0;
+    int wonCoins = 0;
+    int maxMultiplier = 0;
 
-      if (selectedGift.isLucky) {
-        final int totalUnits = sendMult * _selectedSeatIndices.length;
-        for (int i = 0; i < totalUnits; i++) {
-          final int mult = _calculateLuckyMultiplier();
-          if (mult > 0) {
-            maxMultiplier = max(maxMultiplier, mult);
-            wonCoins += selectedGift.price * mult;
+    if (selectedGift.isLucky) {
+      final int totalUnits = sendMult * _selectedSeatIndices.length;
+      for (int i = 0; i < totalUnits; i++) {
+        final int mult = _calculateLuckyMultiplier();
+        if (mult > 0) {
+          maxMultiplier = max(maxMultiplier, mult);
+          wonCoins += selectedGift.price * mult;
+        }
+      }
+    }
+
+    final int initialCoins = _coins;
+    final int netDeduction = -totalCost + wonCoins;
+    final int optimisticBalance = initialCoins + netDeduction;
+    final List<int> targetSeatsSnapshot = _selectedSeatIndices.toList();
+    final bool isAllSnapshot = _isAllSelected;
+    final String roomIdSnapshot = widget.roomId;
+    final String cycleKey = _getDailyResetCycleKey();
+
+    final double hostRate = selectedGift.pointRate;
+    final int fullSeatCost = selectedGift.price * sendMult;
+    final int pointsPerRecipient = max(1, (fullSeatCost * hostRate).round());
+
+    final Map<int, String> seatToRecipientUid = {};
+    for (final sIndex in targetSeatsSnapshot) {
+      String recipientUid = "";
+      for (final u in _userList) {
+        if (u is Map) {
+          final sIdx = (u['seatIndex'] as num?)?.toInt();
+          if (sIdx == sIndex) {
+            recipientUid =
+                (u['uid'] ?? u['userId'] ?? u['id'] ?? "").toString();
+            break;
           }
         }
       }
+      if (recipientUid.isEmpty) {
+        recipientUid = user.uid;
+      }
+      seatToRecipientUid[sIndex] = recipientUid;
+    }
 
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final String burstId =
+        "${user.uid}_${DateTime.now().microsecondsSinceEpoch}";
+    String senderDisplayName = widget.senderName.trim().isNotEmpty
+        ? widget.senderName.trim()
+        : ((user.displayName ?? '').trim().isNotEmpty
+            ? user.displayName!.trim()
+            : "VIP");
+
+    // Capture callbacks/messenger before closing the sheet so rollback/errors still work
+    final onCoinsUpdated = widget.onCoinsUpdated;
+    final rootMessenger = ScaffoldMessenger.maybeOf(context);
+
+    // 1. Instant UI feedback: update coins, play sound, and pop immediately (zero blocking wait)
+    if (wonCoins >= kMinWinSoundThreshold) {
+      _playLuckyCoinSound();
+    }
+    onCoinsUpdated?.call(optimisticBalance);
+
+    if (mounted) {
+      Navigator.pop(
+        context,
+        GiftSendResult(
+          gift: selectedGift,
+          targetSeatIndices: targetSeatsSnapshot,
+          isAll: isAllSnapshot,
+          multiplier: sendMult,
+          totalCost: totalCost,
+          wonCoins: wonCoins,
+          rawGiftCostPerSeat: fullSeatCost,
+          burstId: burstId,
+        ),
+      );
+    }
+
+    // 2. Commit Firestore balance & points transaction in the background (with rollback on error)
+    unawaited(() async {
       final db = FirebaseFirestore.instance;
       final senderRef = db.collection('users').doc(user.uid);
-      final roomRef = db.collection('rooms').doc(widget.roomId);
-      final int netDeduction = -totalCost + wonCoins;
-      final String cycleKey = _getDailyResetCycleKey();
+      final roomRef = db.collection('rooms').doc(roomIdSnapshot);
+      int verifiedPostBalance = optimisticBalance;
+      int? actualDbCoins;
 
-      final double hostRate = selectedGift.pointRate;
-      final int fullSeatCost = selectedGift.price * sendMult;
-      final int pointsPerRecipient = max(1, (fullSeatCost * hostRate).round());
+      try {
+        await db.runTransaction((tx) async {
+          final senderSnap = await tx.get(senderRef);
+          final senderData = senderSnap.data() ?? <String, dynamic>{};
+          final int liveDbCoins = (senderData['coins'] as num?)?.toInt() ?? 0;
+          actualDbCoins = liveDbCoins;
 
-      final Map<int, String> seatToRecipientUid = {};
-      for (final sIndex in _selectedSeatIndices) {
-        String recipientUid = "";
-        for (final u in _userList) {
-          if (u is Map) {
-            final sIdx = (u['seatIndex'] as num?)?.toInt();
-            if (sIdx == sIndex) {
-              recipientUid =
-                  (u['uid'] ?? u['userId'] ?? u['id'] ?? "").toString();
-              break;
+          final String dbName =
+              (senderData['name'] ?? senderData['nickname'] ?? '')
+                  .toString()
+                  .trim();
+          if (dbName.isNotEmpty) {
+            senderDisplayName = dbName;
+          }
+
+          if (liveDbCoins < totalCost) {
+            throw Exception("Insufficient coins balance!");
+          }
+
+          verifiedPostBalance = liveDbCoins + netDeduction;
+          final String storedDate =
+              (senderData['lastMicDate'] ?? senderData['micDateKey'] ?? '')
+                  .toString();
+
+          // Check if sender is also one of the selected recipients (e.g., when 'All' includes sender)
+          int selfRecipientCount = 0;
+          for (final rUid in seatToRecipientUid.values) {
+            if (rUid == user.uid) selfRecipientCount += 1;
+          }
+          final int selfPointsEarned = pointsPerRecipient * selfRecipientCount;
+
+          final Map<String, dynamic> senderUpdates = {
+            'coins': verifiedPostBalance,
+            'wealthExp': FieldValue.increment(totalCost),
+            'lastMicDate': cycleKey,
+            'micDateKey': cycleKey,
+            'todayGiftSentCoins': storedDate != cycleKey
+                ? totalCost
+                : FieldValue.increment(totalCost),
+            'dailyGiftSent': storedDate != cycleKey
+                ? totalCost
+                : FieldValue.increment(totalCost),
+          };
+
+          if (selfPointsEarned > 0) {
+            senderUpdates['points'] = FieldValue.increment(selfPointsEarned);
+            senderUpdates['receivedGiftPoints'] =
+                FieldValue.increment(selfPointsEarned);
+            senderUpdates['giftIncomeLast7Days'] =
+                FieldValue.increment(selfPointsEarned);
+            senderUpdates['charmExp'] = FieldValue.increment(selfPointsEarned);
+            senderUpdates['todayTaskPoints'] =
+                FieldValue.increment(selfPointsEarned);
+            senderUpdates['weekTaskPoints'] =
+                FieldValue.increment(selfPointsEarned);
+          }
+
+          tx.set(senderRef, senderUpdates, SetOptions(merge: true));
+
+          // Credit all other recipients atomically in the same transaction
+          final Map<String, int> otherRecipientPoints = {};
+          seatToRecipientUid.forEach((_, rUid) {
+            if (rUid.isNotEmpty && rUid != user.uid) {
+              otherRecipientPoints[rUid] =
+                  (otherRecipientPoints[rUid] ?? 0) + pointsPerRecipient;
             }
+          });
+
+          otherRecipientPoints.forEach((rUid, ptsGain) {
+            tx.set(
+              db.collection('users').doc(rUid),
+              {
+                'points': FieldValue.increment(ptsGain),
+                'receivedGiftPoints': FieldValue.increment(ptsGain),
+                'giftIncomeLast7Days': FieldValue.increment(ptsGain),
+                'charmExp': FieldValue.increment(ptsGain),
+                'todayTaskPoints': FieldValue.increment(ptsGain),
+                'weekTaskPoints': FieldValue.increment(ptsGain),
+              },
+              SetOptions(merge: true),
+            );
+          });
+        }).timeout(const Duration(seconds: 12));
+
+        onCoinsUpdated?.call(verifiedPostBalance);
+
+        // 3. Write room seatGifts + event only after balance transaction succeeds
+        try {
+          final WriteBatch roomBatch = db.batch();
+          final Map<String, dynamic> seatGiftIncrements = {};
+          for (final sIndex in targetSeatsSnapshot) {
+            seatGiftIncrements['$sIndex'] = FieldValue.increment(fullSeatCost);
           }
-        }
-        if (recipientUid.isEmpty) {
-          recipientUid = user.uid;
-        }
-        seatToRecipientUid[sIndex] = recipientUid;
-      }
-
-      final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      final String burstId =
-          "${user.uid}_${DateTime.now().microsecondsSinceEpoch}";
-      String senderDisplayName = widget.senderName.trim().isNotEmpty
-          ? widget.senderName.trim()
-          : ((user.displayName ?? '').trim().isNotEmpty
-              ? user.displayName!.trim()
-              : "VIP");
-
-      // Atomic balance & points transaction (room doc kept outside tx to avoid heartbeat contention/hangs)
-      int verifiedPostBalance = _coins + netDeduction;
-      await db.runTransaction((tx) async {
-        final senderSnap = await tx.get(senderRef);
-        final senderData = senderSnap.data() ?? <String, dynamic>{};
-        final int liveDbCoins = (senderData['coins'] as num?)?.toInt() ?? 0;
-
-        final String dbName = (senderData['name'] ?? senderData['nickname'] ?? '')
-            .toString()
-            .trim();
-        if (dbName.isNotEmpty) {
-          senderDisplayName = dbName;
-        }
-
-        if (liveDbCoins < totalCost) {
-          throw Exception("Insufficient coins balance!");
-        }
-
-        verifiedPostBalance = liveDbCoins + netDeduction;
-        final String storedDate =
-            (senderData['lastMicDate'] ?? senderData['micDateKey'] ?? '')
-                .toString();
-
-        // Check if sender is also one of the selected recipients (e.g., when 'All' includes sender)
-        int selfRecipientCount = 0;
-        for (final rUid in seatToRecipientUid.values) {
-          if (rUid == user.uid) selfRecipientCount += 1;
-        }
-        final int selfPointsEarned = pointsPerRecipient * selfRecipientCount;
-
-        final Map<String, dynamic> senderUpdates = {
-          'coins': verifiedPostBalance,
-          'wealthExp': FieldValue.increment(totalCost),
-          'lastMicDate': cycleKey,
-          'micDateKey': cycleKey,
-          'todayGiftSentCoins': storedDate != cycleKey
-              ? totalCost
-              : FieldValue.increment(totalCost),
-          'dailyGiftSent': storedDate != cycleKey
-              ? totalCost
-              : FieldValue.increment(totalCost),
-        };
-
-        if (selfPointsEarned > 0) {
-          senderUpdates['points'] = FieldValue.increment(selfPointsEarned);
-          senderUpdates['receivedGiftPoints'] =
-              FieldValue.increment(selfPointsEarned);
-          senderUpdates['giftIncomeLast7Days'] =
-              FieldValue.increment(selfPointsEarned);
-          senderUpdates['charmExp'] = FieldValue.increment(selfPointsEarned);
-          senderUpdates['todayTaskPoints'] =
-              FieldValue.increment(selfPointsEarned);
-          senderUpdates['weekTaskPoints'] =
-              FieldValue.increment(selfPointsEarned);
-        }
-
-        tx.set(senderRef, senderUpdates, SetOptions(merge: true));
-
-        // Credit all other recipients atomically in the same transaction
-        final Map<String, int> otherRecipientPoints = {};
-        seatToRecipientUid.forEach((_, rUid) {
-          if (rUid.isNotEmpty && rUid != user.uid) {
-            otherRecipientPoints[rUid] =
-                (otherRecipientPoints[rUid] ?? 0) + pointsPerRecipient;
-          }
-        });
-
-        otherRecipientPoints.forEach((rUid, ptsGain) {
-          tx.set(
-            db.collection('users').doc(rUid),
+          roomBatch.set(
+            roomRef,
             {
-              'points': FieldValue.increment(ptsGain),
-              'receivedGiftPoints': FieldValue.increment(ptsGain),
-              'giftIncomeLast7Days': FieldValue.increment(ptsGain),
-              'charmExp': FieldValue.increment(ptsGain),
-              'todayTaskPoints': FieldValue.increment(ptsGain),
-              'weekTaskPoints': FieldValue.increment(ptsGain),
+              if (seatGiftIncrements.isNotEmpty)
+                'seatGifts': seatGiftIncrements,
+              'lastGiftBurst': {
+                'burstId': burstId,
+                'senderId': user.uid,
+                'senderName': senderDisplayName,
+                'giftId': selectedGift.id,
+                'giftName': selectedGift.name,
+                'giftIcon': selectedGift.icon,
+                'imageAsset': selectedGift.playAsset,
+                'thumbAsset': selectedGift.imageAsset,
+                'multiplier': sendMult,
+                'seats': targetSeatsSnapshot,
+                'totalCost': totalCost,
+                'isLucky': selectedGift.isLucky,
+                'wonCoins': wonCoins,
+                'luckyMultiplier': maxMultiplier,
+                'ts': nowMs,
+              },
             },
             SetOptions(merge: true),
           );
-        });
-      }).timeout(const Duration(seconds: 12));
-
-      // Write room seatGifts + event in a separate non-blocking batch (prevents infinite spinner on room contention)
-      try {
-        final WriteBatch roomBatch = db.batch();
-        final Map<String, dynamic> seatGiftIncrements = {};
-        for (final sIndex in _selectedSeatIndices) {
-          seatGiftIncrements['$sIndex'] = FieldValue.increment(fullSeatCost);
-        }
-        roomBatch.set(
-          roomRef,
-          {
-            if (seatGiftIncrements.isNotEmpty) 'seatGifts': seatGiftIncrements,
-            'lastGiftBurst': {
-              'burstId': burstId,
-              'senderId': user.uid,
-              'senderName': senderDisplayName,
-              'giftId': selectedGift.id,
-              'giftName': selectedGift.name,
-              'giftIcon': selectedGift.icon,
-              'imageAsset': selectedGift.playAsset,
-              'thumbAsset': selectedGift.imageAsset,
-              'multiplier': sendMult,
-              'seats': _selectedSeatIndices.toList(),
-              'totalCost': totalCost,
-              'isLucky': selectedGift.isLucky,
-              'wonCoins': wonCoins,
-              'luckyMultiplier': maxMultiplier,
-              'ts': nowMs,
-            },
-          },
-          SetOptions(merge: true),
-        );
-        roomBatch.set(roomRef.collection('events').doc(burstId), {
-          'type': 'gift',
-          'burstId': burstId,
-          'senderId': user.uid,
-          'senderName': senderDisplayName,
-          'giftId': selectedGift.id,
-          'giftName': selectedGift.name,
-          'giftIcon': selectedGift.icon,
-          'imageAsset': selectedGift.playAsset,
-          'thumbAsset': selectedGift.imageAsset,
-          'multiplier': sendMult,
-          'seats': _selectedSeatIndices.toList(),
-          'totalCost': totalCost,
-          'pointsAwarded': pointsPerRecipient * _selectedSeatIndices.length,
-          'isLucky': selectedGift.isLucky,
-          'wonCoins': wonCoins,
-          'luckyMultiplier': maxMultiplier,
-          'ts': nowMs,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        await roomBatch.commit().timeout(const Duration(seconds: 6));
-      } catch (_) {}
-
-      if (wonCoins >= kMinWinSoundThreshold) {
-        _playLuckyCoinSound();
-      }
-
-      widget.onCoinsUpdated?.call(verifiedPostBalance);
-
-      if (mounted) {
-        popped = true;
-        Navigator.pop(
-          context,
-          GiftSendResult(
-            gift: selectedGift,
-            targetSeatIndices: _selectedSeatIndices.toList(),
-            isAll: _isAllSelected,
-            multiplier: sendMult,
-            totalCost: totalCost,
-            wonCoins: wonCoins,
-            rawGiftCostPerSeat: fullSeatCost,
-            burstId: burstId,
-          ),
-        );
-      }
-    } on TimeoutException {
-      if (mounted) {
-        setState(() {
-          _sendError = "Network timeout — please check internet and retry.";
-        });
-      }
-    } catch (e) {
-      if (mounted) {
+          roomBatch.set(roomRef.collection('events').doc(burstId), {
+            'type': 'gift',
+            'burstId': burstId,
+            'senderId': user.uid,
+            'senderName': senderDisplayName,
+            'giftId': selectedGift.id,
+            'giftName': selectedGift.name,
+            'giftIcon': selectedGift.icon,
+            'imageAsset': selectedGift.playAsset,
+            'thumbAsset': selectedGift.imageAsset,
+            'multiplier': sendMult,
+            'seats': targetSeatsSnapshot,
+            'totalCost': totalCost,
+            'pointsAwarded': pointsPerRecipient * targetSeatsSnapshot.length,
+            'isLucky': selectedGift.isLucky,
+            'wonCoins': wonCoins,
+            'luckyMultiplier': maxMultiplier,
+            'ts': nowMs,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+          await roomBatch.commit().timeout(const Duration(seconds: 8));
+        } catch (_) {}
+      } on TimeoutException {
+        onCoinsUpdated?.call(actualDbCoins ?? initialCoins);
+        try {
+          rootMessenger?.showSnackBar(
+            const SnackBar(
+              content: Text("Gift failed: Network timeout — coins restored."),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        } catch (_) {}
+      } catch (e) {
+        onCoinsUpdated?.call(actualDbCoins ?? initialCoins);
         final msg = e.toString().replaceFirst('Exception: ', '');
-        setState(() {
-          _sendError = msg;
-        });
+        try {
+          rootMessenger?.showSnackBar(
+            SnackBar(
+              content: Text("Gift failed: $msg"),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        } catch (_) {}
       }
-    } finally {
-      if (mounted && !popped) {
-        setState(() => _isSending = false);
-      }
-    }
+    }());
   }
 
   String _getCategoryName(GiftCategory cat) {
