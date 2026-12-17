@@ -1,74 +1,155 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>NILE Live Admin</title>
+<title>NILE Live — Super Admin Dashboard</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
-body{background:#F5EFEB;color:#1A1A1A;padding-bottom:36px}
-.top{background:#3E2723;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}
+body{background:#F5EFEB;color:#1A1A1A;padding-bottom:44px}
+.top{background:#3E2723;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:20}
 .top h1{font-size:17px;color:#D49B42}
-.b{padding:6px 11px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0}
-.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}
-.wrap{max-width:1060px;margin:16px auto;padding:0 12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px}
+.top-sub{font-size:11px;color:#EFE6DE}
+.b{padding:6px 11px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0;transition:opacity 0.15s}
+.b:hover{opacity:0.9}
+.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}.tl{background:#0F766E;color:#fff}
+.wrap{max-width:1180px;margin:16px auto;padding:0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
 .stat{background:#fff;padding:12px;border-radius:12px;border:1px solid #E2D6C5}
-.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
-.tab{padding:8px 13px;border-radius:16px;background:#E8DFD8;font-weight:bold;font-size:12px;cursor:pointer;white-space:nowrap}
+.stat small{color:#6B5B4E;font-size:11px;display:block}
+.stat h3{margin-top:4px;font-size:17px}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.tab{padding:8px 13px;border-radius:16px;background:#E8DFD8;font-weight:bold;font-size:12px;cursor:pointer;white-space:nowrap;user-select:none}
 .tab.on{background:#3E2723;color:#fff}
 .card{background:#fff;border-radius:14px;border:1px solid #E2D6C5;padding:14px;margin-bottom:14px;overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
-th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-align:top}
-.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
-.row input{padding:8px 10px;border-radius:8px;border:1px solid #DDD4C2;font-size:12.5px;flex:1;min-width:120px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #EFE6DE;vertical-align:top}
+th{background:#FAF5F0;color:#3E2723;font-weight:bold}
+.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.row input,.row select{padding:8px 10px;border-radius:8px;border:1px solid #DDD4C2;font-size:12.5px;flex:1;min-width:120px;background:#fff}
 .badge{display:inline-block;padding:2px 6px;border-radius:6px;font-size:10px;font-weight:bold;background:#E3F8F1;color:#107C41;margin-left:4px}
+.badge-g{background:#FEF3C7;color:#B45309}
+.badge-b{background:#DBEAFE;color:#1D4ED8}
 .badge-r{background:#FEE2E2;color:#B91C1C}
 .proof-img{max-width:96px;max-height:72px;border-radius:6px;border:1px solid #DDD4C2;cursor:pointer;display:block;margin-top:4px}
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:99;justify-content:center;align-items:center;padding:16px}
 .modal-bg.open{display:flex}
 .modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
 .modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
+.detail-box{background:#FAF5F0;border:1px solid #E2D6C5;border-radius:10px;padding:10px;margin-top:8px;font-size:12px;line-height:1.5}
 </style>
 </head>
 <body>
 <div class="top">
-  <h1>NILE Live Admin</h1>
-  <button class="b y" onclick="loadAll()">Refresh</button>
+  <div>
+    <h1>NILE Live Super Admin</h1>
+    <div class="top-sub" id="lastSync">Ready • Host / Agent / Host Center / App Activity Monitor</div>
+  </div>
+  <div>
+    <button class="b y" onclick="loadAll()">Refresh All</button>
+  </div>
 </div>
+
 <div class="wrap">
   <p id="msg" style="color:#D32F2F;font-size:13px;font-weight:bold;margin-bottom:10px"></p>
+
   <div class="grid">
     <div class="stat"><small>Revenue</small><h3 style="color:#107C41" id="s1">$0</h3></div>
     <div class="stat"><small>User Coins</small><h3 id="s2">0</h3></div>
     <div class="stat"><small>Unpaid Pts</small><h3 style="color:#D49B42" id="s3">0</h3></div>
-    <div class="stat"><small>Users/Agencies</small><h3 id="s4">0 / 0</h3></div>
+    <div class="stat"><small>Users / Agencies</small><h3 id="s4">0 / 0</h3></div>
+    <div class="stat"><small>Orders / Withdrawals</small><h3 style="color:#1D4ED8" id="s5">0 / 0</h3></div>
+    <div class="stat"><small>App Activity Logs</small><h3 style="color:#6D28D9" id="s6">0</h3></div>
   </div>
+
   <div class="tabs">
     <div class="tab on" onclick="tab('ord',this)">1. Orders</div>
     <div class="tab" onclick="tab('wdr',this)">2. Withdrawals</div>
-    <div class="tab" onclick="tab('usr',this)">3. Users</div>
-    <div class="tab" onclick="tab('agn',this)">4. Agencies</div>
+    <div class="tab" onclick="tab('usr',this)">3. Users & Levels</div>
+    <div class="tab" onclick="tab('agn',this)">4. Host Center / Agencies</div>
+    <div class="tab" onclick="tab('act',this)">5. All App Activity & Work</div>
   </div>
+
+  <!-- TAB 1: ORDERS -->
   <div id="p-ord">
-    <div class="card"><b>User Orders & Payment Proofs</b><table><thead><tr><th>Ref</th><th>ID</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead><tbody id="tb1"></tbody></table></div>
-    <div class="card"><b>Seller Orders & Payment Proofs</b><table><thead><tr><th>Ref</th><th>Seller</th><th>Method</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead><tbody id="tb2"></tbody></table></div>
+    <div class="card">
+      <b>User Orders & Payment Proofs</b>
+      <table>
+        <thead><tr><th>Ref</th><th>ID</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="tb1"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <b>Seller Orders & Payment Proofs</b>
+      <table>
+        <thead><tr><th>Ref</th><th>Seller</th><th>Method</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="tb2"></tbody>
+      </table>
+    </div>
   </div>
+
+  <!-- TAB 2: WITHDRAWALS -->
   <div id="p-wdr" style="display:none">
-    <div class="card"><b>Withdrawals</b><table><thead><tr><th>User</th><th>Method</th><th>Account</th><th>Pts</th><th>USD</th><th>Status</th><th>Action</th></tr></thead><tbody id="tb3"></tbody></table></div>
+    <div class="card">
+      <b>Withdrawals</b>
+      <table>
+        <thead><tr><th>User</th><th>Method</th><th>Account</th><th>Pts</th><th>USD</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="tb3"></tbody>
+      </table>
+    </div>
   </div>
+
+  <!-- TAB 3: USERS, HOST LEVEL & AGENT LEVEL -->
   <div id="p-usr" style="display:none">
-    <div class="card"><b>Users & Hosts</b><div class="row"><input id="qUsr" placeholder="Search ID or Name..." oninput="drawUsers()"/></div><table><thead><tr><th>Name</th><th>ID</th><th>Coins</th><th>Pts</th><th>Face</th><th>Status</th><th>Controls</th></tr></thead><tbody id="tb4"></tbody></table></div>
+    <div class="card">
+      <b>Users, Hosts & Sellers — Level & Work Inspector</b>
+      <div class="row">
+        <input id="qUsr" placeholder="Search ID, Name, or UID..." oninput="drawUsers()"/>
+        <select id="fRole" onchange="drawUsers()">
+          <option value="ALL">All Roles</option>
+          <option value="HOST">Hosts Only</option>
+          <option value="AGENT">Agents / Sellers</option>
+          <option value="BANNED">Banned Users</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Name & Badges</th>
+            <th>ID / UID</th>
+            <th>Coins / Pts</th>
+            <th>Host Lv / Agent Lv</th>
+            <th>Face</th>
+            <th>Status</th>
+            <th>Controls (Level Up/Down, Work, Ban)</th>
+          </tr>
+        </thead>
+        <tbody id="tb4"></tbody>
+      </table>
+      <div id="userWorkInspector" class="detail-box" style="display:none"></div>
+    </div>
   </div>
+
+  <!-- TAB 4: HOST CENTER / AGENCIES -->
   <div id="p-agn" style="display:none">
     <div class="card" id="pend-card" style="display:none;border:1.5px solid #D49B42">
-      <b style="color:#B45309">Pending Agency Requests (Approve / Reject)</b>
+      <b style="color:#B45309">Pending Host Center / Agency Requests (Approve / Reject)</b>
       <table>
         <thead><tr><th>ID</th><th>Agency Name</th><th>Owner</th><th>Phone / Country</th><th>Action</th></tr></thead>
         <tbody id="tb-pend"></tbody>
       </table>
     </div>
-    <div class="card"><b>Create Agency</b><div class="row"><input id="aId" placeholder="Agency ID"/><input id="aName" placeholder="Name"/><input id="aOwn" type="number" placeholder="Owner ID"/><button class="b g" onclick="mkAgn()">Create</button></div></div>
+
+    <div class="card">
+      <b>Create Host Center / Agency</b>
+      <div class="row">
+        <input id="aId" placeholder="Agency ID"/>
+        <input id="aName" placeholder="Agency / Host Center Name"/>
+        <input id="aOwn" type="number" placeholder="Owner Numeric ID"/>
+        <button class="b g" onclick="mkAgn()">Create</button>
+      </div>
+    </div>
+
     <div class="card" style="border:1.5px solid #6D28D9">
       <b style="color:#6D28D9">Transfer Agency Ownership (ኤጀንሲ ማዛወሪያ)</b>
       <div class="row">
@@ -77,7 +158,54 @@ th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-a
         <button class="b pu" onclick="xferAgnForm()">Transfer Agency</button>
       </div>
     </div>
-    <div class="card"><b>Active Agencies</b><table><thead><tr><th>ID</th><th>Name</th><th>Owner</th><th>Hosts</th><th>Withdrawn</th><th>Action</th></tr></thead><tbody id="tb5"></tbody></table></div>
+
+    <div class="card">
+      <b>Active Host Centers / Agencies (Level Up / Down, Commission & Status)</b>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name & Center Lv</th>
+            <th>Owner</th>
+            <th>Hosts</th>
+            <th>Withdrawn / Comm</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tb5"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 5: ALL APP ACTIVITY & WORK MONITOR -->
+  <div id="p-act" style="display:none">
+    <div class="card">
+      <b>All App Activity & Work Monitor (Transfers, Exchanges, Rooms, Games)</b>
+      <div class="row">
+        <input id="qAct" placeholder="Filter activity by ID, name, type, or room..." oninput="drawActivity()"/>
+        <select id="fActType" onchange="drawActivity()">
+          <option value="ALL">All Activities</option>
+          <option value="TRANSFER">Coin / Point Transfers</option>
+          <option value="EXCHANGE">Point Exchanges</option>
+          <option value="ORDER">Recharge Orders</option>
+          <option value="WITHDRAW">Withdrawals</option>
+          <option value="GAME">Games & Mini-Games</option>
+          <option value="ROOM">Voice Rooms & Host Work</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>Actor / User</th>
+            <th>Target / Details</th>
+            <th>Amount / Value</th>
+            <th>Time / Status</th>
+          </tr>
+        </thead>
+        <tbody id="tb-act"></tbody>
+      </table>
+    </div>
   </div>
 </div>
 
@@ -89,27 +217,107 @@ th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-a
 </div>
 
 <script>
-var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[]};
+var DATA={
+  stats:{},
+  userOrders:[],
+  sellerOrders:[],
+  withdrawals:[],
+  users:[],
+  agencies:[],
+  activities:[],
+  transfers:[],
+  exchanges:[],
+  rooms:[],
+  games:[]
+};
+
 function sv(v,d){if(v===undefined)return d;if(v===null)return d;if(v==='')return d;return String(v);}
 function nv(v){var n=Number(sv(v,'0'));if(isNaN(n))return 0;return n;}
 function g(id){return document.getElementById(id);}
-function cleanTxt(s){return sv(s,'').replace(/['"]/g,'');}
+function cleanTxt(s){return sv(s,'').replace(/['"\]/g,'');}
+function escHtml(s){return sv(s,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function openImgModal(src){if(!src)return;g('modalImg').src=src;g('imgModal').classList.add('open');}
 function closeImgModal(){g('imgModal').classList.remove('open');g('modalImg').src='';}
 
 function tab(id,el){
-  var ts=document.querySelectorAll('.tab');for(var i=0;i<ts.length;i++){ts[i].classList.remove('on');}el.classList.add('on');
-  var ps=['ord','wdr','usr','agn'];for(var j=0;j<ps.length;j++){g('p-'+ps[j]).style.display='none';}g('p-'+id).style.display='block';
+  var ts=document.querySelectorAll('.tab');
+  for(var i=0;i<ts.length;i++){ts[i].classList.remove('on');}
+  if(el)el.classList.add('on');
+  var ps=['ord','wdr','usr','agn','act'];
+  for(var j=0;j<ps.length;j++){if(g('p-'+ps[j]))g('p-'+ps[j]).style.display='none';}
+  if(g('p-'+id))g('p-'+id).style.display='block';
+}
+
+function normalizeData(raw){
+  var d=raw||{};
+  var st=d.stats||{};
+  var uOrders=Array.isArray(d.userOrders)?d.userOrders:[];
+  var sOrders=Array.isArray(d.sellerOrders)?d.sellerOrders:[];
+  var wdrs=Array.isArray(d.withdrawals)?d.withdrawals:[];
+  var usrs=Array.isArray(d.users)?d.users:[];
+  var agns=Array.isArray(d.agencies)?d.agencies:[];
+  var acts=Array.isArray(d.activities)?d.activities:[];
+  var trs=Array.isArray(d.transfers)?d.transfers:[];
+  var exs=Array.isArray(d.exchanges)?d.exchanges:[];
+  var rms=Array.isArray(d.rooms)?d.rooms:[];
+  var gms=Array.isArray(d.games)?d.games:[];
+
+  // Merge any extra activity collections if server provides them separately
+  if(acts.length===0){
+    trs.forEach(function(t){
+      acts.push({cat:'TRANSFER',actor:sv(t.senderName,sv(t.sellerName,sv(t.userNumericId,'-'))),target:sv(t.receiverName,sv(t.receiverId,'-')),val:sv(t.coins,sv(t.points,'0')),status:sv(t.salesMethod,'TRANSFER'),time:sv(t.timestamp,sv(t.createdAt,''))});
+    });
+    exs.forEach(function(e){
+      acts.push({cat:'EXCHANGE',actor:sv(e.userName,sv(e.userNumericId,sv(e.uid,'-'))),target:'Points -> Coins',val:sv(e.coinsAdded,sv(e.coins,'0'))+' Coins (-'+nv(e.pointsDeducted||e.points)+' Pts)',status:sv(e.rate,'EXCHANGED'),time:sv(e.timestamp,sv(e.createdAt,''))});
+    });
+    uOrders.forEach(function(o){
+      acts.push({cat:'ORDER',actor:'User ID '+sv(o.numericId,sv(o.uid,'-')),target:'Ref '+sv(o.orderRef,'-'),val:'+'+nv(o.coins)+' Coins ($'+nv(o.usdAmount)+')',status:sv(o.status,'PENDING'),time:sv(o.timestamp,sv(o.createdAt,''))});
+    });
+    sOrders.forEach(function(o){
+      acts.push({cat:'ORDER',actor:'Seller '+sv(o.sellerName,sv(o.sellerNumericId,'-')),target:sv(o.paymentMethod,'Binance'),val:'+'+nv(o.coins)+' Coins ($'+nv(o.usdAmount)+')',status:sv(o.status,'PENDING'),time:sv(o.timestamp,sv(o.createdAt,''))});
+    });
+    wdrs.forEach(function(w){
+      acts.push({cat:'WITHDRAW',actor:sv(w.userName,sv(w.userNumericId,'Host')),target:sv(w.method,'')+' / '+sv(w.account,''),val:nv(w.points)+' Pts ($'+nv(w.usdAmount)+')',status:sv(w.status,'PENDING'),time:sv(w.timestamp,sv(w.createdAt,''))});
+    });
+    rms.forEach(function(r){
+      acts.push({cat:'ROOM',actor:sv(r.ownerName,sv(r.hostName,sv(r.roomId,'Room'))),target:'Room '+sv(r.title,sv(r.roomId,'-')),val:'Seats/Mic/Work',status:sv(r.status,'ACTIVE'),time:sv(r.updatedAt,sv(r.createdAt,''))});
+    });
+    gms.forEach(function(gm){
+      acts.push({cat:'GAME',actor:sv(gm.userName,sv(gm.uid,'Player')),target:sv(gm.gameTitle,sv(gm.gameId,'Game')),val:sv(gm.mult,sv(gm.wonAmount,'0')),status:'PLAYED',time:sv(gm.createdAt,sv(gm.timestamp,''))});
+    });
+  }
+
+  return {
+    stats:st,
+    userOrders:uOrders,
+    sellerOrders:sOrders,
+    withdrawals:wdrs,
+    users:usrs,
+    agencies:agns,
+    activities:acts,
+    transfers:trs,
+    exchanges:exs,
+    rooms:rms,
+    games:gms
+  };
 }
 
 async function loadAll(){
   var m=g('msg');m.innerText='Loading data...';
   try{
-    var r=await fetch('/api/admin/overview');var d=await r.json();
-    if(!r.ok){m.innerText=sv(d.error,'Load failed');return;}
-    m.innerText='';DATA=d;
-    g('s1').innerText='$'+nv(d.stats.totalRevenueUsd);g('s2').innerText=nv(d.stats.totalUserCoins);
-    g('s3').innerText=nv(d.stats.totalUnpaidPoints);g('s4').innerText=nv(d.stats.totalUsers)+' / '+nv(d.stats.totalAgencies);
+    var r=await fetch('/api/admin/overview');
+    var raw=await r.json();
+    if(!r.ok){m.innerText=sv(raw.error,'Load failed');return;}
+    m.innerText='';
+    DATA=normalizeData(raw);
+    var st=DATA.stats;
+    g('s1').innerText='$'+nv(st.totalRevenueUsd);
+    g('s2').innerText=nv(st.totalUserCoins);
+    g('s3').innerText=nv(st.totalUnpaidPoints);
+    g('s4').innerText=nv(st.totalUsers||DATA.users.length)+' / '+nv(st.totalAgencies||DATA.agencies.length);
+    g('s5').innerText=(DATA.userOrders.length+DATA.sellerOrders.length)+' / '+DATA.withdrawals.length;
+    g('s6').innerText=DATA.activities.length;
+    g('lastSync').innerText='Synced: '+new Date().toLocaleTimeString()+' • Full Activity & Level Controls Active';
     drawAll();
   }catch(e){m.innerText='Error: '+e.message;}
 }
@@ -117,11 +325,34 @@ async function loadAll(){
 function renderProofCell(o){
   var tx=sv(o.binanceTxId,sv(o.transactionId,'-'));
   var shot=sv(o.proofScreenshot,sv(o.screenshotUrl,''));
-  var html='<div><small>Tx: '+tx+'</small></div>';
+  var html='<div><small>Tx: '+escHtml(tx)+'</small></div>';
   if(shot.indexOf('data:image')===0||shot.indexOf('http')===0){
-    html+='<img class="proof-img" src="'+shot+'" onclick="openImgModal(''+cleanTxt(shot)+'')"/>';
+    var safeSrc=encodeURI(shot);
+    html+='<img class="proof-img" src="'+safeSrc+'" onclick="openImgModal(''+cleanTxt(safeSrc)+'')"/>';
   }
   return html;
+}
+
+function getHostLevel(u){
+  var lv=nv(u.hostLevel||u.hostLv||u.level||1);
+  return lv>0?lv:1;
+}
+
+function getAgentLevel(u){
+  var lv=nv(u.agentLevel||u.sellerLevelNum||0);
+  if(lv>0)return lv;
+  var txt=sv(u.sellerLevel,'').toLowerCase();
+  if(txt.indexOf('senior')!==-1)return 3;
+  if(txt.indexOf('standard')!==-1)return 2;
+  if(u.isAgent||u.isCoinSeller)return 1;
+  return 0;
+}
+
+function formatAgentLevelLabel(lv){
+  if(lv>=3)return 'Lv'+lv+' (Senior)';
+  if(lv===2)return 'Lv2 (Standard)';
+  if(lv===1)return 'Lv1 (Beginner)';
+  return 'Lv0 (None)';
 }
 
 function drawAll(){
@@ -131,7 +362,7 @@ function drawAll(){
     if(st==='PENDING'||st==='PROOF_SUBMITTED'){
       a='<button class="b g" onclick="act('/api/admin/user-order',''+cleanTxt(o.orderRef)+'','APPROVE')">Approve</button> <button class="b r" onclick="act('/api/admin/user-order',''+cleanTxt(o.orderRef)+'','REJECT')">Reject</button>';
     }
-    return '<tr><td>'+sv(o.orderRef,'-')+'</td><td>'+sv(o.numericId,'-')+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
+    return '<tr><td>'+escHtml(sv(o.orderRef,'-'))+'</td><td>'+escHtml(sv(o.numericId,'-'))+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+escHtml(st)+'</td><td>'+a+'</td></tr>';
   }).join('');
 
   g('tb2').innerHTML=DATA.sellerOrders.map(function(o){
@@ -140,7 +371,7 @@ function drawAll(){
     if(st==='PENDING'||st==='PROOF_SUBMITTED'){
       a='<button class="b g" onclick="act('/api/admin/seller-order',''+cleanTxt(o.orderRef)+'','APPROVE')">Approve</button> <button class="b r" onclick="act('/api/admin/seller-order',''+cleanTxt(o.orderRef)+'','REJECT')">Reject</button>';
     }
-    return '<tr><td>'+sv(o.orderRef,'-')+'</td><td>'+sv(o.sellerName,'-')+'</td><td>'+sv(o.paymentMethod,'-')+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
+    return '<tr><td>'+escHtml(sv(o.orderRef,'-'))+'</td><td>'+escHtml(sv(o.sellerName,'-'))+'</td><td>'+escHtml(sv(o.paymentMethod,'-'))+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+escHtml(st)+'</td><td>'+a+'</td></tr>';
   }).join('');
 
   g('tb3').innerHTML=DATA.withdrawals.map(function(x){
@@ -149,11 +380,12 @@ function drawAll(){
     if(st==='PENDING'){
       a='<button class="b g" onclick="wdr(''+cleanTxt(x.id)+'','PAID')">Paid</button> <button class="b r" onclick="wdr(''+cleanTxt(x.id)+'','REJECT')">Reject</button>';
     }
-    return '<tr><td>'+sv(x.userName,'Host')+'</td><td>'+sv(x.method,'')+'</td><td>'+sv(x.account,'')+'</td><td>'+nv(x.points)+'</td><td>$'+nv(x.usdAmount)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
+    return '<tr><td>'+escHtml(sv(x.userName,'Host'))+'</td><td>'+escHtml(sv(x.method,''))+'</td><td>'+escHtml(sv(x.account,''))+'</td><td>'+nv(x.points)+'</td><td>$'+nv(x.usdAmount)+'</td><td>'+escHtml(st)+'</td><td>'+a+'</td></tr>';
   }).join('');
 
   drawUsers();
   drawAgencies();
+  drawActivity();
 }
 
 function drawAgencies(){
@@ -169,7 +401,7 @@ function drawAgencies(){
     g('pend-card').style.display='block';
     g('tb-pend').innerHTML=pending.map(function(a){
       var aid=cleanTxt(sv(a.agencyId,a.id));
-      return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+sv(a.ownerName,'')+' ('+sv(a.ownerNumericId,'-')+')</td><td>'+sv(a.phone,'-')+' / '+sv(a.country,'-')+'</td><td><button class="b g" onclick="respAgn(''+aid+'',true)">Approve</button> <button class="b r" onclick="respAgn(''+aid+'',false)">Reject</button> <button class="b d" onclick="delAgn(''+aid+'')">Delete</button></td></tr>';
+      return '<tr><td><b>'+escHtml(aid)+'</b></td><td>'+escHtml(sv(a.name,''))+'</td><td>'+escHtml(sv(a.ownerName,''))+' ('+escHtml(sv(a.ownerNumericId,'-'))+')</td><td>'+escHtml(sv(a.phone,'-'))+' / '+escHtml(sv(a.country,'-'))+'</td><td><button class="b g" onclick="respAgn(''+aid+'',true)">Approve</button> <button class="b r" onclick="respAgn(''+aid+'',false)">Reject</button> <button class="b d" onclick="delAgn(''+aid+'')">Delete</button></td></tr>';
     }).join('');
   }else{
     g('pend-card').style.display='none';
@@ -178,28 +410,172 @@ function drawAgencies(){
     var aid=cleanTxt(sv(a.agencyId,a.id));
     var anm=cleanTxt(sv(a.name,'Agency'));
     var curOwn=cleanTxt(sv(a.ownerNumericId,'-'));
-    return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+curOwn+'</td><td>'+nv(a.totalHosts)+'</td><td>'+nv(a.withdrawnCommissionPoints)+'</td><td><button class="b pu" onclick="xferAgnBtn(''+aid+'',''+anm+'',''+curOwn+'')">Transfer</button> <button class="b y" onclick="remAgn(''+aid+'',''+anm+'')">Remove Agent</button> <button class="b r" onclick="delAgn(''+aid+'')">Delete Agency</button></td></tr>';
+    var centerLv=nv(a.centerLevel||a.level||1);
+    var commRate=sv(a.commissionRate||a.rate,'default');
+    return '<tr>'+
+      '<td><b>'+escHtml(aid)+'</b></td>'+
+      '<td>'+escHtml(sv(a.name,''))+'<span class="badge badge-g">Center Lv '+centerLv+'</span></td>'+
+      '<td>'+escHtml(curOwn)+'</td>'+
+      '<td>'+nv(a.totalHosts)+'</td>'+
+      '<td>'+nv(a.withdrawnCommissionPoints)+' <small>('+escHtml(commRate)+')</small></td>'+
+      '<td>'+
+        '<button class="b g" onclick="adjCenterLevel(''+aid+'','+(centerLv+1)+')">Center Lv+</button> '+
+        '<button class="b y" onclick="adjCenterLevel(''+aid+'','+Math.max(1,centerLv-1)+')">Center Lv-</button> '+
+        '<button class="b pu" onclick="xferAgnBtn(''+aid+'',''+anm+'',''+curOwn+'')">Transfer</button> '+
+        '<button class="b y" onclick="remAgn(''+aid+'',''+anm+'')">Remove Agent</button> '+
+        '<button class="b r" onclick="delAgn(''+aid+'')">Delete Agency</button>'+
+      '</td>'+
+    '</tr>';
   }).join('');
 }
 
 function drawUsers(){
   var q=sv(g('qUsr').value,'').toLowerCase();
+  var roleFilter=g('fRole')?g('fRole').value:'ALL';
   var list=DATA.users.filter(function(u){
-    if(sv(u.numericId,'').indexOf(q)!==-1)return true;
-    if(sv(u.name,'').toLowerCase().indexOf(q)!==-1)return true;
-    return false;
+    var matchQ=!q||
+      sv(u.numericId,'').toLowerCase().indexOf(q)!==-1||
+      sv(u.name,'').toLowerCase().indexOf(q)!==-1||
+      sv(u.uid,'').toLowerCase().indexOf(q)!==-1;
+    if(!matchQ)return false;
+    if(roleFilter==='HOST')return Boolean(u.isHost||nv(u.hostLevel)>0||nv(u.points)>0);
+    if(roleFilter==='AGENT')return Boolean(u.isAgent||u.isCoinSeller);
+    if(roleFilter==='BANNED')return Boolean(u.isBanned);
+    return true;
   });
+
   g('tb4').innerHTML=list.map(function(u){
-    var fc='No';if(u.isFaceVerified){fc='Yes';}
-    var st='ACTIVE',bn='Ban';if(u.isBanned){st='BANNED';bn='Unban';}
-    var agBadge='';var agBtn='';
-    if(u.isAgent){
-      agBadge='<span class="badge">AGENT</span>';
-      agBtn=' <button class="b r" onclick="remUsrAgn(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.numericId,''))+'',''+cleanTxt(sv(u.name,'User'))+'')">Remove Agent</button>';
-    }else{
-      agBtn=' <button class="b bl" onclick="makeUsrAgn(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.numericId,''))+'',''+cleanTxt(sv(u.name,'User'))+'')">+Agent</button>';
+    var fc=u.isFaceVerified?'Yes':'No';
+    var st=u.isBanned?'BANNED':'ACTIVE';
+    var bn=u.isBanned?'Unban':'Ban';
+    var hLv=getHostLevel(u);
+    var aLv=getAgentLevel(u);
+    var uId=cleanTxt(u.uid);
+    var numId=cleanTxt(sv(u.numericId,''));
+    var uName=cleanTxt(sv(u.name,'User'));
+
+    var badges='';
+    if(u.isAgent||u.isCoinSeller)badges+='<span class="badge">AGENT</span>';
+    if(u.isHost||hLv>1)badges+='<span class="badge badge-b">HOST Lv'+hLv+'</span>';
+    if(u.isBanned)badges+='<span class="badge badge-r">BANNED</span>';
+
+    var agBtn=u.isAgent
+      ? '<button class="b r" onclick="remUsrAgn(''+uId+'',''+numId+'',''+uName+'')">Remove Agent</button>'
+      : '<button class="b bl" onclick="makeUsrAgn(''+uId+'',''+numId+'',''+uName+'')">+Agent</button>';
+
+    return '<tr>'+
+      '<td>'+escHtml(sv(u.name,'User'))+badges+'</td>'+
+      '<td><b>'+escHtml(sv(u.numericId,'-'))+'</b><br><small>'+escHtml(sv(u.uid,'-'))+'</small></td>'+
+      '<td>Coins: '+nv(u.coins)+'<br>Pts: '+nv(u.points)+'</td>'+
+      '<td>Host: <b>Lv'+hLv+'</b><br>Agent: <b>'+escHtml(formatAgentLevelLabel(aLv))+'</b></td>'+
+      '<td>'+fc+'</td>'+
+      '<td>'+st+'</td>'+
+      '<td>'+
+        '<button class="b g" onclick="adjHostLevel(''+uId+'','+(hLv+1)+')">Host Lv+</button> '+
+        '<button class="b y" onclick="adjHostLevel(''+uId+'','+Math.max(1,hLv-1)+')">Host Lv-</button> '+
+        '<button class="b tl" onclick="adjAgentLevel(''+uId+'',''+numId+'','+(aLv+1)+')">Agent Lv+</button> '+
+        '<button class="b y" onclick="adjAgentLevel(''+uId+'',''+numId+'','+Math.max(0,aLv-1)+')">Agent Lv-</button> '+
+        '<button class="b y" onclick="addC(''+uId+'')">+Coins</button> '+
+        '<button class="b pu" onclick="inspectUserWork(''+uId+'')">Work/Log</button> '+
+        '<button class="b d" onclick="ctl(''+uId+'',{toggleFace:true})">Face</button> '+
+        '<button class="b r" onclick="ctl(''+uId+'',{toggleBan:true})">'+bn+'</button> '+
+        agBtn+' '+
+        '<button class="b r" onclick="delUsr(''+uId+'',''+uName+'')">Delete</button>'+
+      '</td>'+
+    '</tr>';
+  }).join('');
+}
+
+function inspectUserWork(uid){
+  var box=g('userWorkInspector');
+  var u=DATA.users.find(function(x){return sv(x.uid,'')===uid;});
+  if(!u){return;}
+  var numId=sv(u.numericId,'');
+  var related=DATA.activities.filter(function(a){
+    var txt=(sv(a.actor,'')+' '+sv(a.target,'')+' '+sv(a.val,'')).toLowerCase();
+    return txt.indexOf(uid.toLowerCase())!==-1 || (numId && txt.indexOf(numId.toLowerCase())!==-1) || txt.indexOf(sv(u.name,'').toLowerCase())!==-1;
+  });
+
+  var rowsHtml=related.length
+    ? related.slice(0,15).map(function(r){
+        return '<div>• <b>['+escHtml(sv(r.cat,'LOG'))+']</b> '+escHtml(sv(r.actor,''))+' → '+escHtml(sv(r.target,''))+' | <b>'+escHtml(sv(r.val,''))+'</b> ('+escHtml(sv(r.status,''))+')</div>';
+      }).join('')
+    : '<div>No recent activity records found for this user.</div>';
+
+  box.style.display='block';
+  box.innerHTML=
+    '<div style="display:flex;justify-content:space-between;align-items:center">' +
+      '<b>Activity & Work Inspector — '+escHtml(sv(u.name,'User'))+' (ID: '+escHtml(numId||'-')+')</b>' +
+      '<button class="b d" onclick="g('userWorkInspector').style.display='none'">Hide</button>' +
+    '</div>' +
+    '<div style="margin-top:6px">Coins: <b>'+nv(u.coins)+'</b> | Points: <b>'+nv(u.points)+'</b> | Seller Coins: <b>'+nv(u.sellerCoins)+'</b> | Host Lv: <b>'+getHostLevel(u)+'</b> | Agent Lv: <b>'+escHtml(formatAgentLevelLabel(getAgentLevel(u)))+'</b> | Agency: <b>'+escHtml(sv(u.agencyId,'None'))+'</b></div>' +
+    '<div style="margin-top:8px">'+rowsHtml+'</div>';
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+async function adjHostLevel(uid,nextLv){
+  if(!confirm('Set Host Level to Lv'+nextLv+'?'))return;
+  await ctl(uid,{hostLevel:nextLv,isHost:nextLv>1});
+}
+
+async function adjAgentLevel(uid,numId,nextLv){
+  var levelName='Beginner Seller';
+  if(nextLv>=3)levelName='Senior Seller';
+  else if(nextLv===2)levelName='Standard Seller';
+  else if(nextLv===0)levelName='None';
+  if(!confirm('Set Agent Level to '+levelName+' (Lv'+nextLv+')?'))return;
+  await ctl(uid,{
+    agentLevel:nextLv,
+    sellerLevelNum:nextLv,
+    sellerLevel:levelName,
+    isAgent:nextLv>0,
+    isCoinSeller:nextLv>0
+  });
+}
+
+async function adjCenterLevel(aid,nextLv){
+  if(!confirm('Set Host Center / Agency '+aid+' level to Lv'+nextLv+'?'))return;
+  var m=g('msg');
+  try{
+    var r=await fetch('/api/admin/update-agency',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({agencyId:aid,centerLevel:nextLv,level:nextLv})
+    });
+    if(!r.ok){
+      // Fallback to create-agency merge if update-agency endpoint is not separate
+      await fetch('/api/admin/create-agency',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({agencyId:aid,centerLevel:nextLv,level:nextLv})
+      });
     }
-    return '<tr><td>'+sv(u.name,'User')+agBadge+'</td><td>'+sv(u.numericId,'-')+'</td><td>'+nv(u.coins)+'</td><td>'+nv(u.points)+'</td><td>'+fc+'</td><td>'+st+'</td><td><button class="b y" onclick="addC(''+cleanTxt(u.uid)+'')">+Coins</button> <button class="b d" onclick="ctl(''+cleanTxt(u.uid)+'',{toggleFace:true})">Face</button> <button class="b r" onclick="ctl(''+cleanTxt(u.uid)+'',{toggleBan:true})">'+bn+'</button>'+agBtn+' <button class="b r" onclick="delUsr(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.name,'User'))+'')">Delete</button></td></tr>';
+    loadAll();
+  }catch(e){
+    m.innerText='Agency level error: '+e.message;
+  }
+}
+
+function drawActivity(){
+  var q=sv(g('qAct')?g('qAct').value:'','').toLowerCase();
+  var fType=g('fActType')?g('fActType').value:'ALL';
+  var list=DATA.activities.filter(function(a){
+    var cat=sv(a.cat,'OTHER').toUpperCase();
+    if(fType!=='ALL' && cat.indexOf(fType)===-1)return false;
+    if(!q)return true;
+    var blob=(cat+' '+sv(a.actor,'')+' '+sv(a.target,'')+' '+sv(a.val,'')+' '+sv(a.status,'')).toLowerCase();
+    return blob.indexOf(q)!==-1;
+  });
+
+  if(!g('tb-act'))return;
+  g('tb-act').innerHTML=list.map(function(a){
+    return '<tr>'+
+      '<td><span class="badge badge-b">'+escHtml(sv(a.cat,'LOG'))+'</span></td>'+
+      '<td>'+escHtml(sv(a.actor,'-'))+'</td>'+
+      '<td>'+escHtml(sv(a.target,'-'))+'</td>'+
+      '<td><b>'+escHtml(sv(a.val,'-'))+'</b></td>'+
+      '<td>'+escHtml(sv(a.status,'-'))+'<br><small>'+escHtml(sv(a.time,''))+'</small></td>'+
+    '</tr>';
   }).join('');
 }
 
