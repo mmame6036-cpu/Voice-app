@@ -55,7 +55,8 @@ th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-a
     <div class="card"><b>Seller Orders & Payment Proofs</b><table><thead><tr><th>Ref</th><th>Seller</th><th>Method</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead><tbody id="tb2"></tbody></table></div>
   </div>
   <div id="p-wdr" style="display:none">
-    <div class="card"><b>Withdrawals</b><table><thead><tr><th>User</th><th>Method</th><th>Account</th><th>Pts</th><th>USD</th><th>Status</th><th>Action</th></tr></thead><tbody id="tb3"></tbody></table></div>
+
+<div class="card"><b>Withdrawals</b><table><thead><tr><th>User</th><th>Method</th><th>Account</th><th>Pts</th><th>USD</th><th>Status</th><th>Action</th></tr></thead><tbody id="tb3"></tbody></table></div>
   </div>
   <div id="p-usr" style="display:none">
     <div class="card"><b>Users & Hosts</b><div class="row"><input id="qUsr" placeholder="Search ID or Name..." oninput="drawUsers()"/></div><table><thead><tr><th>Name</th><th>ID</th><th>Coins</th><th>Pts</th><th>Face</th><th>Status</th><th>Controls</th></tr></thead><tbody id="tb4"></tbody></table></div>
@@ -90,26 +91,41 @@ th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-a
 
 <script>
 var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[]};
-function sv(v,d){if(v===undefined)return d;if(v===null)return d;if(v==='')return d;return String(v);}
+function sv(v,d){if(v===undefinedv===nullv==='')return d;return String(v);}
 function nv(v){var n=Number(sv(v,'0'));if(isNaN(n))return 0;return n;}
 function g(id){return document.getElementById(id);}
-function cleanTxt(s){return sv(s,'').replace(/['"]/g,'');}
+function cleanTxt(s){return sv(s,'').replace(/['"\\]/g,'').replace(/[\r\n]+/g,' ');}
 function openImgModal(src){if(!src)return;g('modalImg').src=src;g('imgModal').classList.add('open');}
 function closeImgModal(){g('imgModal').classList.remove('open');g('modalImg').src='';}
 
 function tab(id,el){
-  var ts=document.querySelectorAll('.tab');for(var i=0;i<ts.length;i++){ts[i].classList.remove('on');}el.classList.add('on');
-  var ps=['ord','wdr','usr','agn'];for(var j=0;j<ps.length;j++){g('p-'+ps[j]).style.display='none';}g('p-'+id).style.display='block';
+  var ts=document.querySelectorAll('.tab');
+  for(var i=0;i<ts.length;i++){ts[i].classList.remove('on');}
+  el.classList.add('on');
+  var ps=['ord','wdr','usr','agn'];
+  for(var j=0;j<ps.length;j++){g('p-'+ps[j]).style.display='none';}
+  g('p-'+id).style.display='block';
 }
 
 async function loadAll(){
   var m=g('msg');m.innerText='Loading data...';
   try{
-    var r=await fetch('/api/admin/overview');var d=await r.json();
+    var r=await fetch('/api/admin/overview');
+    var d=await r.json();
     if(!r.ok){m.innerText=sv(d.error,'Load failed');return;}
-    m.innerText='';DATA=d;
-    g('s1').innerText='$'+nv(d.stats.totalRevenueUsd);g('s2').innerText=nv(d.stats.totalUserCoins);
-    g('s3').innerText=nv(d.stats.totalUnpaidPoints);g('s4').innerText=nv(d.stats.totalUsers)+' / '+nv(d.stats.totalAgencies);
+    m.innerText='';
+    DATA={
+      userOrders:Array.isArray(d.userOrders)?d.userOrders:[],
+      sellerOrders:Array.isArray(d.sellerOrders)?d.sellerOrders:[],
+      withdrawals:Array.isArray(d.withdrawals)?d.withdrawals:[],
+      users:Array.isArray(d.users)?d.users:[],
+      agencies:Array.isArray(d.agencies)?d.agencies:[],
+      stats:d.stats||{}
+    };
+    g('s1').innerText='$'+nv(DATA.stats.totalRevenueUsd);
+    g('s2').innerText=nv(DATA.stats.totalUserCoins);
+    g('s3').innerText=nv(DATA.stats.totalUnpaidPoints);
+    g('s4').innerText=nv(DATA.stats.totalUsers)+' / '+nv(DATA.stats.totalAgencies);
     drawAll();
   }catch(e){m.innerText='Error: '+e.message;}
 }
@@ -119,7 +135,7 @@ function renderProofCell(o){
   var shot=sv(o.proofScreenshot,sv(o.screenshotUrl,''));
   var html='<div><small>Tx: '+tx+'</small></div>';
   if(shot.indexOf('data:image')===0||shot.indexOf('http')===0){
-    html+='<img class="proof-img" src="'+shot+'" onclick="openImgModal(''+cleanTxt(shot)+'')"/>';
+    html+='<img class="proof-img" src="'+shot+'" onclick="openImgModal(\''+cleanTxt(shot)+'\')"/>';
   }
   return html;
 }
@@ -127,27 +143,30 @@ function renderProofCell(o){
 function drawAll(){
   g('tb1').innerHTML=DATA.userOrders.map(function(o){
     var st=sv(o.status,'PENDING').toUpperCase();
+    var ref=cleanTxt(o.orderRef);
     var a='-';
     if(st==='PENDING'||st==='PROOF_SUBMITTED'){
-      a='<button class="b g" onclick="act('/api/admin/user-order',''+cleanTxt(o.orderRef)+'','APPROVE')">Approve</button> <button class="b r" onclick="act('/api/admin/user-order',''+cleanTxt(o.orderRef)+'','REJECT')">Reject</button>';
+      a='<button class="b g" onclick="act(\'/api/admin/user-order\',\''+ref+'\',\'APPROVE\')">Approve</button> <button class="b r" onclick="act(\'/api/admin/user-order\',\''+ref+'\',\'REJECT\')">Reject</button>';
     }
     return '<tr><td>'+sv(o.orderRef,'-')+'</td><td>'+sv(o.numericId,'-')+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
   }).join('');
 
   g('tb2').innerHTML=DATA.sellerOrders.map(function(o){
     var st=sv(o.status,'PENDING').toUpperCase();
+    var ref=cleanTxt(o.orderRef);
     var a='-';
     if(st==='PENDING'||st==='PROOF_SUBMITTED'){
-      a='<button class="b g" onclick="act('/api/admin/seller-order',''+cleanTxt(o.orderRef)+'','APPROVE')">Approve</button> <button class="b r" onclick="act('/api/admin/seller-order',''+cleanTxt(o.orderRef)+'','REJECT')">Reject</button>';
+      a='<button class="b g" onclick="act(\'/api/admin/seller-order\',\''+ref+'\',\'APPROVE\')">Approve</button> <button class="b r" onclick="act(\'/api/admin/seller-order\',\''+ref+'\',\'REJECT\')">Reject</button>';
     }
     return '<tr><td>'+sv(o.orderRef,'-')+'</td><td>'+sv(o.sellerName,'-')+'</td><td>'+sv(o.paymentMethod,'-')+'</td><td>+'+nv(o.coins)+'</td><td>$'+nv(o.usdAmount)+'</td><td>'+renderProofCell(o)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
   }).join('');
 
   g('tb3').innerHTML=DATA.withdrawals.map(function(x){
     var st=sv(x.status,'PENDING').toUpperCase();
+    var wid=cleanTxt(x.id);
     var a='-';
     if(st==='PENDING'){
-      a='<button class="b g" onclick="wdr(''+cleanTxt(x.id)+'','PAID')">Paid</button> <button class="b r" onclick="wdr(''+cleanTxt(x.id)+'','REJECT')">Reject</button>';
+      a='<button class="b g" onclick="wdr(\''+wid+'\',\'PAID\')">Paid</button> <button class="b r" onclick="wdr(\''+wid+'\',\'REJECT\')">Reject</button>';
     }
     return '<tr><td>'+sv(x.userName,'Host')+'</td><td>'+sv(x.method,'')+'</td><td>'+sv(x.account,'')+'</td><td>'+nv(x.points)+'</td><td>$'+nv(x.usdAmount)+'</td><td>'+st+'</td><td>'+a+'</td></tr>';
   }).join('');
@@ -169,7 +188,7 @@ function drawAgencies(){
     g('pend-card').style.display='block';
     g('tb-pend').innerHTML=pending.map(function(a){
       var aid=cleanTxt(sv(a.agencyId,a.id));
-      return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+sv(a.ownerName,'')+' ('+sv(a.ownerNumericId,'-')+')</td><td>'+sv(a.phone,'-')+' / '+sv(a.country,'-')+'</td><td><button class="b g" onclick="respAgn(''+aid+'',true)">Approve</button> <button class="b r" onclick="respAgn(''+aid+'',false)">Reject</button> <button class="b d" onclick="delAgn(''+aid+'')">Delete</button></td></tr>';
+      return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+sv(a.ownerName,'')+' ('+sv(a.ownerNumericId,'-')+')</td><td>'+sv(a.phone,'-')+' / '+sv(a.country,'-')+'</td><td><button class="b g" onclick="respAgn(\''+aid+'\',true)">Approve</button> <button class="b r" onclick="respAgn(\''+aid+'\',false)">Reject</button> <button class="b d" onclick="delAgn(\''+aid+'\')">Delete</button></td></tr>';
     }).join('');
   }else{
     g('pend-card').style.display='none';
@@ -178,7 +197,7 @@ function drawAgencies(){
     var aid=cleanTxt(sv(a.agencyId,a.id));
     var anm=cleanTxt(sv(a.name,'Agency'));
     var curOwn=cleanTxt(sv(a.ownerNumericId,'-'));
-    return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+curOwn+'</td><td>'+nv(a.totalHosts)+'</td><td>'+nv(a.withdrawnCommissionPoints)+'</td><td><button class="b pu" onclick="xferAgnBtn(''+aid+'',''+anm+'',''+curOwn+'')">Transfer</button> <button class="b y" onclick="remAgn(''+aid+'',''+anm+'')">Remove Agent</button> <button class="b r" onclick="delAgn(''+aid+'')">Delete Agency</button></td></tr>';
+    return '<tr><td><b>'+aid+'</b></td><td>'+sv(a.name,'')+'</td><td>'+curOwn+'</td><td>'+nv(a.totalHosts)+'</td><td>'+nv(a.withdrawnCommissionPoints)+'</td><td><button class="b pu" onclick="xferAgnBtn(\''+aid+'\',\''+anm+'\',\''+curOwn+'\')">Transfer</button> <button class="b y" onclick="remAgn(\''+aid+'\',\''+anm+'\')">Remove Agent</button> <button class="b r" onclick="delAgn(\''+aid+'\')">Delete Agency</button></td></tr>';
   }).join('');
 }
 
@@ -190,16 +209,22 @@ function drawUsers(){
     return false;
   });
   g('tb4').innerHTML=list.map(function(u){
-    var fc='No';if(u.isFaceVerified){fc='Yes';}
-    var st='ACTIVE',bn='Ban';if(u.isBanned){st='BANNED';bn='Unban';}
-    var agBadge='';var agBtn='';
+    var fc=u.isFaceVerified?'Yes':'No';
+    var st=u.isBanned?'BANNED':'ACTIVE';
+    var bn=u.isBanned?'Unban':'Ban';
+    var uid=cleanTxt(u.uid);
+    var numId=cleanTxt(sv(u.numericId,''));
+    var unm=cleanTxt(sv(u.name,'User'));
+
+    var agBadge='';
+    var agBtn='';
     if(u.isAgent){
       agBadge='<span class="badge">AGENT</span>';
-      agBtn=' <button class="b r" onclick="remUsrAgn(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.numericId,''))+'',''+cleanTxt(sv(u.name,'User'))+'')">Remove Agent</button>';
+      agBtn=' <button class="b r" onclick="remUsrAgn(\''+uid+'\',\''+numId+'\',\''+unm+'\')">Remove Agent</button>';
     }else{
-      agBtn=' <button class="b bl" onclick="makeUsrAgn(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.numericId,''))+'',''+cleanTxt(sv(u.name,'User'))+'')">+Agent</button>';
+      agBtn=' <button class="b bl" onclick="makeUsrAgn(\''+uid+'\',\''+numId+'\',\''+unm+'\')">+Agent</button>';
     }
-    return '<tr><td>'+sv(u.name,'User')+agBadge+'</td><td>'+sv(u.numericId,'-')+'</td><td>'+nv(u.coins)+'</td><td>'+nv(u.points)+'</td><td>'+fc+'</td><td>'+st+'</td><td><button class="b y" onclick="addC(''+cleanTxt(u.uid)+'')">+Coins</button> <button class="b d" onclick="ctl(''+cleanTxt(u.uid)+'',{toggleFace:true})">Face</button> <button class="b r" onclick="ctl(''+cleanTxt(u.uid)+'',{toggleBan:true})">'+bn+'</button>'+agBtn+' <button class="b r" onclick="delUsr(''+cleanTxt(u.uid)+'',''+cleanTxt(sv(u.name,'User'))+'')">Delete</button></td></tr>';
+    return '<tr><td>'+sv(u.name,'User')+agBadge+'</td><td>'+sv(u.numericId,'-')+'</td><td>'+nv(u.coins)+'</td><td>'+nv(u.points)+'</td><td>'+fc+'</td><td>'+st+'</td><td><button class="b y" onclick="addC(\''+uid+'\')">+Coins</button> <button class="b d" onclick="ctl(\''+uid+'\',{toggleFace:true})">Face</button> <button class="b r" onclick="ctl(\''+uid+'\',{toggleBan:true})">'+bn+'</button>'+agBtn+' <button class="b r" onclick="delUsr(\''+uid+'\',\''+unm+'\')">Delete</button></td></tr>';
   }).join('');
 }
 
