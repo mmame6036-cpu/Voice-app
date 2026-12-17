@@ -933,83 +933,14 @@ class _LuckyIslandDialogState extends State<LuckyIslandDialog>
   }
 
   void _launchGame(_ArcadeGameItem game) {
-    HapticFeedback.lightImpact();
-
-    if (game.id == "royal_battle") {
-      _recordGameRoundProgress(gameId: game.id, gameTitle: game.title);
-      RoyalBattleSheet.show(
-        context,
-        roomId: widget.roomId,
-        userName: _displayName,
-        userUid: _resolvedUid,
-        userNumericId: _numericId,
-      );
-      return;
-    }
-
-    if (game.id == "fortune_tiger" || game.id == "dragon_ball") {
-      _recordGameRoundProgress(gameId: game.id, gameTitle: game.title);
-      DragonTigerSheet.show(
-        context,
-        roomId: widget.roomId,
-        userName: _displayName,
-        userUid: _resolvedUid,
-        userNumericId: _numericId,
-      );
-      return;
-    }
-
-    if (game.id == "teen_patti" || game.id == "golden_flower") {
-      _recordGameRoundProgress(gameId: game.id, gameTitle: game.title);
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => TeenPattiDialog(
-          currentCoins: _coins,
-          onCoinsUpdated: (newC) {
-            if (mounted) setState(() => _coins = newC);
-          },
-        ),
-      );
-      return;
-    }
-
-    if (game.id == "roulette") {
-      _recordGameRoundProgress(gameId: game.id, gameTitle: game.title);
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => LuckyWheelDialog(
-          currentCoins: _coins,
-          onCoinsUpdated: (newC) {
-            if (mounted) setState(() => _coins = newC);
-          },
-        ),
-      );
-      return;
-    }
-
-    if (game.id == "lucky_island_board") {
-      _openClassicLuckyIslandBoard();
-      return;
-    }
-
-    if (game.id == "chicken_road") {
-      _openChickenRoadMiniGame();
-      return;
-    }
-
-    if (game.id == "color_game") {
-      _openColorGameMiniGame();
-      return;
-    }
-
-    // Interactive Arcade Slot / Fishing Arena for all remaining titles
-    _openUniversalArcadePlayDialog(game);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Games access through this menu is disabled."),
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
-
   void _openChickenRoadMiniGame() {
     int bet = 100;
     int step = 0;
