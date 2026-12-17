@@ -191,20 +191,85 @@ bool _checkUserMapIsAgent(Map data) {
     } catch (_) {}
   }
 
-  String _resolveSellerLevel(int totalCoinsSold, int maxSingleRechargeUsd) {
+  String _resolveSellerLevel(
+    int totalCoinsSold,
+    int maxSingleRechargeUsd, {
+    String explicitLevel = "",
+    int lastRechargeUsd = 0,
+  }) {
+    final String cleanExplicit = explicitLevel.trim();
+    if (cleanExplicit.isNotEmpty) {
+      return cleanExplicit;
+    }
     if (_gte(totalCoinsSold, 30000000)) {
       return "Senior Seller";
     }
-    if (_gte(maxSingleRechargeUsd, 3000)) {
+    if (_gte(maxSingleRechargeUsd, 3000) || _gte(lastRechargeUsd, 3000)) {
       return "Senior Seller";
     }
     if (_gte(totalCoinsSold, 2000000)) {
       return "Standard Seller";
     }
-    if (_gte(maxSingleRechargeUsd, 200)) {
+    if (_gte(maxSingleRechargeUsd, 200) || _gte(lastRechargeUsd, 200)) {
       return "Standard Seller";
     }
     return "Beginner Seller";
+  }
+
+  Widget _buildGlowingSellerBadge(String level) {
+    final String lower = level.toLowerCase();
+    final bool isSenior = lower.contains("senior");
+    final bool isStandard = lower.contains("standard");
+    if (!isSenior && !isStandard) {
+      return const SizedBox.shrink();
+    }
+
+    final Color bgStart =
+        isSenior ? const Color(0xFFF59E0B) : const Color(0xFF0D9488);
+    final Color bgEnd =
+        isSenior ? const Color(0xFFB45309) : const Color(0xFF0F766E);
+    final Color glowColor =
+        isSenior ? const Color(0xFFFFD700) : const Color(0xFF2DD4BF);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [bgStart, bgEnd],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: glowColor, width: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: glowColor.withOpacity(0.55),
+            blurRadius: 8,
+            spreadRadius: 0.6,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isSenior ? Icons.workspace_premium_rounded : Icons.verified_rounded,
+            color: Colors.white,
+            size: 12,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            level,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showSellerLevelDialog(int totalCoinsSold, String currentLevel) {
@@ -1129,8 +1194,15 @@ final String uName = _readStr(userData, 'name');
               (userData['totalCoinsSold'] as num?)?.toInt() ?? 0;
           final int maxSingleRechargeUsd =
               (userData['maxSingleRechargeUsd'] as num?)?.toInt() ?? 0;
-          final String currentLevel =
-              _resolveSellerLevel(totalCoinsSold, maxSingleRechargeUsd);
+          final int lastRechargeUsd =
+              (userData['lastRechargeUsd'] as num?)?.toInt() ?? 0;
+          final String explicitSellerLevel = _readStr(userData, 'sellerLevel');
+          final String currentLevel = _resolveSellerLevel(
+            totalCoinsSold,
+            maxSingleRechargeUsd,
+            explicitLevel: explicitSellerLevel,
+            lastRechargeUsd: lastRechargeUsd,
+          );
 
           String sellerGreeting = "Thank you for buying from NILE Live!";
           final String customGreet = _readStr(userData, 'sellerGreeting');
@@ -1209,15 +1281,23 @@ final String uName = _readStr(userData, 'name');
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                name,
-                                style: const TextStyle(
-                                  color: textBlack,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      name,
+                                      style: const TextStyle(
+                                        color: textBlack,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _buildGlowingSellerBadge(currentLevel),
+                                ],
                               ),
                               const SizedBox(height: 5),
                               Container(
@@ -2706,29 +2786,44 @@ class _BinanceCheckoutScreenState extends State with WidgetsBindingObserver {
           SetOptions(merge: true),
         );
 
-        if (!alreadyCreditedByServer) {
-          final userSnap = await tx.get(userRef);
-          final uData = userSnap.data() ?? {};
-          final int prevMax =
-              (uData['maxSingleRechargeUsd'] as num?)?.toInt() ?? 0;
-          final int newMax = _gt(_w.usdAmount, prevMax) ? _w.usdAmount : prevMax;
+        final userSnap = await tx.get(userRef);
+        final uData = userSnap.data() ?? {};
+        final int prevMax =
+            (uData['maxSingleRechargeUsd'] as num?)?.toInt() ?? 0;
+        final int prevSold =
+            (uData['totalCoinsSold'] as num?)?.toInt() ?? 0;
+        final int newMax = _gt(_w.usdAmount, prevMax) ? _w.usdAmount : prevMax;
+        final String nextSellerLevel = _resolveSellerLevel(
+          prevSold,
+          newMax,
+          lastRechargeUsd: _w.usdAmount,
+        );
 
+        if (!alreadyCreditedByServer) {
           tx.set(
             userRef,
             {
               'sellerCoins': _d(FieldValue.increment(_w.coins)),
               'maxSingleRechargeUsd': _d(newMax),
+              'lastRechargeUsd': _d(_w.usdAmount),
+              'sellerLevel': _d(nextSellerLevel),
               'lastRechargeAt': _d(FieldValue.serverTimestamp()),
             },
             SetOptions(merge: true),
           );
         } else {
-          // If server auto-credited personal `coins`, move that wholesale batch into `sellerCoins`
+          // If server auto-credited personal `coins`, move available personal batch into `sellerCoins`
+          final int curPersonalCoins = (uData['coins'] as num?)?.toInt() ?? 0;
+          final int moveAmt = min(curPersonalCoins, _w.coins);
           tx.set(
             userRef,
             {
-              'coins': _d(FieldValue.increment(-_w.coins)),
+              if (_gt(moveAmt, 0)) 'coins': _d(FieldValue.increment(-moveAmt)),
               'sellerCoins': _d(FieldValue.increment(_w.coins)),
+              'maxSingleRechargeUsd': _d(newMax),
+              'lastRechargeUsd': _d(_w.usdAmount),
+              'sellerLevel': _d(nextSellerLevel),
+              'lastRechargeAt': _d(FieldValue.serverTimestamp()),
             },
             SetOptions(merge: true),
           );
