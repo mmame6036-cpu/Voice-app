@@ -63,6 +63,7 @@ class DragonTigerSheet extends StatefulWidget {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: double.infinity),
       builder: (ctx) => DragonTigerSheet(
         roomId: roomId,
         userName: userName,
@@ -122,9 +123,13 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   // Instant 0ms optimistic queue + batching so any rapid taps or full balance bets NEVER bounce back
   int _pendingCoinsSpend = 0;
+  String _pendingSpendRoundId = "";
   int _pendingDragon = 0;
   int _pendingTie = 0;
   int _pendingTiger = 0;
+  String _bettingLockedRoundId = "";
+  // Track each placed bet by txKey until confirmed or failed so intermediate stream lags never dip amount
+  final Map<String, Map<String, dynamic>> _inFlightBetMap = {};
 
   Future<void> _betSerialQueue = Future.value();
   int _inFlightBatches = 0;
@@ -148,6 +153,9 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   List<String> _history = [];
 
   int _lastSettledWin = 0;
+  int _pendingWinCredit = 0;
+  String? _winToastText;
+  Timer? _winToastTimer;
   String _lastSettledRound = "";
   String? _statusBanner;
   String _lastResolvedOutcomeRound = "";
@@ -174,7 +182,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   int get _syncedNowMs =>
       DateTime.now().millisecondsSinceEpoch + _serverOffsetMs;
 
-  int get _effectiveCoins => max(0, _myCoins - _pendingCoinsSpend);
+  int get _effectiveCoins => max(0, _myCoins - _pendingCoinsSpend + _pendingWinCredit);
   int get _effectiveMyDragon => _myBetDragon + _pendingDragon;
   int get _effectiveMyTie => _myBetTie + _pendingTie;
   int get _effectiveMyTiger => _myBetTiger + _pendingTiger;
@@ -248,6 +256,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
         final d = snap.data()!;
         setState(() {
           _myCoins = (d['coins'] as num?)?.toInt() ?? 0;
+          _pendingWinCredit = 0;
           if ((d['name'] ?? '').toString().isNotEmpty) {
             _resolvedName = d['name'].toString();
           }
@@ -317,12 +326,14 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       _pendingTiger = 0;
       if (_inFlightBatches == 0) {
         _pendingCoinsSpend = 0;
+        _pendingSpendRoundId = "";
       }
       _dragonCard = null;
       _tigerCard = null;
       _winner = null;
       _topWinners = [];
       _lastSettledWin = 0;
+      _pendingWinCredit = 0;
       _dragonChips.clear();
       _tieChips.clear();
       _tigerChips.clear();
@@ -432,13 +443,26 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       final bool paid = d['paid'] == true;
 
       setState(() {
+        final List applied =
+            d['appliedBetKeys'] is List ? d['appliedBetKeys'] as List : [];
+        for (final k in applied) {
+          _inFlightBetMap.remove(k.toString());
+        }
         _myBetDragon = (d['dragon'] as num?)?.toInt() ?? 0;
         _myBetTie = (d['tie'] as num?)?.toInt() ?? 0;
         _myBetTiger = (d['tiger'] as num?)?.toInt() ?? 0;
 
+        if (paid) {
+          _pendingWinCredit = 0;
+        }
         if (paid && won > 0 && _lastSettledRound != roundId) {
           _lastSettledRound = roundId;
           _lastSettledWin = won;
+          _winToastText = "🎉 You Won +${_formatNum(won)} Coins!";
+          _winToastTimer?.cancel();
+          _winToastTimer = Timer(const Duration(seconds: 3), () {
+            if (mounted) setState(() => _winToastText = null);
+          });
           _playWinSound();
         }
       });
@@ -587,7 +611,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       return;
     }
 
-    // Immediate optimistic win calculation so Settlement modal displays exact Win in 0ms
+    // Immediate optimistic win calculation so balance & screen toast update in 0ms
     int expectedWin = 0;
     if (winnerSide == 'dragon' && _effectiveMyDragon > 0) {
       expectedWin = _effectiveMyDragon * 2;
@@ -601,6 +625,12 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       setState(() {
         _lastSettledRound = roundId;
         _lastSettledWin = expectedWin;
+        _pendingWinCredit += expectedWin;
+        _winToastText = "🎉 You Won +${_formatNum(expectedWin)} Coins!";
+      });
+      _winToastTimer?.cancel();
+      _winToastTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _winToastText = null);
       });
       _playWinSound();
     }
@@ -616,14 +646,26 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final betSnap = await tx.get(betRef);
-        if (!betSnap.exists || betSnap.data() == null) return;
+        final betData = (betSnap.exists && betSnap.data() != null)
+            ? betSnap.data()!
+            : <String, dynamic>{};
+        if (betData['paid'] == true) {
+          creditedWin = (betData['wonAmount'] as num?)?.toInt() ?? 0;
+          return;
+        }
 
-        final betData = betSnap.data()!;
-        if (betData['paid'] == true) return;
-
-        final int dBet = (betData['dragon'] as num?)?.toInt() ?? 0;
-        final int tBet = (betData['tiger'] as num?)?.toInt() ?? 0;
-        final int tieBet = (betData['tie'] as num?)?.toInt() ?? 0;
+        final int dBet = max(
+          (betData['dragon'] as num?)?.toInt() ?? 0,
+          _effectiveMyDragon,
+        );
+        final int tBet = max(
+          (betData['tiger'] as num?)?.toInt() ?? 0,
+          _effectiveMyTiger,
+        );
+        final int tieBet = max(
+          (betData['tie'] as num?)?.toInt() ?? 0,
+          _effectiveMyTie,
+        );
 
         int winAmount = 0;
         if (winnerSide == 'dragon' && dBet > 0) {
@@ -634,11 +676,22 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           winAmount = tieBet * 22;
         }
 
-        tx.update(betRef, {
-          'paid': true,
-          'wonAmount': winAmount,
-          'settledAt': FieldValue.serverTimestamp(),
-        });
+        tx.set(
+          betRef,
+          {
+            'uid': _resolvedUid,
+            'name': _resolvedName,
+            'numericId': _resolvedNumericId,
+            'roomId': widget.roomId,
+            'dragon': dBet,
+            'tiger': tBet,
+            'tie': tieBet,
+            'paid': true,
+            'wonAmount': winAmount,
+            'settledAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
 
         if (winAmount > 0) {
           tx.set(
@@ -664,9 +717,17 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       });
 
       _lastSettledRound = roundId;
-      if (creditedWin > 0 && mounted) {
+      if (mounted) {
         setState(() {
-          _lastSettledWin = creditedWin;
+          if (creditedWin > 0) {
+            _lastSettledWin = creditedWin;
+            // Keep optimistic credit until _myCoins stream includes it
+            if (_pendingWinCredit == 0) {
+              _pendingWinCredit = creditedWin;
+            }
+          } else {
+            _pendingWinCredit = 0;
+          }
         });
       }
     } catch (_) {
@@ -788,7 +849,8 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       _syncToCurrentGlobalRound();
       return;
     }
-    if (_phase != "BETTING" || _remainingSec <= 0) {
+    if (_phase != "BETTING" || _remainingSec <= 1 || _bettingLockedRoundId == _roundId) {
+      _bettingLockedRoundId = _roundId;
       _showNotice("Betting closed! Wait for next round.");
       return;
     }
@@ -810,17 +872,23 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     HapticFeedback.lightImpact();
     _launchFlyingCoin(side, _nearestChipValue(betAmount));
 
-    setState(() {
-      _inFlightBatches += 1;
-      _pendingCoinsSpend += betAmount;
-      if (side == "dragon") _pendingDragon += betAmount;
-      if (side == "tie") _pendingTie += betAmount;
-      if (side == "tiger") _pendingTiger += betAmount;
-    });
-
     _betSeq += 1;
     final String txKey =
         "${targetRound}_${_resolvedUid}_${_betSeq}_${DateTime.now().microsecondsSinceEpoch}";
+
+    setState(() {
+      _inFlightBatches += 1;
+      _pendingCoinsSpend += betAmount;
+      _pendingSpendRoundId = targetRound;
+      if (side == "dragon") _pendingDragon += betAmount;
+      if (side == "tie") _pendingTie += betAmount;
+      if (side == "tiger") _pendingTiger += betAmount;
+      _inFlightBetMap[txKey] = {
+        'roundId': targetRound,
+        'side': side,
+        'amount': betAmount,
+      };
+    });
     final bool shouldCountRoundForTask = _recordedTaskRoundId != targetRound;
     if (shouldCountRoundForTask) {
       _recordedTaskRoundId = targetRound;
@@ -894,6 +962,9 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           setState(() {
             _inFlightBatches = max(0, _inFlightBatches - 1);
             _pendingCoinsSpend = max(0, _pendingCoinsSpend - betAmount);
+            if (_pendingCoinsSpend == 0) {
+              _pendingSpendRoundId = "";
+            }
             if (targetRound == _roundId) {
               if (side == "dragon") {
                 _pendingDragon = max(0, _pendingDragon - betAmount);
@@ -912,6 +983,9 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           setState(() {
             _inFlightBatches = max(0, _inFlightBatches - 1);
             _pendingCoinsSpend = max(0, _pendingCoinsSpend - betAmount);
+            if (_pendingCoinsSpend == 0) {
+              _pendingSpendRoundId = "";
+            }
             if (targetRound == _roundId) {
               if (side == "dragon") {
                 _pendingDragon = max(0, _pendingDragon - betAmount);
@@ -924,6 +998,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
               }
             }
           });
+          _inFlightBetMap.remove(txKey);
           final msg = e.toString().replaceFirst('Exception: ', '');
           _showNotice(msg.isNotEmpty ? msg : "Bet failed, please try again.");
         }
@@ -1001,6 +1076,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     _myBetSub?.cancel();
     _clockTimer?.cancel();
     _bannerTimer?.cancel();
+    _winToastTimer?.cancel();
     _pulseCtrl.dispose();
     _arenaAnimCtrl.dispose();
     super.dispose();
@@ -2017,6 +2093,44 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                     ),
                   );
                 }),
+
+                // Live Win Banner visible on screen whenever user wins
+                if (_winToastText != null || (_phase == "SETTLEMENT" && _lastSettledWin > 0))
+                  Positioned(
+                    top: 38,
+                    left: 16,
+                    right: 16,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF15803D), Color(0xFF166534)],
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: kGold, width: 1.5),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.55),
+                                blurRadius: 8,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            _winToastText ??
+                                "🎉 You Won +${_formatNum(_lastSettledWin)} Coins!",
+                            style: const TextStyle(
+                              color: kGoldLight,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
                 // Settlement Overlay
                 if (_phase == "SETTLEMENT")
