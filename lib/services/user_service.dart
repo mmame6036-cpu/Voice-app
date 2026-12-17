@@ -50,7 +50,7 @@ class UserService {
       avatarUrl: avatarUrl,
       gender: gender,
       phoneNumber: phoneNumber,
-      coins: 2500,
+      coins: 0,
       diamonds: 0,
       wealthLevel: 1,
       createdAt: DateTime.now(),
