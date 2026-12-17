@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class LuckyWheelDialog extends StatefulWidget {
   final int currentCoins;
@@ -65,14 +67,8 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
         final int reward = _rewards[landedIndex];
         setState(() {
           _isSpinning = false;
-          if (reward > 0) {
-            _coins += reward;
-            _resultText = "🎉 Congratulations! You won 🪙$reward!";
-          } else {
-            _resultText = "Better luck next time!";
-          }
+          _resultText = "Lucky Spin is currently disabled.";
         });
-        widget.onCoinsUpdated(_coins);
       }
     });
   }
@@ -98,50 +94,18 @@ class _LuckyWheelDialogState extends State<LuckyWheelDialog>
   }
 
   void _spin() {
-    if (_isSpinning) return;
-    if (_coins < _spinCost) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Insufficient coins! (Cost: 🪙100)")),
-      );
-      return;
-    }
-
-    final int count = _rewards.length;
-    final double sweepAngle = (2 * pi) / count;
-    final Random rng = Random();
-    final int targetIdx = rng.nextInt(count);
-
-    // Center of target sector relative to top pointer (12 o'clock)
-    final double targetCenterFromTop = (targetIdx * sweepAngle) + (sweepAngle / 2);
-    // Angle the wheel must stop at so targetCenterFromTop aligns under the top pointer
-    final double desiredEndMod = (2 * pi - targetCenterFromTop) % (2 * pi);
-
-    final double currentMod = _currentAngle % (2 * pi);
-    double deltaToDesired = (desiredEndMod - currentMod) % (2 * pi);
-    if (deltaToDesired < 0.05) {
-      deltaToDesired += 2 * pi;
-    }
-
-    final int extraRotations = 5 + rng.nextInt(3);
-    final double startAngle = currentMod;
-    final double endAngle = startAngle + (extraRotations * 2 * pi) + deltaToDesired;
-
     setState(() {
-      _coins -= _spinCost;
-      _isSpinning = true;
-      _resultText = "Spinning...";
-      _currentAngle = startAngle;
+      _isSpinning = false;
+      _resultText = "Lucky Spin is currently disabled.";
     });
-    widget.onCoinsUpdated(_coins);
-
-    _animation = Tween<double>(
-      begin: startAngle,
-      end: endAngle,
-    ).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic),
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Lucky Spin is currently disabled.")),
     );
+  }
 
-    _animController.forward(from: 0.0);
+  Future<void> _syncWheelCoinsToFirestore({required int delta}) async {
+    // Disabled: no coin balance changes are written to Firestore
+    return;
   }
 
   @override
