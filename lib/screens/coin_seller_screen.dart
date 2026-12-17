@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -2793,11 +2794,15 @@ class _BinanceCheckoutScreenState extends State with WidgetsBindingObserver {
         final int prevSold =
             (uData['totalCoinsSold'] as num?)?.toInt() ?? 0;
         final int newMax = _gt(_w.usdAmount, prevMax) ? _w.usdAmount : prevMax;
-        final String nextSellerLevel = _resolveSellerLevel(
-          prevSold,
-          newMax,
-          lastRechargeUsd: _w.usdAmount,
-        );
+        final String nextSellerLevel = _gte(prevSold, 30000000) ||
+                _gte(newMax, 3000) ||
+                _gte(_w.usdAmount, 3000)
+            ? "Senior Seller"
+            : ((_gte(prevSold, 2000000) ||
+                    _gte(newMax, 200) ||
+                    _gte(_w.usdAmount, 200))
+                ? "Standard Seller"
+                : "Beginner Seller");
 
         if (!alreadyCreditedByServer) {
           tx.set(
@@ -2814,7 +2819,8 @@ class _BinanceCheckoutScreenState extends State with WidgetsBindingObserver {
         } else {
           // If server auto-credited personal `coins`, move available personal batch into `sellerCoins`
           final int curPersonalCoins = (uData['coins'] as num?)?.toInt() ?? 0;
-          final int moveAmt = min(curPersonalCoins, _w.coins);
+          final int moveAmt =
+              _lt(curPersonalCoins, _w.coins) ? curPersonalCoins : _w.coins;
           tx.set(
             userRef,
             {
