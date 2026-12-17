@@ -11,17 +11,26 @@ import 'services/room_session_manager.dart';
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final ValueNotifier<bool> appOnlineNotifier = ValueNotifier<bool>(true);
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const NileApp());
+void main() {
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    runApp(const NileApp());
+  }, (_, __) {});
 }
 
-class NileApp extends StatelessWidget {
+class NileApp extends StatefulWidget {
   const NileApp({super.key});
 
   static const Color bgColor = Color(0xFFF5EFEB);
   static const Color primaryBrown = Color(0xFF3E2723);
   static const Color accentGold = Color(0xFFD49B42);
+
+  @override
+  State<NileApp> createState() => _NileAppState();
+}
+
+class _NileAppState extends State<NileApp> {
+  late final Future<FirebaseApp> _firebaseFuture = _initializeFirebase();
 
   Future<FirebaseApp> _initializeFirebase() async {
     FirebaseApp app;
@@ -56,12 +65,12 @@ class NileApp extends StatelessWidget {
       title: 'NILE Live',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        scaffoldBackgroundColor: bgColor,
-        primaryColor: primaryBrown,
+        scaffoldBackgroundColor: NileApp.bgColor,
+        primaryColor: NileApp.primaryBrown,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: accentGold,
-          primary: primaryBrown,
-          secondary: accentGold,
+          seedColor: NileApp.accentGold,
+          primary: NileApp.primaryBrown,
+          secondary: NileApp.accentGold,
         ),
       ),
       builder: (context, child) {
@@ -73,7 +82,7 @@ class NileApp extends StatelessWidget {
         );
       },
       home: FutureBuilder<FirebaseApp>(
-        future: _initializeFirebase(),
+        future: _firebaseFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.done) {
             return const AuthWrapper();
@@ -84,10 +93,10 @@ class NileApp extends StatelessWidget {
           }
 
           return const Scaffold(
-            backgroundColor: bgColor,
+            backgroundColor: NileApp.bgColor,
             body: Center(
               child: CircularProgressIndicator(
-                color: accentGold,
+                color: NileApp.accentGold,
                 strokeWidth: 2.5,
               ),
             ),
@@ -153,6 +162,7 @@ class _StrictNetworkGuardState extends State<_StrictNetworkGuard> {
       _isChecking = false;
     }
 
+    if (!mounted) return;
     if (connected != _isOnline) {
       appOnlineNotifier.value = connected;
       if (!connected) {
