@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,10 @@ class AgoraService extends ChangeNotifier {
   bool _isMinimized = false;
   bool _isMicMuted = true;
   bool _desiredSpeaker = false;
+
+  // Locks to prevent init/join/leave race conditions (-3 ERR_NOT_READY & Null check errors)
+  Future<void>? _initFuture;
+  Future<void>? _leaveFuture;
 
   String _currentRoomTitle = "";
   String _currentChannelId = "";
@@ -80,29 +85,53 @@ class AgoraService extends ChangeNotifier {
   }
 
   Future<void> _ensureEngineInitialized() async {
+    // Wait if a previous leaveRoom() / release() is still finishing
+    if (_leaveFuture != null) {
+      try {
+        await _leaveFuture;
+      } catch (_) {}
+    }
+
     if (_engine != null) return;
 
+    if (_initFuture != null) {
+      await _initFuture;
+      return;
+    }
+
+    _initFuture = _doInitializeEngine();
+    try {
+      await _initFuture;
+    } finally {
+      _initFuture = null;
+    }
+  }
+
+  Future<void> _doInitializeEngine() async {
     await Permission.microphone.request();
 
-    _engine = createAgoraRtcEngine();
-
-    await _engine!.initialize(const RtcEngineContext(
+    final RtcEngine eng = createAgoraRtcEngine();
+    await eng.initialize(const RtcEngineContext(
       appId: appId,
       channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
     ));
 
-    _engine!.registerEventHandler(
+    eng.registerEventHandler(
       RtcEngineEventHandler(
         onJoinChannelSuccess: (RtcConnection connection, int elapsed) async {
           _isChannelJoined = true;
+          final activeEng = _engine;
+          if (activeEng == null) return;
           try {
-            _dataStreamId = await _engine?.createDataStream(
+            _dataStreamId = await activeEng.createDataStream(
               const DataStreamConfig(ordered: false, syncWithAudio: false),
             );
           } catch (_) {}
-          await _engine?.setDefaultAudioRouteToSpeakerphone(true);
-          await _engine?.setEnableSpeakerphone(true);
-          await _applyRoleAndAudio(_desiredSpeaker);
+          try {
+            await activeEng.setDefaultAudioRouteToSpeakerphone(true);
+            await activeEng.setEnableSpeakerphone(true);
+            await _applyRoleAndAudio(_desiredSpeaker);
+          } catch (_) {}
           notifyListeners();
         },
         onStreamMessage: (
@@ -164,9 +193,6 @@ class AgoraService extends ChangeNotifier {
             _isInRoom = false;
             _isMinimized = false;
             notifyListeners();
-            try {
-              await _engine?.leaveChannel();
-            } catch (_) {}
           }
         },
         onError: (ErrorCodeType err, String msg) {
@@ -175,22 +201,24 @@ class AgoraService extends ChangeNotifier {
       ),
     );
 
-await _engine!.setAudioProfile(
+    await eng.setAudioProfile(
       profile: AudioProfileType.audioProfileDefault,
       scenario: AudioScenarioType.audioScenarioChatroom,
     );
 
-    await _engine!.enableAudioVolumeIndication(
+    await eng.enableAudioVolumeIndication(
       interval: 250,
       smooth: 3,
       reportVad: true,
     );
 
-    await _engine!.enableAudio();
-    await _engine!.enableLocalAudio(true);
-    await _engine!.setDefaultAudioRouteToSpeakerphone(true);
-    await _engine!.adjustRecordingSignalVolume(150);
-    await _engine!.adjustPlaybackSignalVolume(150);
+    await eng.enableAudio();
+    await eng.enableLocalAudio(true);
+    await eng.setDefaultAudioRouteToSpeakerphone(true);
+    await eng.adjustRecordingSignalVolume(150);
+    await eng.adjustPlaybackSignalVolume(150);
+
+    _engine = eng;
   }
 
   Future<void> initEngine({
@@ -208,19 +236,20 @@ await _engine!.setAudioProfile(
   }
 
   Future<void> _applyRoleAndAudio(bool isSpeaker) async {
-    if (_engine == null) return;
+    final RtcEngine? eng = _engine;
+    if (eng == null) return;
 
     final ClientRoleType targetRole = isSpeaker
         ? ClientRoleType.clientRoleBroadcaster
         : ClientRoleType.clientRoleAudience;
 
-    await _engine!.setClientRole(role: targetRole);
+    await eng.setClientRole(role: targetRole);
 
     if (isSpeaker) {
-      await _engine!.enableLocalAudio(true);
+      await eng.enableLocalAudio(true);
     }
 
-    await _engine!.updateChannelMediaOptions(
+    await eng.updateChannelMediaOptions(
       ChannelMediaOptions(
         publishMicrophoneTrack: isSpeaker,
         autoSubscribeAudio: true,
@@ -228,15 +257,15 @@ await _engine!.setAudioProfile(
       ),
     );
 
-    await _engine!.setDefaultAudioRouteToSpeakerphone(true);
-    await _engine!.setEnableSpeakerphone(true);
+    await eng.setDefaultAudioRouteToSpeakerphone(true);
+    await eng.setEnableSpeakerphone(true);
 
     if (isSpeaker) {
       _isMicMuted = false;
-      await _engine!.muteLocalAudioStream(false);
+      await eng.muteLocalAudioStream(false);
     } else {
       _isMicMuted = true;
-      await _engine!.muteLocalAudioStream(true);
+      await eng.muteLocalAudioStream(true);
     }
   }
 
@@ -249,7 +278,8 @@ await _engine!.setAudioProfile(
     int seatCount = 30,
   }) async {
     await _ensureEngineInitialized();
-    if (_engine == null) return;
+    final RtcEngine? eng = _engine;
+    if (eng == null) return;
 
     _desiredSpeaker = isSpeaker;
     _isMicMuted = !isSpeaker;
@@ -280,8 +310,11 @@ await _engine!.setAudioProfile(
       await Permission.microphone.request();
 
       if (_isChannelJoined) {
-        await _engine!.leaveChannel();
+        try {
+          await eng.leaveChannel();
+        } catch (_) {}
         _isChannelJoined = false;
+        await Future.delayed(const Duration(milliseconds: 250));
       }
 
       String activeToken = (token ?? "").trim();
@@ -296,31 +329,59 @@ await _engine!.setAudioProfile(
         _reportError("Token is empty. Check Render server.");
       }
 
+      final RtcEngine? activeEng = _engine;
+      if (activeEng == null) return;
+
       final bool finalSpeaker = _desiredSpeaker;
       final ClientRoleType targetRole = finalSpeaker
           ? ClientRoleType.clientRoleBroadcaster
           : ClientRoleType.clientRoleAudience;
 
-      await _engine!.setClientRole(role: targetRole);
+      await activeEng.setClientRole(role: targetRole);
       if (finalSpeaker) {
-        await _engine!.enableLocalAudio(true);
+        await activeEng.enableLocalAudio(true);
       }
 
-      await _engine!.joinChannel(
-        token: activeToken,
-        channelId: channelId,
-        uid: uid,
-        options: ChannelMediaOptions(
-          clientRoleType: targetRole,
-          channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
-          publishMicrophoneTrack: finalSpeaker,
-          autoSubscribeAudio: true,
-        ),
-      );
+      try {
+        await activeEng.joinChannel(
+          token: activeToken,
+          channelId: channelId,
+          uid: uid,
+          options: ChannelMediaOptions(
+            clientRoleType: targetRole,
+            channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+            publishMicrophoneTrack: finalSpeaker,
+            autoSubscribeAudio: true,
+          ),
+        );
+      } catch (joinErr) {
+        // Retry once if Agora returns -3 (ERR_NOT_READY) right after switching rooms
+        if (joinErr.toString().contains('-3')) {
+          await Future.delayed(const Duration(milliseconds: 600));
+          final retryEng = _engine;
+          if (retryEng == null) return;
+          await retryEng.joinChannel(
+            token: activeToken,
+            channelId: channelId,
+            uid: uid,
+            options: ChannelMediaOptions(
+              clientRoleType: targetRole,
+              channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+              publishMicrophoneTrack: finalSpeaker,
+              autoSubscribeAudio: true,
+            ),
+          );
+        } else {
+          rethrow;
+        }
+      }
 
-await _engine!.setDefaultAudioRouteToSpeakerphone(true);
-      await _engine!.setEnableSpeakerphone(true);
-      await _engine!.muteLocalAudioStream(!finalSpeaker);
+      final postEng = _engine;
+      if (postEng != null) {
+        await postEng.setDefaultAudioRouteToSpeakerphone(true);
+        await postEng.setEnableSpeakerphone(true);
+        await postEng.muteLocalAudioStream(!finalSpeaker);
+      }
     } catch (e) {
       _reportError("Join room failed: $e");
     } finally {
@@ -355,9 +416,7 @@ await _engine!.setDefaultAudioRouteToSpeakerphone(true);
       }
     }
 
-    if (_isJoining) {
-      return;
-    }
+    if (_isJoining) return;
 
     if (!_isChannelJoined && _currentChannelId.isNotEmpty) {
       await joinRoom(
@@ -377,25 +436,27 @@ await _engine!.setDefaultAudioRouteToSpeakerphone(true);
   Future<void> setMicrophoneMute(bool isMuted) async {
     _isMicMuted = isMuted;
     notifyListeners();
-    if (_engine == null) return;
+    final RtcEngine? eng = _engine;
+    if (eng == null) return;
     if (!isMuted) {
-      await _engine!.enableLocalAudio(true);
+      await eng.enableLocalAudio(true);
     }
-    await _engine!.muteLocalAudioStream(isMuted);
+    await eng.muteLocalAudioStream(isMuted);
   }
 
   Future<void> sendInstantRoomEvent(Map<String, dynamic> payload) async {
-    if (_engine == null || !_isChannelJoined) return;
+    final RtcEngine? eng = _engine;
+    if (eng == null || !_isChannelJoined) return;
     try {
       int? streamId = _dataStreamId;
       if (streamId == null) {
-        streamId = await _engine!.createDataStream(
+        streamId = await eng.createDataStream(
           const DataStreamConfig(ordered: false, syncWithAudio: false),
         );
         _dataStreamId = streamId;
       }
       final Uint8List bytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
-      await _engine!.sendStreamMessage(
+      await eng.sendStreamMessage(
         streamId: streamId,
         data: bytes,
         length: bytes.length,
@@ -404,6 +465,20 @@ await _engine!.setDefaultAudioRouteToSpeakerphone(true);
   }
 
   Future<void> leaveRoom() async {
+    if (_leaveFuture != null) {
+      await _leaveFuture;
+      return;
+    }
+
+    _leaveFuture = _doLeaveRoom();
+    try {
+      await _leaveFuture;
+    } finally {
+      _leaveFuture = null;
+    }
+  }
+
+  Future<void> _doLeaveRoom() async {
     _isInRoom = false;
     _isChannelJoined = false;
     _isJoining = false;
@@ -414,9 +489,15 @@ await _engine!.setDefaultAudioRouteToSpeakerphone(true);
     _currentRoomTitle = "";
     notifyListeners();
 
-    if (_engine == null) return;
-    await _engine!.leaveChannel();
-    await _engine!.release();
+    final RtcEngine? eng = _engine;
     _engine = null;
+    if (eng == null) return;
+
+    try {
+      await eng.leaveChannel();
+    } catch (_) {}
+    try {
+      await eng.release();
+    } catch (_) {}
   }
 }
