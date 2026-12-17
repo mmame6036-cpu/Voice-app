@@ -189,20 +189,21 @@ if (match != null) {
   }
 
   ImageProvider? _resolveAvatarProvider(String url) {
-    if (url.isEmpty) return null;
-    if (url.startsWith('data:image')) {
+    final String clean = url.trim();
+    if (clean.isEmpty) return null;
+    if (clean.startsWith('data:image')) {
       try {
-        final int commaIdx = url.indexOf(',');
+        final int commaIdx = clean.indexOf(',');
         if (commaIdx != -1) {
-          final Uint8List bytes = base64Decode(url.substring(commaIdx + 1));
+          final Uint8List bytes = base64Decode(clean.substring(commaIdx + 1));
           return MemoryImage(bytes);
         }
       } catch (_) {
         return null;
       }
     }
-    if (url.startsWith('http')) {
-      return NetworkImage(url);
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return NetworkImage(clean);
     }
     return null;
   }
@@ -2787,6 +2788,14 @@ final agencyRef = FirebaseFirestore.instance
           .doc(user.uid)
           .snapshots(),
       builder: (context, userSnap) {
+        if (userSnap.hasError) {
+          return const Scaffold(
+            backgroundColor: kBgColor,
+            body: Center(
+              child: Text("Failed to load user profile"),
+            ),
+          );
+        }
         final docSnap = userSnap.data;
         final rawUser = docSnap?.data();
         final Map<String, dynamic> userData =
@@ -2821,6 +2830,14 @@ final agencyRef = FirebaseFirestore.instance
               .limit(1)
               .snapshots(),
           builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const Scaffold(
+                backgroundColor: kBgColor,
+                body: Center(
+                  child: Text("Failed to load agency data"),
+                ),
+              );
+            }
             if (!snapshot.hasData) {
               return const Scaffold(
                 backgroundColor: kBgColor,
@@ -2865,17 +2882,15 @@ if (myNumericId != 0) {
                       .collection('agencies')
                       .doc(targetId)
                       .set(updatedData, SetOptions(merge: true))
-                      .then((_) {
-                    agencyDoc.reference.delete();
+                      .then((_) async {
+                    try {
+                      await agencyDoc.reference.delete();
+                    } catch (_) {}
+                    _isMigratingId = false;
+                  }).catchError((_) {
                     _isMigratingId = false;
                   });
                 }
-                return const Scaffold(
-                  backgroundColor: kBgColor,
-                  body: Center(
-                    child: CircularProgressIndicator(color: kTealGreen),
-                  ),
-                );
               }
             }
 
@@ -3067,6 +3082,7 @@ for (final sDoc in allChildDocs) {
 
   String _lastSyncedAgencyGradeKey = "";
   int _lastCreditedGrossComm = -1;
+  bool _isSyncingAgencyGrade = false;
 
   void _persistSyncedAgencyGradeAndCreditPoints({
     required String agencyId,
@@ -3078,18 +3094,20 @@ for (final sDoc in allChildDocs) {
     final uid = _currentUser?.uid ?? "";
     final String syncKey =
         "${agencyId}_${agencyGrade}_${combinedPoints}_$grossCommissionPoints";
-    if (_lastSyncedAgencyGradeKey == syncKey) return;
+    if (_isSyncingAgencyGrade || _lastSyncedAgencyGradeKey == syncKey) return;
     _lastSyncedAgencyGradeKey = syncKey;
+    _isSyncingAgencyGrade = true;
 
     Future.microtask(() async {
       try {
         final db = FirebaseFirestore.instance;
         final agencyRef = db.collection('agencies').doc(agencyId);
+        // NOTE: Do NOT write 'totalHostPoints': combinedPoints here, otherwise
+        // docTotalPts grows by +totalSubHostPoints on every snapshot (infinite loop).
         await agencyRef.set({
           'agencyGrade': _d(agencyGrade),
           'commissionRate': _d(currentRate),
           'combinedAgencyPoints': _d(combinedPoints),
-          'totalHostPoints': _d(combinedPoints),
         }, SetOptions(merge: true));
 
         if (uid.isNotEmpty && _lastCreditedGrossComm != grossCommissionPoints) {
@@ -3101,13 +3119,15 @@ for (final sDoc in allChildDocs) {
             final int alreadyCredited =
                 (aData['creditedToUserPoints'] as num?)?.toInt() ?? 0;
             final int delta = grossCommissionPoints - alreadyCredited;
-            tx.set(
-              agencyRef,
-              {
-                if (delta > 0) 'creditedToUserPoints': grossCommissionPoints,
-              },
-              SetOptions(merge: true),
-            );
+            if (delta > 0) {
+              tx.set(
+                agencyRef,
+                {
+                  'creditedToUserPoints': grossCommissionPoints,
+                },
+                SetOptions(merge: true),
+              );
+            }
             tx.set(
               userRef,
               {
@@ -3121,7 +3141,10 @@ for (final sDoc in allChildDocs) {
             );
           });
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        _isSyncingAgencyGrade = false;
+      }
     });
   }
 
