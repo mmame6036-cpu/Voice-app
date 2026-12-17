@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:video_player/video_player.dart';
 import 'wallet_screen.dart';
 import 'backpack_screen.dart';
 
@@ -23,7 +24,7 @@ class StoreScreen extends StatefulWidget {
 
 class _StoreScreenState extends State<StoreScreen> {
   final User? _currentUser = FirebaseAuth.instance.currentUser;
-  int _selectedCategoryIndex = 3; // Defaults to Special ID
+  int _selectedCategoryIndex = 1; // Defaults to Frame
   late int _coins;
   int _currentNumericId = 0;
   int _originalNumericId = 0;
@@ -97,23 +98,287 @@ class _StoreScreenState extends State<StoreScreen> {
     {"id": "sid_1136", "category": "special_id", "code": "1136", "name": "Special ID 1136", "price": 800000, "days": 30, "hot": false, "style": "blue"},
   ];
 
-  // Distinct catalogs for every single Store category so no category shows duplicate Special IDs!
+  // Distinct catalogs using the exact uploaded assets in assets/store/ and assets/store/frames/
   static const Map<String, List<Map<String, dynamic>>> _categoryCatalogs = {
     "frame": [
-      {"id": "cyber_neon", "category": "frame", "code": "Cyber Neon", "name": "Cyber Neon Frame", "price": 25000, "days": 30, "hot": true, "emoji": "💠", "accent": 0xFF00E5FF},
-      {"id": "emerald_vip", "category": "frame", "code": "Emerald VIP", "name": "Emerald VIP Frame", "price": 45000, "days": 30, "hot": true, "emoji": "💚", "accent": 0xFF10B981},
-      {"id": "royal_fire", "category": "frame", "code": "Royal Fire", "name": "Royal Fire Frame", "price": 80000, "days": 30, "hot": true, "emoji": "🔥", "accent": 0xFFF59E0B},
-      {"id": "golden_wings", "category": "frame", "code": "Golden Wings", "name": "Golden Wings Frame", "price": 120000, "days": 30, "hot": false, "emoji": "🪽", "accent": 0xFFD97706},
-      {"id": "celestial_halo", "category": "frame", "code": "Celestial Halo", "name": "Celestial Halo Frame", "price": 150000, "days": 30, "hot": false, "emoji": "👑", "accent": 0xFF8B5CF6},
-      {"id": "crimson_dragon", "category": "frame", "code": "Crimson Dragon", "name": "Crimson Dragon Frame", "price": 200000, "days": 30, "hot": true, "emoji": "🐉", "accent": 0xFFDC2626},
+      {
+        "id": "frame_crown_sapphire",
+        "category": "frame",
+        "code": "Crown of Sapphire",
+        "name": "Crown of Sapphire Frame",
+        "price": 120000,
+        "days": 30,
+        "hot": true,
+        "emoji": "💎",
+        "accent": 0xFF0284C7,
+        "assetPath": "assets/store/Crown of sapphire.jpg",
+      },
+      {
+        "id": "frame_frost_wolf",
+        "category": "frame",
+        "code": "Frost Wolf",
+        "name": "Frost Wolf Frame",
+        "price": 150000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🐺",
+        "accent": 0xFF38BDF8,
+        "assetPath": "assets/store/Frost Wolf Frame.jpg",
+      },
+      {
+        "id": "frame_imperial_lions",
+        "category": "frame",
+        "code": "Imperial Lions",
+        "name": "Imperial Lions Frame",
+        "price": 180000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🦁",
+        "accent": 0xFFF59E0B,
+        "assetPath": "assets/store/Imperial Lions Fram.jpg",
+      },
+      {
+        "id": "frame_king_fox",
+        "category": "frame",
+        "code": "King Fox",
+        "name": "King Fox Avatar Frame",
+        "price": 135000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🦊",
+        "accent": 0xFFEA580C,
+        "assetPath": "assets/store/King Fox Avarar Frame.jpg",
+      },
+      {
+        "id": "frame_lion_whale",
+        "category": "frame",
+        "code": "Lion & Whale",
+        "name": "Lion & Whale Emperor Frame",
+        "price": 220000,
+        "days": 30,
+        "hot": true,
+        "emoji": "👑",
+        "accent": 0xFFD97706,
+        "assetPath": "assets/store/Lion&Whale Emperor.jpg",
+      },
+      {
+        "id": "frame_ocean_crown",
+        "category": "frame",
+        "code": "Ocean Crown",
+        "name": "Ocean Crown Realm Frame",
+        "price": 160000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🌊",
+        "accent": 0xFF0EA5E9,
+        "assetPath": "assets/store/Ocean Crown Realm.jpg",
+      },
+      {
+        "id": "frame_pink_kraken",
+        "category": "frame",
+        "code": "Pink Kraken",
+        "name": "Pink Kraken Crown Frame",
+        "price": 175000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🐙",
+        "accent": 0xFFEC4899,
+        "assetPath": "assets/store/Pink Kraken Crown.jpg",
+      },
+      {
+        "id": "frame_seraphic_angel",
+        "category": "frame",
+        "code": "Seraphic Angel",
+        "name": "Seraphic Angel Heart Frame",
+        "price": 190000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🪽",
+        "accent": 0xFFA855F7,
+        "assetPath": "assets/store/Seraphic Angel Heart.jpg",
+      },
+      {
+        "id": "frame_twin_whales",
+        "category": "frame",
+        "code": "Twin Whales",
+        "name": "Twin Whales Crown Frame",
+        "price": 165000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🐋",
+        "accent": 0xFF2563EB,
+        "assetPath": "assets/store/Twin Whales Crown.jpg",
+      },
+      {
+        "id": "frame_royal_vip_141",
+        "category": "frame",
+        "code": "Royal Aura",
+        "name": "Royal Aura Frame",
+        "price": 140000,
+        "days": 30,
+        "hot": false,
+        "emoji": "✨",
+        "accent": 0xFF10B981,
+        "assetPath": "assets/store/IMG_20261110_140647_141.jpg",
+      },
+      {
+        "id": "frame_top_contrib_1",
+        "category": "frame",
+        "code": "Rank 1 Gold",
+        "name": "Top Contributor Rank 1",
+        "price": 300000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🥇",
+        "accent": 0xFFF59E0B,
+        "assetPath": "assets/store/top_contributors_rank_1.webp",
+      },
+      {
+        "id": "frame_top_contrib_2",
+        "category": "frame",
+        "code": "Rank 2 Silver",
+        "name": "Top Contributor Rank 2",
+        "price": 240000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🥈",
+        "accent": 0xFF64748B,
+        "assetPath": "assets/store/top_contributors_rank_2.png",
+      },
+      {
+        "id": "frame_top50_rank3",
+        "category": "frame",
+        "code": "Top 50 Rank 3",
+        "name": "Top 50 Rank 3 Frame",
+        "price": 200000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🥉",
+        "accent": 0xFFB45309,
+        "assetPath": "assets/store/top50_rank3_frame.webp",
+      },
+      {
+        "id": "frame_roomframe_3",
+        "category": "frame",
+        "code": "Imperial Crest",
+        "name": "Imperial Crest Frame",
+        "price": 150000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🛡️",
+        "accent": 0xFF14B8A6,
+        "assetPath": "assets/store/roomframe3.png",
+      },
+      {
+        "id": "frame_anim_1",
+        "category": "frame",
+        "code": "Animated #1",
+        "name": "Animated Video Frame #1",
+        "price": 280000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🎬",
+        "accent": 0xFF8B5CF6,
+        "assetPath": "assets/store/frames/4_6021361136140558614.mp4",
+      },
+      {
+        "id": "frame_anim_2",
+        "category": "frame",
+        "code": "Animated #2",
+        "name": "Animated Video Frame #2",
+        "price": 280000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🎬",
+        "accent": 0xFFEC4899,
+        "assetPath": "assets/store/frames/4_6021361136140558615.mp4",
+      },
+      {
+        "id": "frame_anim_3",
+        "category": "frame",
+        "code": "Animated #3",
+        "name": "Animated Video Frame #3",
+        "price": 280000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🎬",
+        "accent": 0xFF06B6D4,
+        "assetPath": "assets/store/frames/4_6021361136140558616.mp4",
+      },
+      {
+        "id": "frame_anim_4",
+        "category": "frame",
+        "code": "Animated #4",
+        "name": "Animated Video Frame #4",
+        "price": 320000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🎬",
+        "accent": 0xFFF59E0B,
+        "assetPath": "assets/store/frames/4_6023861743409706517.mp4",
+      },
+      {
+        "id": "frame_anim_5",
+        "category": "frame",
+        "code": "Animated #5",
+        "name": "Animated Video Frame #5",
+        "price": 350000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🎬",
+        "accent": 0xFFEF4444,
+        "assetPath": "assets/store/frames/VID_20261109_133943_787.mp4",
+      },
+      {
+        "id": "frame_anim_15",
+        "category": "frame",
+        "code": "Animated #15",
+        "name": "Animated Video Frame #15",
+        "price": 300000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🎬",
+        "accent": 0xFF3B82F6,
+        "assetPath": "assets/store/frames/15.mp4",
+      },
     ],
     "entry": [
-      {"id": "entry_supercar", "category": "entry", "code": "Gold Supercar", "name": "Gold Supercar Ride", "price": 120000, "days": 30, "hot": true, "emoji": "🏎️", "accent": 0xFFF59E0B},
-      {"id": "entry_helicopter", "category": "entry", "code": "VIP Helicopter", "name": "VIP Helicopter Ride", "price": 220000, "days": 30, "hot": true, "emoji": "🚁", "accent": 0xFF0284C7},
-      {"id": "entry_yacht", "category": "entry", "code": "Luxury Yacht", "name": "Luxury Yacht Ride", "price": 350000, "days": 30, "hot": false, "emoji": "🛥️", "accent": 0xFF06B6D4},
-      {"id": "entry_jet", "category": "entry", "code": "Private Jet", "name": "Private Jet Ride", "price": 500000, "days": 30, "hot": true, "emoji": "✈️", "accent": 0xFF7C3AED},
-      {"id": "entry_rocket", "category": "entry", "code": "Space Rocket", "name": "Space Rocket Ride", "price": 750000, "days": 30, "hot": true, "emoji": "🚀", "accent": 0xFFEF4444},
-      {"id": "entry_dragon", "category": "entry", "code": "Celestial Dragon", "name": "Celestial Dragon Ride", "price": 950000, "days": 30, "hot": true, "emoji": "🐲", "accent": 0xFFEC4899},
+      {
+        "id": "entry_video_15",
+        "category": "entry",
+        "code": "Entry #15",
+        "name": "Royal Entrance #15",
+        "price": 220000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🏎️",
+        "accent": 0xFFF59E0B,
+        "assetPath": "assets/store/15.mp4",
+      },
+      {
+        "id": "entry_video_16",
+        "category": "entry",
+        "code": "Entry #16",
+        "name": "Royal Entrance #16",
+        "price": 350000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🚀",
+        "accent": 0xFFEF4444,
+        "assetPath": "assets/store/16.mp4",
+      },
+      {
+        "id": "entry_video_vip",
+        "category": "entry",
+        "code": "VIP Entrance",
+        "name": "VIP Grand Entrance",
+        "price": 500000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🐲",
+        "accent": 0xFF7C3AED,
+        "assetPath": "assets/store/VID_20261109_133943_787.mp4",
+      },
     ],
     "theme": [
       {"id": "theme_royal_gold", "category": "theme", "code": "Royal Gold", "name": "Royal Gold Room Theme", "price": 60000, "days": 30, "hot": true, "emoji": "🏛️", "accent": 0xFFD97706},
@@ -128,10 +393,54 @@ class _StoreScreenState extends State<StoreScreen> {
       {"id": "rcard_emerald", "category": "room_card", "code": "Emerald Crest", "name": "Emerald Crest Card", "price": 180000, "days": 30, "hot": false, "emoji": "🔰", "accent": 0xFF10B981},
     ],
     "room_frame": [
-      {"id": "rframe_aurora", "category": "room_frame", "code": "Aurora Glow", "name": "Aurora Room Frame", "price": 75000, "days": 30, "hot": true, "emoji": "🌌", "accent": 0xFF3B82F6},
-      {"id": "rframe_golden_arch", "category": "room_frame", "code": "Golden Arch", "name": "Golden Arch Frame", "price": 130000, "days": 30, "hot": true, "emoji": "🖼️", "accent": 0xFFF59E0B},
-      {"id": "rframe_phoenix", "category": "room_frame", "code": "Phoenix Border", "name": "Phoenix Room Frame", "price": 210000, "days": 30, "hot": false, "emoji": "🦅", "accent": 0xFFEF4444},
-      {"id": "rframe_imperial", "category": "room_frame", "code": "Imperial Jade", "name": "Imperial Jade Frame", "price": 260000, "days": 30, "hot": true, "emoji": "🐉", "accent": 0xFF10B981},
+      {
+        "id": "rframe_imperial_3",
+        "category": "room_frame",
+        "code": "Room Frame 3",
+        "name": "Imperial Room Frame",
+        "price": 130000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🖼️",
+        "accent": 0xFFF59E0B,
+        "assetPath": "assets/store/roomframe3.png",
+      },
+      {
+        "id": "rframe_top1",
+        "category": "room_frame",
+        "code": "Top 1 Frame",
+        "name": "Top Contributor Room Frame",
+        "price": 210000,
+        "days": 30,
+        "hot": true,
+        "emoji": "🌌",
+        "accent": 0xFF3B82F6,
+        "assetPath": "assets/store/top_contributors_rank_1.webp",
+      },
+      {
+        "id": "rframe_top2",
+        "category": "room_frame",
+        "code": "Top 2 Frame",
+        "name": "Rank 2 Room Frame",
+        "price": 180000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🦅",
+        "accent": 0xFFEF4444,
+        "assetPath": "assets/store/top_contributors_rank_2.png",
+      },
+      {
+        "id": "rframe_top50_3",
+        "category": "room_frame",
+        "code": "Top 50 Frame",
+        "name": "Top 50 Room Frame",
+        "price": 160000,
+        "days": 30,
+        "hot": false,
+        "emoji": "🐉",
+        "accent": 0xFF10B981,
+        "assetPath": "assets/store/top50_rank3_frame.webp",
+      },
     ],
     "profile_card": [
       {"id": "pcard_starlight", "category": "profile_card", "code": "Starlight", "name": "Starlight Profile Card", "price": 40000, "days": 30, "hot": true, "emoji": "✨", "accent": 0xFF06B6D4},
@@ -204,7 +513,6 @@ class _StoreScreenState extends State<StoreScreen> {
         final Map<String, dynamic> rawEq =
             Map<String, dynamic>.from(data['equipped'] ?? {});
 
-        // Automatically expire items whose 30-day period has ended
         final now = DateTime.now();
         final Map<String, dynamic> validInv = {};
         final Map<String, dynamic> expiredCleanup = {};
@@ -229,6 +537,7 @@ class _StoreScreenState extends State<StoreScreen> {
                   }
                 } else if (cat == 'frame') {
                   expiredCleanup['equippedFrame'] = "default";
+                  expiredCleanup['equippedFrameAsset'] = "";
                 }
               }
             } else {
@@ -275,13 +584,10 @@ class _StoreScreenState extends State<StoreScreen> {
     );
   }
 
-  bool _isItemOwned(String itemId) {
-    return _ownedItems.containsKey(itemId);
-  }
+  bool _isItemOwned(String itemId) => _ownedItems.containsKey(itemId);
 
-  bool _isItemEquipped(String category, String itemId) {
-    return _equippedItems[category] == itemId;
-  }
+  bool _isItemEquipped(String category, String itemId) =>
+      _equippedItems[category] == itemId;
 
   String _categoryDisplayName(String catId) {
     for (final c in _categories) {
@@ -307,18 +613,14 @@ class _StoreScreenState extends State<StoreScreen> {
           .toList();
     }
     if (catId == "popular") {
-      // Curated mix across Special IDs, Frames, Rides, and Themes
       final List<Map<String, dynamic>> mix = [];
-      mix.addAll(_specialIdCatalog
-          .take(4)
-          .map((e) => Map<String, dynamic>.from(e)));
       mix.addAll((_categoryCatalogs["frame"] ?? [])
-          .take(2)
+          .take(6)
           .map((e) => Map<String, dynamic>.from(e)));
       mix.addAll((_categoryCatalogs["entry"] ?? [])
           .take(2)
           .map((e) => Map<String, dynamic>.from(e)));
-      mix.addAll((_categoryCatalogs["theme"] ?? [])
+      mix.addAll(_specialIdCatalog
           .take(2)
           .map((e) => Map<String, dynamic>.from(e)));
       return mix;
@@ -336,6 +638,7 @@ class _StoreScreenState extends State<StoreScreen> {
     required String emojiIcon,
     required int price,
     required int days,
+    String assetPath = "",
   }) async {
     final user = _currentUser;
     if (user == null) {
@@ -346,7 +649,6 @@ class _StoreScreenState extends State<StoreScreen> {
     final bool owned = _isItemOwned(itemId);
     final bool equipped = _isItemEquipped(categoryId, itemId);
 
-    // Check if Special ID is already owned by another user globally
     if (!owned && categoryId == 'special_id') {
       final String? ownerUid = _claimedSpecialIdOwners[codeLabel];
       if (_globallyClaimedSpecialIds.contains(codeLabel) &&
@@ -380,9 +682,11 @@ class _StoreScreenState extends State<StoreScreen> {
           }
         } else if (categoryId == 'frame') {
           updates['equippedFrame'] = nextEquip ? itemId : "default";
+          updates['equippedFrameAsset'] = nextEquip ? assetPath : "";
         } else if (categoryId == 'entry') {
           updates['equippedEntry'] = nextEquip ? itemId : "";
           updates['equippedEntryName'] = nextEquip ? displayName : "";
+          updates['equippedEntryAsset'] = nextEquip ? assetPath : "";
         } else if (categoryId == 'theme') {
           updates['equippedTheme'] = nextEquip ? itemId : "";
         }
@@ -504,6 +808,7 @@ class _StoreScreenState extends State<StoreScreen> {
               'name': displayName,
               'code': codeLabel,
               'icon': emojiIcon,
+              'assetPath': assetPath,
               'category': categoryId,
               'days': days,
               'purchasedAt': FieldValue.serverTimestamp(),
@@ -530,9 +835,11 @@ class _StoreScreenState extends State<StoreScreen> {
           }
         } else if (categoryId == 'frame') {
           userUpdates['equippedFrame'] = itemId;
+          userUpdates['equippedFrameAsset'] = assetPath;
         } else if (categoryId == 'entry') {
           userUpdates['equippedEntry'] = itemId;
           userUpdates['equippedEntryName'] = displayName;
+          userUpdates['equippedEntryAsset'] = assetPath;
         } else if (categoryId == 'theme') {
           userUpdates['equippedTheme'] = itemId;
         }
@@ -553,9 +860,47 @@ class _StoreScreenState extends State<StoreScreen> {
     required String itemCat,
     required String code,
     required String emoji,
+    required String assetPath,
     required bool isPurple,
     required Color accentColor,
   }) {
+    // 1. Real Asset Preview (Image or Looping MP4 Video)
+    if (assetPath.isNotEmpty) {
+      final bool isVideo = assetPath.toLowerCase().endsWith('.mp4');
+      if (isVideo) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 82,
+            height: 82,
+            child: _MiniLoopVideoPreview(
+              assetPath: assetPath,
+              fallbackEmoji: emoji,
+              accentColor: accentColor,
+            ),
+          ),
+        );
+      }
+
+      return Container(
+        width: 80,
+        height: 80,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: accentColor.withOpacity(0.5), width: 1.5),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Image.asset(
+          assetPath,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Center(
+            child: Text(emoji, style: const TextStyle(fontSize: 32)),
+          ),
+        ),
+      );
+    }
+
+    // 2. Special ID badge
     if (itemCat == "special_id") {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -595,6 +940,7 @@ class _StoreScreenState extends State<StoreScreen> {
       );
     }
 
+    // 3. Fallback Emoji Frame/Icon
     if (itemCat == "frame") {
       return Container(
         width: 64,
@@ -661,7 +1007,6 @@ class _StoreScreenState extends State<StoreScreen> {
           ),
         ),
         actions: [
-          // Live Coin Balance Pill + Quick Wallet Recharge
           GestureDetector(
             onTap: () {
               if (uid.isEmpty) return;
@@ -823,6 +1168,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                   .toString(),
                           "emoji": (d['emoji'] ?? d['icon'] ?? "🎁").toString(),
                           "accent": (d['accent'] as num?)?.toInt() ?? 0xFF00C4B4,
+                          "assetPath": (d['assetPath'] ?? '').toString(),
                         });
                       }
                     } else {
@@ -854,6 +1200,8 @@ class _StoreScreenState extends State<StoreScreen> {
                         final bool isPurple = item["style"] == "purple";
                         final String emoji =
                             (item["emoji"] ?? "🎁").toString();
+                        final String assetPath =
+                            (item["assetPath"] ?? "").toString();
                         final Color accentColor = Color(
                             (item["accent"] as num?)?.toInt() ?? 0xFF00C4B4);
 
@@ -878,6 +1226,7 @@ class _StoreScreenState extends State<StoreScreen> {
                             emojiIcon: emoji,
                             price: price,
                             days: days,
+                            assetPath: assetPath,
                           ),
                           child: Opacity(
                             opacity: takenByOther ? 0.58 : 1.0,
@@ -920,6 +1269,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                               itemCat: itemCat,
                                               code: code,
                                               emoji: emoji,
+                                              assetPath: assetPath,
                                               isPurple: isPurple,
                                               accentColor: accentColor,
                                             ),
@@ -1050,6 +1400,79 @@ class _StoreScreenState extends State<StoreScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _MiniLoopVideoPreview extends StatefulWidget {
+  final String assetPath;
+  final String fallbackEmoji;
+  final Color accentColor;
+
+  const _MiniLoopVideoPreview({
+    required this.assetPath,
+    required this.fallbackEmoji,
+    required this.accentColor,
+  });
+
+  @override
+  State<_MiniLoopVideoPreview> createState() => _MiniLoopVideoPreviewState();
+}
+
+class _MiniLoopVideoPreviewState extends State<_MiniLoopVideoPreview> {
+  VideoPlayerController? _controller;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initVideo();
+  }
+
+  Future<void> _initVideo() async {
+    try {
+      final ctrl = VideoPlayerController.asset(widget.assetPath);
+      _controller = ctrl;
+      await ctrl.initialize();
+      await ctrl.setVolume(0);
+      await ctrl.setLooping(true);
+      await ctrl.play();
+      if (mounted) {
+        setState(() => _initialized = true);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _initialized = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_initialized || _controller == null) {
+      return Container(
+        decoration: BoxDecoration(
+          color: widget.accentColor.withOpacity(0.14),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Center(
+          child: Text(widget.fallbackEmoji, style: const TextStyle(fontSize: 30)),
+        ),
+      );
+    }
+    return FittedBox(
+      fit: BoxFit.cover,
+      child: SizedBox(
+        width: _controller!.value.size.width,
+        height: _controller!.value.size.height,
+        child: VideoPlayer(_controller!),
       ),
     );
   }
