@@ -109,6 +109,7 @@ class VoiceRoomScreen extends StatefulWidget {
   final int userNumericId;
   final String userUid;
   final String userName;
+  final int roomHostNumericId;
 
   const VoiceRoomScreen({
     super.key,
@@ -118,6 +119,7 @@ class VoiceRoomScreen extends StatefulWidget {
     required this.userNumericId,
     this.userUid = "user_guest_id",
     this.userName = "Me",
+    this.roomHostNumericId = 0,
   });
 
   @override
@@ -155,6 +157,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   List<String> _roomAdmins = [];
   String _liveRoomTitle = "";
   String _roomHostUid = "";
+  int _roomHostNumericId = 0;
+  String _fetchedHostUidForId = "";
+
+  bool get _isSupportRoom {
+    return widget.roomId.trim() == "100089" || _roomHostNumericId == 100089;
+  }
   String _roomAnnouncement = "";
   String _hostProfileBio = "";
   String _equippedFrame = "default";
@@ -305,7 +313,6 @@ Map<String, dynamic>? _activeRedPacket;
   bool get _isAdminUser {
     if (_isRoomOwner) return true;
     if (_roomAdmins.contains(_resolvedUid)) return true;
-    if (_roomAdmins.contains(_effectiveUserName)) return true;
     if (widget.userNumericId > 0 && _roomAdmins.contains('${widget.userNumericId}')) {
       return true;
     }
@@ -400,6 +407,9 @@ String _toGiftImageAsset(String path) {
     WidgetsBinding.instance.addObserver(this);
     _liveRoomTitle = widget.roomTitle;
     _myDisplayName = widget.userName;
+    _roomHostNumericId = widget.roomHostNumericId > 0
+        ? widget.roomHostNumericId
+        : (int.tryParse(widget.roomId.trim()) ?? 0);
     _sessionStartMs = DateTime.now().millisecondsSinceEpoch;
     _seats = List.filled(30, null);
     _seatUids = List.filled(30, null);
@@ -617,22 +627,35 @@ try {
           .get();
       if (!uSnap.exists || uSnap.data() == null || !mounted) return;
       final d = uSnap.data()!;
+      final int fetchedHostNumId = (d['numericId'] as num?)?.toInt() ?? 0;
       final String bioText = (d['roomAnnouncement'] ??
               d['announcement'] ??
               d['bio'] ??
               '')
           .toString()
           .trim();
-      if (bioText.isNotEmpty) {
+      if (bioText.isNotEmpty || (fetchedHostNumId > 0 && _roomHostNumericId <= 0)) {
         setState(() {
-          _hostProfileBio = bioText;
+          if (bioText.isNotEmpty) _hostProfileBio = bioText;
+          if (fetchedHostNumId > 0 && _roomHostNumericId <= 0) {
+            _roomHostNumericId = fetchedHostNumId;
+          }
         });
-        if (_isRoomOwner && _roomAnnouncement.isEmpty) {
-          FirebaseFirestore.instance
-              .collection('rooms')
-              .doc(widget.roomId)
-              .set({'announcement': bioText}, SetOptions(merge: true))
-              .catchError((_) {});
+        if (_isRoomOwner) {
+          final Map<String, dynamic> syncUpdates = {};
+          if (bioText.isNotEmpty && _roomAnnouncement.isEmpty) {
+            syncUpdates['announcement'] = bioText;
+          }
+          if (fetchedHostNumId > 0) {
+            syncUpdates['hostNumericId'] = fetchedHostNumId;
+          }
+          if (syncUpdates.isNotEmpty) {
+            FirebaseFirestore.instance
+                .collection('rooms')
+                .doc(widget.roomId)
+                .set(syncUpdates, SetOptions(merge: true))
+                .catchError((_) {});
+          }
         }
       }
     } catch (_) {}
@@ -929,6 +952,7 @@ void _initWalletAndProfileSync() {
               .set({
             'hostUid': _resolvedUid,
             'hostName': _effectiveUserName,
+            if (widget.userNumericId > 0) 'hostNumericId': widget.userNumericId,
             'isAgentHost': amAgent,
             'goldenSeatCount': amAgent ? 6 : 3,
             if (_equippedTheme.isNotEmpty) 'roomTheme': _equippedTheme,
@@ -1035,10 +1059,12 @@ void _initWalletAndProfileSync() {
         final data = snap.data()!;
         final int remCount = (data['remainingCount'] as num?)?.toInt() ?? 0;
         final int remCoins = (data['remainingCoins'] as num?)?.toInt() ?? 0;
+        final int expMs = (data['expiresAtMs'] as num?)?.toInt() ?? 0;
         final List claimed = List.from((data['claimedBy'] as List?) ?? []);
         final List claimsList = List.from((data['claims'] as List?) ?? []);
         senderName = (data['senderName'] ?? 'User').toString();
 
+        if (expMs > 0 && DateTime.now().millisecondsSinceEpoch > expMs) return;
         if (remCount <= 0) return;
         if (remCoins <= 0) return;
         if (claimed.contains(_resolvedUid)) return;
@@ -1064,15 +1090,14 @@ void _initWalletAndProfileSync() {
           'claimedBy': claimed,
           'claims': claimsList,
         });
+        tx.set(
+          FirebaseFirestore.instance.collection('users').doc(_resolvedUid),
+          {'coins': FieldValue.increment(wonAmount)},
+          SetOptions(merge: true),
+        );
       });
 
       if (wonAmount > 0) {
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(_resolvedUid)
-            .set({
-          'coins': FieldValue.increment(wonAmount),
-        }, SetOptions(merge: true));
 
         _luckyWinToastTimer?.cancel();
         if (mounted) {
@@ -1176,7 +1201,7 @@ void _initWalletAndProfileSync() {
                         Text(
                           note,
                           style: const TextStyle(
-                              color: const Color(0xFFFEF08A),
+                              color: Color(0xFFFEF08A),
                               fontSize: 13,
                               fontWeight: FontWeight.bold),
                         ),
@@ -1485,6 +1510,12 @@ if (snapshot.exists && snapshot.data() != null) {
         final String updatedTitle =
             (data['roomTitle'] ?? data['title'] ?? '').toString();
         final String hostUidDoc = (data['hostUid'] ?? '').toString();
+        final int hostNumIdDoc = ((data['hostNumericId'] ??
+                    data['ownerNumericId'] ??
+                    data['shortId'] ??
+                    data['roomNumericId']) as num?)
+                ?.toInt() ??
+            0;
         final String announcementText =
             (data['announcement'] ?? '').toString();
         final bool allClosed = data['allMicsClosed'] == true;
@@ -1657,10 +1688,6 @@ if (snapshot.exists && snapshot.data() != null) {
           });
         }
 
-        if (duplicateCleanup.isNotEmpty) {
-          roomRef.update(duplicateCleanup).catchError((_) {});
-        }
-
         final int nowMs = DateTime.now().millisecondsSinceEpoch;
         final Map<String, Map<String, dynamic>> membersByUid = {};
         if (data['onlineUsers'] is Map) {
@@ -1676,6 +1703,10 @@ if (snapshot.exists && snapshot.data() != null) {
               }
             }
           });
+        }
+
+        if (duplicateCleanup.isNotEmpty) {
+          roomRef.update(duplicateCleanup).catchError((_) {});
         }
         membersByUid[_resolvedUid] = _buildMyPresencePayload();
         activeMap.forEach((seatKey, seatVal) {
@@ -1721,6 +1752,12 @@ if (snapshot.exists && snapshot.data() != null) {
           if (hostUidDoc.isNotEmpty) {
             _roomHostUid = hostUidDoc;
           }
+          if (hostNumIdDoc > 0) {
+            _roomHostNumericId = hostNumIdDoc;
+          } else if (_roomHostNumericId <= 0 &&
+              int.tryParse(widget.roomId.trim()) != null) {
+            _roomHostNumericId = int.parse(widget.roomId.trim());
+          }
           if (announcementText.isNotEmpty) {
             _roomAnnouncement = announcementText;
           }
@@ -1761,6 +1798,7 @@ if (snapshot.exists && snapshot.data() != null) {
                   actions: [
                     TextButton(
                       onPressed: () {
+                        _isShowingPasswordPrompt = false;
                         Navigator.pop(dCtx);
                         _cleanupAndLeave();
                         if (mounted) Navigator.pop(context);
@@ -1792,7 +1830,11 @@ if (snapshot.exists && snapshot.data() != null) {
                     ),
                   ],
                 ),
-              );
+              ).whenComplete(() {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  pinCtrl.dispose();
+                });
+              });
             });
           }
           _roomTheme = rTheme;
@@ -1874,6 +1916,13 @@ _seatUids[i] = uid;
             _agoraService.setMicrophoneMute(true);
           }
         });
+
+        if (_roomHostNumericId <= 0 &&
+            _roomHostUid.isNotEmpty &&
+            _fetchedHostUidForId != _roomHostUid) {
+          _fetchedHostUidForId = _roomHostUid;
+          unawaited(_fetchHostProfileAnnouncement());
+        }
 
         if (_mySeatIndex != null) {
           _setScreenWakeLock(true);
@@ -2029,7 +2078,7 @@ _seatUids[i] = uid;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_chatScrollController.hasClients) {
         _chatScrollController.animateTo(
-          _chatScrollController.position.maxScrollExtent,
+          0.0,
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
@@ -2173,14 +2222,32 @@ _seatUids[i] = uid;
       final String cleanChannelId = widget.roomId.trim();
 
       if (_agoraService.engine != null) {
-        await _agoraService.joinRoom(
-          channelId: cleanChannelId,
-          uid: effectiveUid,
-          isSpeaker: _mySeatIndex != null,
-          roomTitle: widget.roomTitle,
-          seatCount: _totalSeats,
-        );
-        _ensureSpeakerLoud();
+        try {
+          await _agoraService.joinRoom(
+            channelId: cleanChannelId,
+            uid: effectiveUid,
+            isSpeaker: _mySeatIndex != null,
+            roomTitle: widget.roomTitle,
+            seatCount: _totalSeats,
+          );
+          _ensureSpeakerLoud();
+        } catch (joinErr) {
+          if (joinErr.toString().contains('Null check')) {
+            await Future.delayed(const Duration(milliseconds: 450));
+            if (mounted && !_hasCleanedUp && _agoraService.engine != null) {
+              await _agoraService.joinRoom(
+                channelId: cleanChannelId,
+                uid: effectiveUid,
+                isSpeaker: _mySeatIndex != null,
+                roomTitle: widget.roomTitle,
+                seatCount: _totalSeats,
+              );
+              _ensureSpeakerLoud();
+            }
+          } else {
+            rethrow;
+          }
+        }
       }
     } catch (_) {}
 
@@ -2221,6 +2288,7 @@ _seatUids[i] = uid;
                 userNumericId: uNumId,
                 userUid: uUid,
                 userName: uName,
+                roomHostNumericId: _roomHostNumericId,
               ),
             ),
           );
@@ -2258,7 +2326,10 @@ _seatUids[i] = uid;
                 'name': uName,
                 'numericId': activeNumId,
                 'isMuted': mute,
+                'frame': _equippedFrame,
                 'vipLevel': _myVipLevel,
+                if (_myAvatarUrl.isNotEmpty && _myAvatarUrl.startsWith('http'))
+                  'avatar': _myAvatarUrl,
                 'updatedAt': DateTime.now().millisecondsSinceEpoch,
               }
             }
@@ -2276,6 +2347,10 @@ _seatUids[i] = uid;
                 'name': uName,
                 'numericId': activeNumId,
                 'isMuted': RoomSessionManager.instance.isMuted,
+                'frame': _equippedFrame,
+                'vipLevel': _myVipLevel,
+                if (_myAvatarUrl.isNotEmpty && _myAvatarUrl.startsWith('http'))
+                  'avatar': _myAvatarUrl,
                 'updatedAt': DateTime.now().millisecondsSinceEpoch,
               }
             }
@@ -4109,6 +4184,7 @@ if (_mySeatIndex != null) {
       icon: giftIconStr,
       isLucky: true,
       wonCoins: wonCoins,
+      luckyMultiplier: wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
       fromCombo: true,
       existingBurstId: comboBurstId,
     );
@@ -4152,6 +4228,8 @@ if (_mySeatIndex != null) {
             senderUpdates['receivedGiftPoints'] = FieldValue.increment(selfPts);
             senderUpdates['giftIncomeLast7Days'] = FieldValue.increment(selfPts);
             senderUpdates['charmExp'] = FieldValue.increment(selfPts);
+            senderUpdates['todayTaskPoints'] = FieldValue.increment(selfPts);
+            senderUpdates['weekTaskPoints'] = FieldValue.increment(selfPts);
           }
           tx.set(senderRef, senderUpdates, SetOptions(merge: true));
 
@@ -4163,6 +4241,8 @@ if (_mySeatIndex != null) {
                 'receivedGiftPoints': FieldValue.increment(pGain),
                 'giftIncomeLast7Days': FieldValue.increment(pGain),
                 'charmExp': FieldValue.increment(pGain),
+                'todayTaskPoints': FieldValue.increment(pGain),
+                'weekTaskPoints': FieldValue.increment(pGain),
               },
               SetOptions(merge: true),
             );
@@ -4191,14 +4271,25 @@ if (_mySeatIndex != null) {
             'multiplier': nextCombo,
             'seats': activeTargets,
             'totalCost': totalSpend,
+            'pointsAwarded': ptsPerSeat * activeTargets.length,
             'isLucky': true,
             'wonCoins': wonCoins,
             'luckyMultiplier':
                 wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
+            'ts': DateTime.now().millisecondsSinceEpoch,
             'createdAt': FieldValue.serverTimestamp(),
           });
-        });
-      } catch (_) {}
+        }).timeout(const Duration(seconds: 10));
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _myCoins -= netChange;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Gift send failed: ${e.toString().replaceFirst('Exception: ', '')}")),
+          );
+        }
+      }
     });
   }
 
@@ -4235,14 +4326,18 @@ if (_mySeatIndex != null) {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: double.infinity),
       builder: (ctx) => GiftDialog(
         roomId: widget.roomId,
         activeUsers: seatedList,
         userCoins: _myCoins,
+        senderName: _effectiveUserName,
         onCoinsUpdated: (newCoins) {
-          setState(() {
-            _myCoins = newCoins;
-          });
+          if (mounted) {
+            setState(() {
+              _myCoins = newCoins;
+            });
+          }
         },
       ),
     );
@@ -4253,7 +4348,9 @@ if (_mySeatIndex != null) {
       final String thumbAsset = result.gift.imageAsset;
 
       if (isLucky && result.wonCoins >= 1000) {
-        _playLuckyCoinSound();
+        if (result.wonCoins < kMinWinSoundThreshold) {
+          _playLuckyCoinSound();
+        }
         _showCompactWinBadge(result.wonCoins, winnerName: _effectiveUserName);
         final int multX = max(1, result.wonCoins ~/ max(1, result.gift.price));
         _pushWinnerToMarquee(
@@ -4485,6 +4582,60 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     });
 
     _agoraService.leaveRoom();
+  }
+
+  Future<void> _cleanupAndLeaveAsync() async {
+    if (_hasCleanedUp) return;
+    _hasCleanedUp = true;
+    _setScreenWakeLock(false);
+    _stopMicMinutesTracking();
+    _heartbeatTimer?.cancel();
+    RoomSessionManager.instance.clearSessionOnly();
+
+    final roomRef =
+        FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
+    final Map<String, dynamic> removeSeats = {};
+    for (int i = 0; i < 30; i++) {
+      bool isMySeat = false;
+      if (_seatUids[i] == _resolvedUid) isMySeat = true;
+      if (_mySeatIndex == i) isMySeat = true;
+      if (isMySeat) {
+        removeSeats['$i'] = FieldValue.delete();
+      }
+    }
+    final Map<String, dynamic> cleanupUpdates = {
+      'onlineUsers.$_resolvedUid': FieldValue.delete(),
+    };
+    removeSeats.forEach((k, v) {
+      cleanupUpdates['activeSeats.$k'] = v;
+    });
+    for (int i = 0; i < 30; i++) {
+      if (removeSeats.containsKey('$i')) {
+        cleanupUpdates['seatGifts.$i'] = 0;
+      }
+    }
+    final bool anyOtherUserOnline = _roomMembersList.any(
+        (m) => (m['uid'] ?? '').toString() != _resolvedUid);
+    if (!anyOtherUserOnline) {
+      cleanupUpdates['isLive'] = false;
+      cleanupUpdates['onlineCount'] = 0;
+    }
+    try {
+      await roomRef.update(cleanupUpdates).timeout(const Duration(seconds: 2));
+    } catch (_) {
+      if (removeSeats.isNotEmpty) {
+        try {
+          await roomRef
+              .set({'activeSeats': removeSeats}, SetOptions(merge: true))
+              .timeout(const Duration(seconds: 2));
+        } catch (_) {}
+      }
+    }
+
+    try {
+      await _agoraService.leaveRoom().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    await Future.delayed(const Duration(milliseconds: 250));
   }
 
   @override
@@ -5496,12 +5647,12 @@ onTap: () async {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           GestureDetector(
             onTap: _showMiniGamesSheet,
             child: Container(
-              width: 40,
-              height: 40,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: const LinearGradient(
@@ -5585,9 +5736,7 @@ onTap: () async {
             userName: _effectiveUserName,
             userUid: _resolvedUid,
             userNumericId: _myAgoraUid > 0 ? _myAgoraUid : widget.userNumericId,
-            onBeforeNavigate: () async {
-              _cleanupAndLeave();
-            },
+            onBeforeNavigate: _cleanupAndLeaveAsync,
           ),
           const SizedBox(width: 6),
           GestureDetector(
@@ -5740,6 +5889,26 @@ dynamic _buildSeatedUsersList() {
                                             ),
                                           ),
                                         ),
+                                        if (_isSupportRoom) ...[
+                                          const SizedBox(width: 5),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 5, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF16A34A),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: const Text(
+                                              "SUPPORT",
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 7.5,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                         if (_roomPassword != null) ...[
                                           const SizedBox(width: 4),
                                           const Icon(Icons.lock,
@@ -5748,7 +5917,7 @@ dynamic _buildSeatedUsersList() {
                                       ],
                                     ),
                                     Text(
-                                      "ID:${widget.userNumericId > 0 ? widget.userNumericId : _myUid}",
+                                      "ID:${_roomHostNumericId > 0 ? _roomHostNumericId : (int.tryParse(widget.roomId.trim()) != null ? widget.roomId.trim() : (_isRoomOwner && widget.userNumericId > 0 ? widget.userNumericId : '...'))}",
                                       style: const TextStyle(
                                         color: Colors.white70,
                                         fontSize: 9.5,
@@ -6456,6 +6625,8 @@ class GreenSupportRoomButton extends StatelessWidget {
   final int? userNumericId;
   final Future<void> Function()? onBeforeNavigate;
 
+  static bool _isSwitchingRoom = false;
+
   const GreenSupportRoomButton({
     super.key,
     this.currentRoomId = '',
@@ -6466,6 +6637,7 @@ class GreenSupportRoomButton extends StatelessWidget {
   });
 
   Future<void> _enterSupportRoom(BuildContext context) async {
+    if (_isSwitchingRoom) return;
     const String targetSupportId = "100089";
     if (currentRoomId.trim() == targetSupportId) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -6477,21 +6649,20 @@ class GreenSupportRoomButton extends StatelessWidget {
       return;
     }
 
+    _isSwitchingRoom = true;
     String resolvedRoomDocId = targetSupportId;
     String resolvedTitle = "Support Room";
     String resolvedHostName = "Support";
+    int resolvedHostNumericId = 100089;
 
     try {
       final db = FirebaseFirestore.instance;
+      Map<String, dynamic>? foundData;
       final directSnap =
           await db.collection('rooms').doc(targetSupportId).get();
       if (directSnap.exists && directSnap.data() != null) {
-        final d = directSnap.data()!;
         resolvedRoomDocId = directSnap.id;
-        final t = (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
-        final h = (d['hostName'] ?? '').toString().trim();
-        if (t.isNotEmpty) resolvedTitle = t;
-        if (h.isNotEmpty) resolvedHostName = h;
+        foundData = directSnap.data()!;
       } else {
         final q1 = await db
             .collection('rooms')
@@ -6499,13 +6670,8 @@ class GreenSupportRoomButton extends StatelessWidget {
             .limit(1)
             .get();
         if (q1.docs.isNotEmpty) {
-          final doc = q1.docs.first;
-          final d = doc.data();
-          resolvedRoomDocId = doc.id;
-          final t = (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
-          final h = (d['hostName'] ?? '').toString().trim();
-          if (t.isNotEmpty) resolvedTitle = t;
-          if (h.isNotEmpty) resolvedHostName = h;
+          resolvedRoomDocId = q1.docs.first.id;
+          foundData = q1.docs.first.data();
         } else {
           final q2 = await db
               .collection('rooms')
@@ -6513,39 +6679,70 @@ class GreenSupportRoomButton extends StatelessWidget {
               .limit(1)
               .get();
           if (q2.docs.isNotEmpty) {
-            final doc = q2.docs.first;
-            final d = doc.data();
-            resolvedRoomDocId = doc.id;
-            final t = (d['roomTitle'] ?? d['title'] ?? '').toString().trim();
-            final h = (d['hostName'] ?? '').toString().trim();
-            if (t.isNotEmpty) resolvedTitle = t;
-            if (h.isNotEmpty) resolvedHostName = h;
+            resolvedRoomDocId = q2.docs.first.id;
+            foundData = q2.docs.first.data();
           }
         }
       }
-    } catch (_) {}
 
-    if (onBeforeNavigate != null) {
-      await onBeforeNavigate!();
-    }
+      if (foundData != null) {
+        final t = (foundData['roomTitle'] ?? foundData['title'] ?? '')
+            .toString()
+            .trim();
+        final h = (foundData['hostName'] ?? '').toString().trim();
+        final hNum = ((foundData['hostNumericId'] ??
+                    foundData['ownerNumericId'] ??
+                    foundData['shortId']) as num?)
+                ?.toInt() ??
+            0;
+        if (t.isNotEmpty) resolvedTitle = t;
+        if (h.isNotEmpty) resolvedHostName = h;
+        if (hNum > 0) resolvedHostNumericId = hNum;
+      }
 
-    if (!context.mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => VoiceRoomScreen(
-          roomTitle: resolvedTitle,
-          roomId: resolvedRoomDocId,
-          hostName: resolvedHostName,
-          userNumericId: userNumericId ?? 0,
-          userUid: (userUid != null && userUid!.isNotEmpty)
-              ? userUid!
-              : "user_guest_id",
-          userName: (userName != null && userName!.isNotEmpty)
-              ? userName!
-              : "Me",
+      if (currentRoomId.trim() == resolvedRoomDocId) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("You are already inside Support Room (100089)!"),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+        return;
+      }
+
+      if (onBeforeNavigate != null) {
+        await onBeforeNavigate!();
+      }
+
+      if (!context.mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => VoiceRoomScreen(
+            roomTitle: resolvedTitle,
+            roomId: resolvedRoomDocId,
+            hostName: resolvedHostName,
+            userNumericId: userNumericId ?? 0,
+            userUid: (userUid != null && userUid!.isNotEmpty)
+                ? userUid!
+                : "user_guest_id",
+            userName: (userName != null && userName!.isNotEmpty)
+                ? userName!
+                : "Me",
+            roomHostNumericId: resolvedHostNumericId,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Unable to open Support Room: $e")),
+        );
+      }
+    } finally {
+      _isSwitchingRoom = false;
+    }
   }
 
   @override
@@ -6554,7 +6751,7 @@ class GreenSupportRoomButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () => _enterSupportRoom(context),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             colors: [Color(0xFF16A34A), Color(0xFF15803D)],
@@ -6573,13 +6770,13 @@ class GreenSupportRoomButton extends StatelessWidget {
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.support_agent_rounded, color: Colors.white, size: 17),
-            SizedBox(width: 4),
+            Icon(Icons.support_agent_rounded, color: Colors.white, size: 15),
+            SizedBox(width: 3),
             Text(
               "Support",
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 11.5,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w900,
               ),
             ),
