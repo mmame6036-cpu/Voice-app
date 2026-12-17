@@ -11,26 +11,17 @@ import 'services/room_session_manager.dart';
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final ValueNotifier<bool> appOnlineNotifier = ValueNotifier<bool>(true);
 
-void main() {
-  runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
-    runApp(const NileApp());
-  }, (_, __) {});
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const NileApp());
 }
 
-class NileApp extends StatefulWidget {
+class NileApp extends StatelessWidget {
   const NileApp({super.key});
 
   static const Color bgColor = Color(0xFFF5EFEB);
   static const Color primaryBrown = Color(0xFF3E2723);
   static const Color accentGold = Color(0xFFD49B42);
-
-  @override
-  State<NileApp> createState() => _NileAppState();
-}
-
-class _NileAppState extends State<NileApp> {
-  late final Future<FirebaseApp> _firebaseFuture = _initializeFirebase();
 
   Future<FirebaseApp> _initializeFirebase() async {
     FirebaseApp app;
@@ -65,12 +56,12 @@ class _NileAppState extends State<NileApp> {
       title: 'NILE Live',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        scaffoldBackgroundColor: NileApp.bgColor,
-        primaryColor: NileApp.primaryBrown,
+        scaffoldBackgroundColor: bgColor,
+        primaryColor: primaryBrown,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: NileApp.accentGold,
-          primary: NileApp.primaryBrown,
-          secondary: NileApp.accentGold,
+          seedColor: accentGold,
+          primary: primaryBrown,
+          secondary: accentGold,
         ),
       ),
       builder: (context, child) {
@@ -82,7 +73,7 @@ class _NileAppState extends State<NileApp> {
         );
       },
       home: FutureBuilder<FirebaseApp>(
-        future: _firebaseFuture,
+        future: _initializeFirebase(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.done) {
             return const AuthWrapper();
@@ -93,10 +84,10 @@ class _NileAppState extends State<NileApp> {
           }
 
           return const Scaffold(
-            backgroundColor: NileApp.bgColor,
+            backgroundColor: bgColor,
             body: Center(
               child: CircularProgressIndicator(
-                color: NileApp.accentGold,
+                color: accentGold,
                 strokeWidth: 2.5,
               ),
             ),
@@ -162,7 +153,6 @@ class _StrictNetworkGuardState extends State<_StrictNetworkGuard> {
       _isChecking = false;
     }
 
-    if (!mounted) return;
     if (connected != _isOnline) {
       appOnlineNotifier.value = connected;
       if (!connected) {
