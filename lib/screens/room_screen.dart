@@ -14,6 +14,7 @@ import '../widgets/royal_battle_sheet.dart';
 import '../widgets/room_control_sheets.dart';
 import '../services/agora_service.dart';
 import '../services/room_session_manager.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 const String channelName = "habesha_vip_room";
 
@@ -437,13 +438,15 @@ class _RoomScreenState extends State<RoomScreen>
       curve: Curves.easeOutBack,
     ));
 
+    WakelockPlus.enable().catchError((_) {});
     _bootRoom();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached) {
-      _vacateMySeatInFirestore();
+    // Keep user seated and screen awake as long as the room is open
+    if (state == AppLifecycleState.resumed) {
+      WakelockPlus.enable().catchError((_) {});
     }
   }
 
@@ -527,7 +530,7 @@ class _RoomScreenState extends State<RoomScreen>
         final List rawGifts = List.from((data['seatGifts'] as List?) ?? []);
 
         final int nowMs = DateTime.now().millisecondsSinceEpoch;
-        const int staleTimeoutMs = 30000;
+        const int staleTimeoutMs = 600000;
         bool changed = false;
 
         for (int i = 0; i < rawSeats.length; i++) {
@@ -540,12 +543,10 @@ class _RoomScreenState extends State<RoomScreen>
               ? ((rawHeartbeats[i] as num?)?.toInt() ?? 0)
               : 0;
 
-          final bool isMyOldGhost =
-              _currentUser != null && uid == _currentUser!.uid;
           final bool isExpiredGhost =
-              lastBeat == 0 || (nowMs - lastBeat) > staleTimeoutMs;
+              lastBeat > 0 && (nowMs - lastBeat) > staleTimeoutMs;
 
-          if (isMyOldGhost || isExpiredGhost) {
+          if (isExpiredGhost) {
             rawSeats[i] = null;
             if (i < rawUids.length) rawUids[i] = null;
             if (i < rawAgoraUids.length) rawAgoraUids[i] = 0;
@@ -580,7 +581,7 @@ class _RoomScreenState extends State<RoomScreen>
       final roomRef =
           FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
       final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      const int staleTimeoutMs = 30000;
+      const int staleTimeoutMs = 600000;
 
       try {
         await FirebaseFirestore.instance.runTransaction((tx) async {
@@ -635,7 +636,7 @@ class _RoomScreenState extends State<RoomScreen>
             if (i == _mySeatIndex) continue;
             final String name = (sList[i] ?? '').toString().trim();
             if (name.isEmpty) continue;
-            if (hList[i] == 0 || (nowMs - hList[i]) > staleTimeoutMs) {
+            if (hList[i] > 0 && (nowMs - hList[i]) > staleTimeoutMs) {
               sList[i] = null;
               uList[i] = null;
               aList[i] = 0;
@@ -663,6 +664,8 @@ class _RoomScreenState extends State<RoomScreen>
   }
 
   Future<void> _vacateSeatByAgoraUid(int offlineAgoraUid) async {
+    // Wait 10 minutes via heartbeat timeout before freeing seat on network/server drop
+    return;
     if (offlineAgoraUid <= 0) return;
     final roomRef =
         FirebaseFirestore.instance.collection('rooms').doc(_activeRoomDocId);
@@ -2924,7 +2927,7 @@ class _RoomScreenState extends State<RoomScreen>
     WidgetsBinding.instance.removeObserver(this);
     _seatHeartbeatTimer?.cancel();
     _stopMicMinutesTracking();
-    _vacateMySeatInFirestore();
+    // Seat is vacated only when user explicitly taps Exit or leaves seat
     final mgr = RoomSessionManager.instance;
     mgr.hasActiveRoom = false;
     mgr.seatedIndex = null;
@@ -3103,6 +3106,7 @@ class _RoomScreenState extends State<RoomScreen>
                         _topHeaderIcon(
                           icon: Icons.close_rounded,
                           onTap: () async {
+                            await WakelockPlus.disable().catchError((_) {});
                             _stopMicMinutesTracking();
                             await _vacateMySeatInFirestore();
                             await _agoraService.leaveRoom();
