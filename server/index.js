@@ -20,6 +20,16 @@ function pick(a, b, c, d) {
   return '';
 }
 
+function fmtTs(raw) {
+  if (!raw) return '';
+  if (typeof raw === 'string') return raw;
+  if (typeof raw.toDate === 'function') {
+    try { return raw.toDate().toISOString(); } catch (_) { return ''; }
+  }
+  if (raw._seconds) return new Date(raw._seconds * 1000).toISOString();
+  return '';
+}
+
 let db = null;
 try {
   const ps = ['/etc/secrets/serviceAccountKey.json', path.join(process.cwd(), 'serviceAccountKey.json')];
@@ -243,7 +253,8 @@ async function settleDtRound() {
 }
 
 async function dtTick() {
-  if (dtBusy) return; if (!db) return;
+  if (dtBusy) return;
+  if (!db) return;
   dtBusy = true;
   try {
     const now = Date.now();
@@ -265,7 +276,7 @@ async function dtTick() {
       return;
     }
 
-if (dtState.phase === 'BETTING' && now >= dtState.roundEndTime) {
+    if (dtState.phase === 'BETTING' && now >= dtState.roundEndTime) {
       await revealDtRound();
     } else if (dtState.phase === 'REVEALING' && now >= dtState.revealEndTime) {
       await settleDtRound();
@@ -289,448 +300,20 @@ function ensureDtLoopRunning() {
 }
 
 // ============================================================================
-// ADMIN DASHBOARD HTML (Loaded from admin.html if present, or inline fallback)
+// ADMIN DASHBOARD HTML (Loads admin.html or public/admin.html)
 // ============================================================================
-const INLINE_HTML = [
-  "<!DOCTYPE html>\n",
-  "<html>\n",
-  "<head>\n",
-  "<meta charset=\"UTF-8\"/>\n",
-  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/>\n",
-  "<title>NILE Live Admin</title>\n",
-  "<style>\n",
-  "*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}\n",
-  "body{background:#F5EFEB;color:#1A1A1A;padding-bottom:36px}\n",
-  ".top{background:#3E2723;color:#fff;padding:14px 18px;display:flex;justify-content:spa",
-  "ce-between;align-items:center}\n",
-  ".top h1{font-size:17px;color:#D49B42}\n",
-  ".b{padding:6px 11px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;fon",
-  "t-size:11.5px;margin:2px 2px 2px 0}\n",
-  ".g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A35",
-  "28;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.",
-  "pu{background:#6D28D9;color:#fff}\n",
-  ".wrap{max-width:1060px;margin:16px auto;padding:0 12px}\n",
-  ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;",
-  "margin-bottom:14px}\n",
-  ".stat{background:#fff;padding:12px;border-radius:12px;border:1px solid #E2D6C5}\n",
-  ".tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}\n",
-  ".tab{padding:8px 13px;border-radius:16px;background:#E8DFD8;font-weight:bold;font-siz",
-  "e:12px;cursor:pointer;white-space:nowrap}\n",
-  ".tab.on{background:#3E2723;color:#fff}\n",
-  ".card{background:#fff;border-radius:14px;border:1px solid #E2D6C5;padding:14px;margin",
-  "-bottom:14px;overflow-x:auto}\n",
-  "table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}\n",
-  "th,td{text-align:left;padding:7px 5px;border-bottom:1px solid #EFE6DE;vertical-align:top}\n",
-  ".row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}\n",
-  ".row input{padding:8px 10px;border-radius:8px;border:1px solid #DDD4C2;font-size:12.5",
-  "px;flex:1;min-width:120px}\n",
-  ".badge{display:inline-block;padding:2px 6px;border-radius:6px;font-size:10px;font-wei",
-  "ght:bold;background:#E3F8F1;color:#107C41;margin-left:4px}\n",
-  ".proof-img{max-width:96px;max-height:72px;border-radius:6px;border:1px solid #DDD4C2;",
-  "cursor:pointer;display:block;margin-top:4px}\n",
-  ".modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:99;",
-  "justify-content:center;align-items:center;padding:16px}\n",
-  ".modal-bg.open{display:flex}\n",
-  ".modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:",
-  "88vh;overflow:auto;text-align:center}\n",
-  ".modal-box img{max-width:100%;max-height:74vh;border-radius:8px}\n",
-  "</style>\n",
-  "</head>\n",
-  "<body>\n",
-  "<div class=\"top\">\n",
-  "  <h1>NILE Live Admin</h1>\n",
-  "  <button class=\"b y\" id=\"btnRefresh\">Refresh</button>\n",
-  "</div>\n",
-  "<div class=\"wrap\">\n",
-  "  <p id=\"msg\" style=\"color:#D32F2F;font-size:13px;font-weight:bold;margin-bottom:10px",
-  "\"></p>\n",
-  "  <div class=\"grid\">\n",
-
-"    <div class=\"stat\"><small>Revenue</small><h3 style=\"color:#107C41\" id=\"s1\">$0</h3>",
-  "</div>\n",
-  "    <div class=\"stat\"><small>User Coins</small><h3 id=\"s2\">0</h3></div>\n",
-  "    <div class=\"stat\"><small>Unpaid Pts</small><h3 style=\"color:#D49B42\" id=\"s3\">0</h",
-  "3></div>\n",
-  "    <div class=\"stat\"><small>Users/Agencies</small><h3 id=\"s4\">0 / 0</h3></div>\n",
-  "  </div>\n",
-  "  <div class=\"tabs\">\n",
-  "    <div class=\"tab on\" data-tab=\"ord\">1. Orders</div>\n",
-  "    <div class=\"tab\" data-tab=\"wdr\">2. Withdrawals</div>\n",
-  "    <div class=\"tab\" data-tab=\"usr\">3. Users</div>\n",
-  "    <div class=\"tab\" data-tab=\"agn\">4. Agencies</div>\n",
-  "  </div>\n",
-  "  <div id=\"p-ord\">\n",
-  "    <div class=\"card\"><b>User Orders & Payment Proofs</b><table><thead><tr><th>Ref</t",
-  "h><th>ID</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action",
-  "</th></tr></thead><tbody id=\"tb1\"></tbody></table></div>\n",
-  "    <div class=\"card\"><b>Seller Orders & Payment Proofs</b><table><thead><tr><th>Ref<",
-  "/th><th>Seller</th><th>Method</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>",
-  "Status</th><th>Action</th></tr></thead><tbody id=\"tb2\"></tbody></table></div>\n",
-  "  </div>\n",
-  "  <div id=\"p-wdr\" style=\"display:none\">\n",
-  "    <div class=\"card\"><b>Withdrawals</b><table><thead><tr><th>User</th><th>Method</th",
-  "><th>Account</th><th>Pts</th><th>USD</th><th>Status</th><th>Action</th></tr></thead><",
-  "tbody id=\"tb3\"></tbody></table></div>\n",
-  "  </div>\n",
-  "  <div id=\"p-usr\" style=\"display:none\">\n",
-  "    <div class=\"card\"><b>Users & Hosts</b><div class=\"row\"><input id=\"qUsr\" placehold",
-  "er=\"Search ID or Name...\"/></div><table><thead><tr><th>Name</th><th>ID</th><th>Coins<",
-  "/th><th>Pts</th><th>Face</th><th>Status</th><th>Controls</th></tr></thead><tbody id=\"",
-  "tb4\"></tbody></table></div>\n",
-  "  </div>\n",
-  "  <div id=\"p-agn\" style=\"display:none\">\n",
-  "    <div class=\"card\" id=\"pend-card\" style=\"display:none;border:1.5px solid #D49B42\">\n",
-  "      <b style=\"color:#B45309\">Pending Agency Requests (Approve / Reject)</b>\n",
-  "      <table>\n",
-  "        <thead><tr><th>ID</th><th>Agency Name</th><th>Owner</th><th>Phone / Country</",
-  "th><th>Action</th></tr></thead>\n",
-  "        <tbody id=\"tb-pend\"></tbody>\n",
-  "      </table>\n",
-  "    </div>\n",
-  "    <div class=\"card\"><b>Create Agency</b><div class=\"row\"><input id=\"aId\" placeholde",
-  "r=\"Agency ID\"/><input id=\"aName\" placeholder=\"Name\"/><input id=\"aOwn\" type=\"number\" p",
-  "laceholder=\"Owner ID\"/><button class=\"b g\" id=\"btnMkAgn\">Create</button></div></div>\n",
-  "    <div class=\"card\" style=\"border:1.5px solid #6D28D9\">\n",
-  "      <b style=\"color:#6D28D9\">Transfer Agency Ownership</b>\n",
-  "      <div class=\"row\">\n",
-  "        <input id=\"tAgnId\" placeholder=\"Agency ID (e.g. 100086)\"/>\n",
-  "        <input id=\"tNewOwn\" type=\"number\" placeholder=\"New Owner Numeric ID\"/>\n",
-  "        <button class=\"b pu\" id=\"btnXferForm\">Transfer Agency</button>\n",
-  "      </div>\n",
-  "    </div>\n",
-  "    <div class=\"card\"><b>Active Agencies</b><table><thead><tr><th>ID</th><th>Name</th",
-  "><th>Owner</th><th>Hosts</th><th>Withdrawn</th><th>Action</th></tr></thead><tbody id=",
-  "\"tb5\"></tbody></table></div>\n",
-  "  </div>\n",
-  "</div>\n",
-  "\n",
-  "<div id=\"imgModal\" class=\"modal-bg\">\n",
-  "  <div class=\"modal-box\" id=\"modalBox\">\n",
-  "    <img id=\"modalImg\" src=\"\" alt=\"Payment Proof\"/>\n",
-  "    <div style=\"margin-top:10px\"><button class=\"b d\" id=\"btnCloseModal\">Close</button",
-  "></div>\n",
-  "  </div>\n",
-  "</div>\n",
-  "\n",
-  "<script>\n",
-  "var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[]};\n",
-
-"function sv(v,d){if(v===undefined)return d;if(v===null)return d;if(v===\"\")return d;re",
-  "turn String(v);}\n",
-  "function nv(v){var n=Number(sv(v,\"0\"));if(isNaN(n))return 0;return n;}\n",
-  "function g(id){return document.getElementById(id);}\n",
-  "function esc(s){return sv(s,\"\").replace(/&/g,\"&amp;\").replace(/\"/g,\"&quot;\").replace(",
-  "/</g,\"&lt;\").replace(/>/g,\"&gt;\");}\n",
-  "\n",
-  "function openImgModal(src){if(!src)return;g(\"modalImg\").src=src;g(\"imgModal\").classLi",
-  "st.add(\"open\");}\n",
-  "function closeImgModal(){g(\"imgModal\").classList.remove(\"open\");g(\"modalImg\").src=\"\";}\n",
-  "\n",
-  "var tabEls=document.querySelectorAll(\".tab\");\n",
-  "for(var ti=0;ti<tabEls.length;ti++){\n",
-  "  tabEls[ti].addEventListener(\"click\",function(){\n",
-  "    for(var i=0;i<tabEls.length;i++){tabEls[i].classList.remove(\"on\");}\n",
-  "    this.classList.add(\"on\");\n",
-  "    var id=this.getAttribute(\"data-tab\");\n",
-  "    var ps=[\"ord\",\"wdr\",\"usr\",\"agn\"];\n",
-  "    for(var j=0;j<ps.length;j++){g(\"p-\"+ps[j]).style.display=\"none\";}\n",
-  "    g(\"p-\"+id).style.display=\"block\";\n",
-  "  });\n",
-  "}\n",
-  "\n",
-  "g(\"btnRefresh\").addEventListener(\"click\",loadAll);\n",
-  "g(\"qUsr\").addEventListener(\"input\",drawUsers);\n",
-  "g(\"btnMkAgn\").addEventListener(\"click\",mkAgn);\n",
-  "g(\"btnXferForm\").addEventListener(\"click\",xferAgnForm);\n",
-  "g(\"imgModal\").addEventListener(\"click\",closeImgModal);\n",
-  "g(\"modalBox\").addEventListener(\"click\",function(e){e.stopPropagation();});\n",
-  "g(\"btnCloseModal\").addEventListener(\"click\",closeImgModal);\n",
-  "\n",
-  "document.addEventListener(\"click\",function(e){\n",
-  "  var el=e.target;\n",
-  "  if(el.classList.contains(\"proof-img\")){\n",
-  "    openImgModal(el.getAttribute(\"src\"));\n",
-  "    return;\n",
-  "  }\n",
-  "  var fn=el.getAttribute(\"data-fn\");\n",
-  "  if(!fn)return;\n",
-  "  var a1=sv(el.getAttribute(\"data-a1\"),\"\");\n",
-  "  var a2=sv(el.getAttribute(\"data-a2\"),\"\");\n",
-  "  var a3=sv(el.getAttribute(\"data-a3\"),\"\");\n",
-  "  if(fn===\"act\")act(a1,a2,a3);\n",
-  "  else if(fn===\"wdr\")wdr(a1,a2);\n",
-  "  else if(fn===\"addC\")addC(a1);\n",
-  "  else if(fn===\"face\")ctl(a1,{toggleFace:true});\n",
-  "  else if(fn===\"ban\")ctl(a1,{toggleBan:true});\n",
-  "  else if(fn===\"makeAgn\")makeUsrAgn(a1,a2,a3);\n",
-  "  else if(fn===\"remUsrAgn\")remUsrAgn(a1,a2,a3);\n",
-  "  else if(fn===\"delUsr\")delUsr(a1,a2);\n",
-  "  else if(fn===\"respAgn\")respAgn(a1,a2===\"1\");\n",
-  "  else if(fn===\"xferAgn\")xferAgnBtn(a1,a2,a3);\n",
-  "  else if(fn===\"remAgn\")remAgn(a1,a2);\n",
-  "  else if(fn===\"delAgn\")delAgn(a1);\n",
-  "});\n",
-  "\n",
-  "async function loadAll(){\n",
-  "  var m=g(\"msg\");m.innerText=\"Loading data...\";\n",
-  "  try{\n",
-  "    var r=await fetch(\"/api/admin/overview\");var d=await r.json();\n",
-  "    if(!r.ok){m.innerText=sv(d.error,\"Load failed\");return;}\n",
-  "    m.innerText=\"\";DATA=d;\n",
-  "    g(\"s1\").innerText=\"$\"+nv(d.stats.totalRevenueUsd);g(\"s2\").innerText=nv(d.stats.to",
-  "talUserCoins);\n",
-  "    g(\"s3\").innerText=nv(d.stats.totalUnpaidPoints);g(\"s4\").innerText=nv(d.stats.tota",
-  "lUsers)+\" / \"+nv(d.stats.totalAgencies);\n",
-  "    drawAll();\n",
-  "  }catch(e){m.innerText=\"Error: \"+e.message;}\n",
-  "}\n",
-  "\n",
-  "function renderProofCell(o){\n",
-  "  var tx=esc(sv(o.binanceTxId,sv(o.transactionId,\"-\")));\n",
-  "  var shot=sv(o.proofScreenshot,sv(o.screenshotUrl,\"\"));\n",
-  "  var html=\"<div><small>Tx: \"+tx+\"</small></div>\";\n",
-  "  if((shot.indexOf(\"data:image\")===0?true:shot.indexOf(\"http\")===0)){\n",
-  "    html+=\"<img class=\\\"proof-img\\\" src=\\\"\"+esc(shot)+\"\\\"/>\";\n",
-  "  }\n",
-  "  return html;\n",
-
-"}\n",
-  "\n",
-  "function drawAll(){\n",
-  "  g(\"tb1\").innerHTML=DATA.userOrders.map(function(o){\n",
-  "    var st=sv(o.status,\"PENDING\").toUpperCase();\n",
-  "    var ref=esc(sv(o.orderRef,\"\"));\n",
-  "    var a=\"-\";\n",
-  "    if((st===\"PENDING\"?true:st===\"PROOF_SUBMITTED\")){\n",
-  "      a=\"<button class=\\\"b g\\\" data-fn=\\\"act\\\" data-a1=\\\"/api/admin/user-order\\\" data",
-  "-a2=\\\"\"+ref+\"\\\" data-a3=\\\"APPROVE\\\">Approve</button> <button class=\\\"b r\\\" data-fn=\\\"",
-  "act\\\" data-a1=\\\"/api/admin/user-order\\\" data-a2=\\\"\"+ref+\"\\\" data-a3=\\\"REJECT\\\">Reject",
-  "</button>\";\n",
-  "    }\n",
-  "    return \"<tr><td>\"+esc(sv(o.orderRef,\"-\"))+\"</td><td>\"+esc(sv(o.numericId,\"-\"))+\"<",
-  "/td><td>+\"+nv(o.coins)+\"</td><td>$\"+nv(o.usdAmount)+\"</td><td>\"+renderProofCell(o)+\"<",
-  "/td><td>\"+esc(st)+\"</td><td>\"+a+\"</td></tr>\";\n",
-  "  }).join(\"\");\n",
-  "\n",
-  "  g(\"tb2\").innerHTML=DATA.sellerOrders.map(function(o){\n",
-  "    var st=sv(o.status,\"PENDING\").toUpperCase();\n",
-  "    var ref=esc(sv(o.orderRef,\"\"));\n",
-  "    var a=\"-\";\n",
-  "    if((st===\"PENDING\"?true:st===\"PROOF_SUBMITTED\")){\n",
-  "      a=\"<button class=\\\"b g\\\" data-fn=\\\"act\\\" data-a1=\\\"/api/admin/seller-order\\\" da",
-  "ta-a2=\\\"\"+ref+\"\\\" data-a3=\\\"APPROVE\\\">Approve</button> <button class=\\\"b r\\\" data-fn=",
-  "\\\"act\\\" data-a1=\\\"/api/admin/seller-order\\\" data-a2=\\\"\"+ref+\"\\\" data-a3=\\\"REJECT\\\">Re",
-  "ject</button>\";\n",
-  "    }\n",
-  "    return \"<tr><td>\"+esc(sv(o.orderRef,\"-\"))+\"</td><td>\"+esc(sv(o.sellerName,\"-\"))+\"",
-  "</td><td>\"+esc(sv(o.paymentMethod,\"-\"))+\"</td><td>+\"+nv(o.coins)+\"</td><td>$\"+nv(o.us",
-  "dAmount)+\"</td><td>\"+renderProofCell(o)+\"</td><td>\"+esc(st)+\"</td><td>\"+a+\"</td></tr>",
-  "\";\n",
-  "  }).join(\"\");\n",
-  "\n",
-  "  g(\"tb3\").innerHTML=DATA.withdrawals.map(function(x){\n",
-  "    var st=sv(x.status,\"PENDING\").toUpperCase();\n",
-  "    var id=esc(sv(x.id,\"\"));\n",
-  "    var a=\"-\";\n",
-  "    if(st===\"PENDING\"){\n",
-  "      a=\"<button class=\\\"b g\\\" data-fn=\\\"wdr\\\" data-a1=\\\"\"+id+\"\\\" data-a2=\\\"PAID\\\">Pa",
-  "id</button> <button class=\\\"b r\\\" data-fn=\\\"wdr\\\" data-a1=\\\"\"+id+\"\\\" data-a2=\\\"REJECT",
-  "\\\">Reject</button>\";\n",
-  "    }\n",
-  "    return \"<tr><td>\"+esc(sv(x.userName,\"Host\"))+\"</td><td>\"+esc(sv(x.method,\"\"))+\"</",
-  "td><td>\"+esc(sv(x.account,\"\"))+\"</td><td>\"+nv(x.points)+\"</td><td>$\"+nv(x.usdAmount)+",
-  "\"</td><td>\"+esc(st)+\"</td><td>\"+a+\"</td></tr>\";\n",
-  "  }).join(\"\");\n",
-  "\n",
-  "  drawUsers();\n",
-  "  drawAgencies();\n",
-  "}\n",
-  "\n",
-  "function drawAgencies(){\n",
-  "  var pending=[];\n",
-  "  var active=[];\n",
-  "  for(var i=0;i<DATA.agencies.length;i++){\n",
-  "    var ag=DATA.agencies[i];\n",
-  "    var st=sv(ag.status,\"APPROVED\").toUpperCase();\n",
-  "    if((st===\"PENDING\"?true:st===\"PENDING_PARENT\")){pending.push(ag);}\n",
-  "    else if(st!==\"REJECTED\"){active.push(ag);}\n",
-  "  }\n",
-  "  if(pending.length>0){\n",
-  "    g(\"pend-card\").style.display=\"block\";\n",
-  "    g(\"tb-pend\").innerHTML=pending.map(function(a){\n",
-  "      var aid=esc(sv(a.agencyId,a.id));\n",
-  "      return \"<tr><td><b>\"+aid+\"</b></td><td>\"+esc(sv(a.name,\"\"))+\"</td><td>\"+esc(sv(",
-  "a.ownerName,\"\"))+\" (\"+esc(sv(a.ownerNumericId,\"-\"))+\")</td><td>\"+esc(sv(a.phone,\"-\"))",
-  "+\" / \"+esc(sv(a.country,\"-\"))+\"</td><td><button class=\\\"b g\\\" data-fn=\\\"respAgn\\\" dat",
-  "a-a1=\\\"\"+aid+\"\\\" data-a2=\\\"1\\\">Approve</button> <button class=\\\"b r\\\" data-fn=\\\"respA",
-  "gn\\\" data-a1=\\\"\"+aid+\"\\\" data-a2=\\\"0\\\">Reject</button> <button class=\\\"b d\\\" data-fn=",
-
-"\\\"delAgn\\\" data-a1=\\\"\"+aid+\"\\\">Delete</button></td></tr>\";\n",
-  "    }).join(\"\");\n",
-  "  }else{\n",
-  "    g(\"pend-card\").style.display=\"none\";\n",
-  "  }\n",
-  "  g(\"tb5\").innerHTML=active.map(function(a){\n",
-  "    var aid=esc(sv(a.agencyId,a.id));\n",
-  "    var anm=esc(sv(a.name,\"Agency\"));\n",
-  "    var curOwn=esc(sv(a.ownerNumericId,\"-\"));\n",
-  "    return \"<tr><td><b>\"+aid+\"</b></td><td>\"+anm+\"</td><td>\"+curOwn+\"</td><td>\"+nv(a.",
-  "totalHosts)+\"</td><td>\"+nv(a.withdrawnCommissionPoints)+\"</td><td><button class=\\\"b p",
-  "u\\\" data-fn=\\\"xferAgn\\\" data-a1=\\\"\"+aid+\"\\\" data-a2=\\\"\"+anm+\"\\\" data-a3=\\\"\"+curOwn+\"\\",
-  "\">Transfer</button> <button class=\\\"b y\\\" data-fn=\\\"remAgn\\\" data-a1=\\\"\"+aid+\"\\\" data",
-  "-a2=\\\"\"+anm+\"\\\">Remove Agent</button> <button class=\\\"b r\\\" data-fn=\\\"delAgn\\\" data-a",
-  "1=\\\"\"+aid+\"\\\">Delete Agency</button></td></tr>\";\n",
-  "  }).join(\"\");\n",
-  "}\n",
-  "\n",
-  "function drawUsers(){\n",
-  "  var q=sv(g(\"qUsr\").value,\"\").toLowerCase();\n",
-  "  var list=DATA.users.filter(function(u){\n",
-  "    if(sv(u.numericId,\"\").indexOf(q)!==-1)return true;\n",
-  "    if(sv(u.name,\"\").toLowerCase().indexOf(q)!==-1)return true;\n",
-  "    return false;\n",
-  "  });\n",
-  "  g(\"tb4\").innerHTML=list.map(function(u){\n",
-  "    var uid=esc(sv(u.uid,\"\"));\n",
-  "    var numId=esc(sv(u.numericId,\"\"));\n",
-  "    var nm=esc(sv(u.name,\"User\"));\n",
-  "    var fc=\"No\";if(u.isFaceVerified){fc=\"Yes\";}\n",
-  "    var st=\"ACTIVE\",bn=\"Ban\";if(u.isBanned){st=\"BANNED\";bn=\"Unban\";}\n",
-  "    var agBadge=\"\";var agBtn=\"\";\n",
-  "    if(u.isAgent){\n",
-  "      agBadge=\"<span class=\\\"badge\\\">AGENT</span>\";\n",
-  "      agBtn=\" <button class=\\\"b r\\\" data-fn=\\\"remUsrAgn\\\" data-a1=\\\"\"+uid+\"\\\" data-a2",
-  "=\\\"\"+numId+\"\\\" data-a3=\\\"\"+nm+\"\\\">Remove Agent</button>\";\n",
-  "    }else{\n",
-  "      agBtn=\" <button class=\\\"b bl\\\" data-fn=\\\"makeAgn\\\" data-a1=\\\"\"+uid+\"\\\" data-a2=",
-  "\\\"\"+numId+\"\\\" data-a3=\\\"\"+nm+\"\\\">+Agent</button>\";\n",
-  "    }\n",
-  "    return \"<tr><td>\"+nm+agBadge+\"</td><td>\"+esc(sv(u.numericId,\"-\"))+\"</td><td>\"+nv(",
-  "u.coins)+\"</td><td>\"+nv(u.points)+\"</td><td>\"+fc+\"</td><td>\"+st+\"</td><td><button cla",
-  "ss=\\\"b y\\\" data-fn=\\\"addC\\\" data-a1=\\\"\"+uid+\"\\\">+Coins</button> <button class=\\\"b d\\\"",
-  " data-fn=\\\"face\\\" data-a1=\\\"\"+uid+\"\\\">Face</button> <button class=\\\"b r\\\" data-fn=\\\"b",
-  "an\\\" data-a1=\\\"\"+uid+\"\\\">\"+bn+\"</button>\"+agBtn+\" <button class=\\\"b r\\\" data-fn=\\\"del",
-  "Usr\\\" data-a1=\\\"\"+uid+\"\\\" data-a2=\\\"\"+nm+\"\\\">Delete</button></td></tr>\";\n",
-  "  }).join(\"\");\n",
-  "}\n",
-  "\n",
-  "async function act(u,ref,a){if(!confirm(a+\" \"+ref+\"?\"))return;await fetch(u,{method:\"",
-  "POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({orderRef:ref,a",
-  "ction:a})});loadAll();}\n",
-  "async function wdr(id,a){if(!confirm(a+\" withdrawal?\"))return;await fetch(\"/api/admin",
-  "/withdrawal\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.str",
-  "ingify({requestId:id,action:a})});loadAll();}\n",
-  "async function addC(uid){var n=parseInt(sv(prompt(\"Coins (+ or -):\"),\"0\"),10);if(!n)r",
-  "eturn;await ctl(uid,{addCoins:n});}\n",
-  "async function ctl(uid,obj){var b=Object.assign({uid:uid},obj);await fetch(\"/api/admi",
-  "n/user-control\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.",
-  "stringify(b)});loadAll();}\n",
-  "\n",
-  "async function mkAgn(){\n",
-  "  var id=g(\"aId\").value.trim(),nm=g(\"aName\").value.trim(),ow=g(\"aOwn\").value.trim();\n",
-  "  if(id===\"\")return alert(\"Enter Agency ID\");if(nm===\"\")return alert(\"Enter Agency Name\");\n",
-
-"  await fetch(\"/api/admin/create-agency\",{method:\"POST\",headers:{\"Content-Type\":\"appl",
-  "ication/json\"},body:JSON.stringify({agencyId:id,agencyName:nm,ownerNumericId:ow})});\n",
-  "  g(\"aId\").value=\"\";g(\"aName\").value=\"\";g(\"aOwn\").value=\"\";loadAll();\n",
-  "}\n",
-  "\n",
-  "async function xferAgnBtn(aid,anm,curOwn){\n",
-  "  var newOwn=sv(prompt(\"Transfer \"+anm+\" (ID: \"+aid+\", Owner: \"+curOwn+\") to New Owne",
-  "r Numeric ID:\"),\"\").trim();\n",
-  "  if(!newOwn)return;\n",
-  "  await submitTransferAgency(aid,newOwn);\n",
-  "}\n",
-  "\n",
-  "async function xferAgnForm(){\n",
-  "  var aid=g(\"tAgnId\").value.trim();\n",
-  "  var newOwn=g(\"tNewOwn\").value.trim();\n",
-  "  if(aid===\"\")return alert(\"Enter Agency ID\");\n",
-  "  if(newOwn===\"\")return alert(\"Enter New Owner Numeric ID\");\n",
-  "  if(!confirm(\"Transfer Agency \"+aid+\" to Owner ID \"+newOwn+\"?\"))return;\n",
-  "  await submitTransferAgency(aid,newOwn);\n",
-  "  g(\"tAgnId\").value=\"\";\n",
-  "  g(\"tNewOwn\").value=\"\";\n",
-  "}\n",
-  "\n",
-  "async function submitTransferAgency(aid,newOwn){\n",
-  "  var m=g(\"msg\");\n",
-  "  try{\n",
-  "    var r=await fetch(\"/api/admin/transfer-agency\",{\n",
-  "      method:\"POST\",\n",
-  "      headers:{\"Content-Type\":\"application/json\"},\n",
-  "      body:JSON.stringify({agencyId:aid,newOwnerNumericId:newOwn})\n",
-  "    });\n",
-  "    var d=await r.json();\n",
-  "    if(!r.ok){\n",
-  "      alert(sv(d.error,\"Transfer failed\"));\n",
-  "      return;\n",
-  "    }\n",
-  "    alert(sv(d.message,\"Agency \"+aid+\" transferred to \"+newOwn+\"!\"));\n",
-  "    loadAll();\n",
-  "  }catch(e){\n",
-  "    m.innerText=\"Transfer error: \"+e.message;\n",
-  "  }\n",
-  "}\n",
-  "\n",
-  "async function respAgn(id,approve){\n",
-  "  var lbl=approve?\"Approve\":\"Reject\";\n",
-  "  if(!confirm(lbl+\" agency request \"+id+\"?\"))return;\n",
-  "  await fetch(\"/api/admin/respond-agency\",{method:\"POST\",headers:{\"Content-Type\":\"app",
-  "lication/json\"},body:JSON.stringify({agencyId:id,approve:approve})});\n",
-  "  loadAll();\n",
-  "}\n",
-  "\n",
-  "async function remAgn(id,nm){\n",
-  "  if(!confirm(\"Remove \"+nm+\" (ID: \"+id+\") from Agent status?\"))return;\n",
-  "  await fetch(\"/api/admin/remove-agency\",{method:\"POST\",headers:{\"Content-Type\":\"appl",
-  "ication/json\"},body:JSON.stringify({agencyId:id})});\n",
-  "  loadAll();\n",
-  "}\n",
-  "\n",
-  "async function delAgn(id){\n",
-  "  if(!confirm(\"Permanently DELETE agency \"+id+\"?\"))return;\n",
-  "  await fetch(\"/api/admin/delete-agency\",{method:\"POST\",headers:{\"Content-Type\":\"appl",
-  "ication/json\"},body:JSON.stringify({agencyId:id})});\n",
-  "  loadAll();\n",
-  "}\n",
-  "\n",
-  "async function makeUsrAgn(uid,numId,nm){\n",
-  "  if(!confirm(\"Promote \"+nm+\" (ID: \"+numId+\") to Agent?\"))return;\n",
-  "  var agId=numId?numId:uid.slice(0,6);\n",
-  "  await fetch(\"/api/admin/create-agency\",{method:\"POST\",headers:{\"Content-Type\":\"appl",
-  "ication/json\"},body:JSON.stringify({agencyId:agId,agencyName:nm+\" Agency\",ownerNumeri",
-  "cId:numId,ownerUid:uid})});\n",
-  "  loadAll();\n",
-  "}\n",
-  "\n",
-  "async function remUsrAgn(uid,numId,nm){\n",
-  "  if(!confirm(\"Remove Agent status from \"+nm+\" (ID: \"+numId+\")?\"))return;\n",
-  "  await fetch(\"/api/admin/remove-agency\",{method:\"POST\",headers:{\"Content-Type\":\"appl",
-  "ication/json\"},body:JSON.stringify({agencyId:numId,ownerUid:uid})});\n",
-  "  loadAll();\n",
-  "}\n",
-  "\n",
-  "async function delUsr(uid,nm){\n",
-  "  if(!confirm(\"Permanently DELETE user account \"+nm+\" (\"+uid+\")?\"))return;\n",
-  "  await fetch(\"/api/admin/delete-user\",{method:\"POST\",headers:{\"Content-Type\":\"applic",
-  "ation/json\"},body:JSON.stringify({uid:uid})});\n",
-  "  loadAll();\n",
-  "}\n",
-  "\n",
-  "loadAll();\n",
-  "</script>\n",
-  "</body>\n",
-  "</html>\n",
-  "\n",
-].join('');
-
 function getAdminHtml() {
-  try {
-    const p = path.join(process.cwd(), 'admin.html');
-    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
-  } catch (_) {}
-  return INLINE_HTML;
+  const candidates = [
+    path.join(process.cwd(), 'admin.html'),
+    path.join(process.cwd(), 'public', 'admin.html'),
+    path.join(process.cwd(), 'nile_admin_dashboard.html')
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    try {
+      if (fs.existsSync(candidates[i])) return fs.readFileSync(candidates[i], 'utf8');
+    } catch (_) {}
+  }
+  return '<h2>admin.html not found on server. Please upload admin.html to the root or public/ folder.</h2>';
 }
 
 app.get('/', (req, res) => res.json({ status: 'NILE Live Server Running', firebaseConnected: Boolean(db), adminDashboard: '/admin' }));
@@ -828,8 +411,7 @@ app.post('/api/game/dt/bet', async (req, res) => {
 
     if (roomId) {
       db.collection('rooms').doc(roomId).get().then((rSnap) => {
-
-if (rSnap.exists && rSnap.data().hostUid) {
+        if (rSnap.exists && rSnap.data().hostUid) {
           const rebate = Math.floor(amount * 0.02);
           if (rebate > 0) {
             db.collection('users').doc(String(rSnap.data().hostUid)).set({
@@ -872,14 +454,23 @@ app.get(['/token', '/rtcToken', '/getToken', '/rtc/:channel/:role/:tokentype/:ui
 app.post(['/token', '/rtcToken', '/getToken'], tok);
 
 // ============================================================================
-// BINANCE PAY & ADMIN ENDPOINTS
+// BINANCE PAY & SUPER ADMIN ENDPOINTS
 // ============================================================================
 app.post(['/create-order', '/api/create-order', '/binance/create-order', '/api/binance/create-order'], async (req, res) => {
   try {
     const b = pick(req.body, {});
     const numId = pick(b.numericId, b.userNumericId, '100000');
     const orderRef = 'BNB_' + numId + '_' + Date.now();
-    const od = { orderRef, uid: pick(b.userUid, b.uid), numericId: String(numId), coins: parseInt(String(pick(b.coins, '0')), 10), usdAmount: parseFloat(String(pick(b.usdAmount, b.amount, '0'))), binancePayId: PAY_ID, status: 'PENDING', createdAt: new Date().toISOString() };
+    const od = {
+      orderRef,
+      uid: pick(b.userUid, b.uid),
+      numericId: String(numId),
+      coins: parseInt(String(pick(b.coins, '0')), 10),
+      usdAmount: parseFloat(String(pick(b.usdAmount, b.amount, '0'))),
+      binancePayId: PAY_ID,
+      status: 'PENDING',
+      createdAt: new Date().toISOString()
+    };
     mem.set(orderRef, od);
     if (db) await db.collection('binance_orders').doc(orderRef).set(Object.assign({}, od, { timestamp: FV.serverTimestamp() }));
     res.json({ success: true, orderRef, binancePayId: PAY_ID, status: 'PENDING' });
@@ -890,7 +481,10 @@ app.post(['/verify-payment', '/api/verify-payment', '/binance/verify', '/api/bin
   try {
     const ref = pick(pick(req.body, {}).orderRef);
     let od = mem.get(ref);
-    if (db && ref) { const s = await db.collection('binance_orders').doc(ref).get(); if (s.exists) od = s.data(); }
+    if (db && ref) {
+      const s = await db.collection('binance_orders').doc(ref).get();
+      if (s.exists) od = s.data();
+    }
     if (!od) return res.status(404).json({ success: false, message: 'Order not found.' });
     if (['PAID', 'APPROVED'].indexOf(od.status) !== -1) return res.json({ success: true, verified: true, coinsAdded: od.coins });
     res.status(400).json({ success: false, verified: false, message: 'Pending confirmation.' });
@@ -900,24 +494,166 @@ app.post(['/verify-payment', '/api/verify-payment', '/binance/verify', '/api/bin
 app.get('/api/admin/overview', async (req, res) => {
   if (!db) return res.status(500).json({ error: 'Firebase not connected' });
   try {
-    const [uS, bS, sS, wS, aS, dtStatsSnap] = await Promise.all([
-      db.collection('users').limit(200).get(),
-
-db.collection('binance_orders').limit(100).get(),
-      db.collection('coin_recharges').limit(100).get(),
-      db.collection('withdraw_requests').limit(100).get(),
-      db.collection('agencies').limit(100).get(),
-      db.collection('games').doc('dragon_tiger_stats').get()
+    const [uS, bS, sS, wS, aS, dtStatsSnap, trS, exS, rmS, gmS] = await Promise.all([
+      db.collection('users').limit(300).get(),
+      db.collection('binance_orders').limit(150).get(),
+      db.collection('coin_recharges').limit(150).get(),
+      db.collection('withdraw_requests').limit(150).get(),
+      db.collection('agencies').limit(150).get(),
+      db.collection('games').doc('dragon_tiger_stats').get(),
+      db.collection('coin_transfers').limit(100).get().catch(() => ({ docs: [] })),
+      db.collection('point_exchanges').limit(100).get().catch(() => ({ docs: [] })),
+      db.collection('rooms').limit(100).get().catch(() => ({ docs: [] })),
+      db.collection('game_square_winners').limit(100).get().catch(() => ({ docs: [] }))
     ]);
+
     let rev = 0, coins = 0, pts = 0;
-    const users = [], userOrders = [], sellerOrders = [], withdrawals = [], agencies = [];
-    uS.forEach(doc => { const d = doc.data(); coins += Number(pick(d.coins, 0)); pts += Number(pick(d.points, 0)); users.push(Object.assign({ uid: doc.id }, d)); });
-    bS.forEach(doc => { const d = doc.data(); if (['PAID', 'APPROVED'].indexOf(d.status) !== -1) rev += Number(pick(d.usdAmount, 0)); userOrders.push(Object.assign({ id: doc.id }, d)); });
-    sS.forEach(doc => { const d = doc.data(); if (['PAID', 'APPROVED'].indexOf(d.status) !== -1) rev += Number(pick(d.usdAmount, 0)); sellerOrders.push(Object.assign({ id: doc.id }, d)); });
-    wS.forEach(doc => withdrawals.push(Object.assign({ id: doc.id }, doc.data())));
-    aS.forEach(doc => agencies.push(Object.assign({ id: doc.id }, doc.data())));
+    const users = [], userOrders = [], sellerOrders = [], withdrawals = [], agencies = [], activities = [];
+
+    uS.forEach(doc => {
+      const d = doc.data() || {};
+      const c = Number(pick(d.coins, 0)) || 0;
+      const p = Number(pick(d.points, 0)) || 0;
+      coins += c;
+      pts += p;
+      const hostLevel = Number(pick(d.hostLevel, d.hostLv, 1)) || 1;
+      const isAgent = d.isAgent === true || d.isCoinSeller === true || String(pick(d.ownedAgencyId, d.agencyId, '')).trim().length > 0;
+      let agentLevel = Number(pick(d.agentLevel, d.sellerLevelNum, 0)) || 0;
+      const lvlTxt = String(pick(d.sellerLevel, '')).toLowerCase();
+      if (!agentLevel) {
+        if (lvlTxt.includes('senior')) agentLevel = 3;
+        else if (lvlTxt.includes('standard')) agentLevel = 2;
+        else if (isAgent) agentLevel = 1;
+      }
+      users.push(Object.assign({
+        uid: doc.id,
+        hostLevel,
+        agentLevel,
+        sellerLevel: pick(d.sellerLevel, agentLevel >= 3 ? 'Senior Seller' : agentLevel === 2 ? 'Standard Seller' : agentLevel === 1 ? 'Beginner Seller' : 'None'),
+        isAgent,
+        isHost: d.isHost === true || hostLevel > 1 || p > 0
+      }, d));
+    });
+
+    bS.forEach(doc => {
+      const d = doc.data() || {};
+      const usd = Number(pick(d.usdAmount, 0)) || 0;
+      if (['PAID', 'APPROVED'].indexOf(d.status) !== -1) rev += usd;
+      userOrders.push(Object.assign({ id: doc.id }, d));
+      activities.push({
+        cat: 'ORDER',
+        actor: 'User ID ' + pick(d.numericId, d.uid, '-'),
+        target: 'Ref ' + pick(d.orderRef, doc.id),
+        val: '+' + Number(pick(d.coins, 0)) + ' Coins ($' + usd + ')',
+        status: pick(d.status, 'PENDING'),
+        time: fmtTs(d.timestamp || d.createdAt)
+      });
+    });
+
+    sS.forEach(doc => {
+      const d = doc.data() || {};
+      const usd = Number(pick(d.usdAmount, 0)) || 0;
+      if (['PAID', 'APPROVED', 'VERIFIED_SUCCESS'].indexOf(d.status) !== -1) rev += usd;
+      sellerOrders.push(Object.assign({ id: doc.id }, d));
+      activities.push({
+        cat: 'ORDER',
+        actor: 'Seller ' + pick(d.sellerName, d.sellerNumericId, '-'),
+        target: pick(d.paymentMethod, 'Binance'),
+        val: '+' + Number(pick(d.coins, 0)) + ' Coins ($' + usd + ')',
+        status: pick(d.status, 'PENDING'),
+        time: fmtTs(d.timestamp || d.createdAt)
+      });
+    });
+
+    wS.forEach(doc => {
+      const d = doc.data() || {};
+      withdrawals.push(Object.assign({ id: doc.id }, d));
+      activities.push({
+        cat: 'WITHDRAW',
+        actor: pick(d.userName, d.userNumericId, 'Host'),
+        target: pick(d.method, '') + ' / ' + pick(d.account, ''),
+        val: Number(pick(d.points, 0)) + ' Pts ($' + Number(pick(d.usdAmount, 0)) + ')',
+        status: pick(d.status, 'PENDING'),
+        time: fmtTs(d.createdAt || d.timestamp)
+      });
+    });
+
+    aS.forEach(doc => {
+      const d = doc.data() || {};
+      agencies.push(Object.assign({
+        id: doc.id,
+        centerLevel: Number(pick(d.centerLevel, d.level, 1)) || 1
+      }, d));
+    });
+
+    trS.forEach(doc => {
+      const d = doc.data() || {};
+      activities.push({
+        cat: 'TRANSFER',
+        actor: pick(d.sellerName, d.sellerNumericId, d.sellerUid, '-'),
+        target: 'To ID ' + pick(d.receiverId, d.receiverUid, '-'),
+        val: Number(pick(d.coins, 0)) + ' Coins',
+        status: pick(d.salesMethod, 'TRANSFER'),
+        time: fmtTs(d.timestamp || d.createdAt)
+      });
+    });
+
+    exS.forEach(doc => {
+      const d = doc.data() || {};
+      activities.push({
+        cat: 'EXCHANGE',
+        actor: pick(d.uid, 'Agent'),
+        target: 'Points -> Coins',
+        val: '+' + Number(pick(d.coinsAdded, 0)) + ' Coins (-' + Number(pick(d.pointsDeducted, 0)) + ' Pts)',
+        status: pick(d.rate, 'EXCHANGED'),
+        time: fmtTs(d.timestamp || d.createdAt)
+      });
+    });
+
+    rmS.forEach(doc => {
+      const d = doc.data() || {};
+      activities.push({
+        cat: 'ROOM',
+        actor: pick(d.ownerName, d.hostName, doc.id),
+        target: pick(d.roomName, d.title, doc.id),
+        val: 'Seats: ' + (Array.isArray(d.seats) ? d.seats.filter(Boolean).length : 0),
+        status: 'ACTIVE',
+        time: fmtTs(d.updatedAt || d.createdAt)
+      });
+    });
+
+    gmS.forEach(doc => {
+      const d = doc.data() || {};
+      activities.push({
+        cat: 'GAME',
+        actor: pick(d.name, d.uid, 'Player'),
+        target: pick(d.gameTitle, d.gameId, 'Game'),
+        val: String(pick(d.mult, d.wonAmount, '')),
+        status: 'WIN',
+        time: fmtTs(d.createdAt || d.timestamp)
+      });
+    });
+
+    activities.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
     const dtNetProfit = dtStatsSnap.exists ? Number(pick(dtStatsSnap.data().netProfit, 0)) : 0;
-    res.json({ stats: { totalRevenueUsd: rev, totalUserCoins: coins, totalUnpaidPoints: pts, totalUsers: users.length, totalAgencies: agencies.length, dtNetProfit }, userOrders, sellerOrders, withdrawals, users, agencies });
+
+    res.json({
+      stats: {
+        totalRevenueUsd: rev,
+        totalUserCoins: coins,
+        totalUnpaidPoints: pts,
+        totalUsers: users.length,
+        totalAgencies: agencies.length,
+        totalActivities: activities.length,
+        dtNetProfit
+      },
+      userOrders,
+      sellerOrders,
+      withdrawals,
+      users,
+      agencies,
+      activities: activities.slice(0, 200)
+    });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -980,17 +716,50 @@ app.post('/api/admin/withdrawal', async (req, res) => {
 
 app.post('/api/admin/user-control', async (req, res) => {
   const b = pick(req.body, {});
-  const ref = db.collection('users').doc(b.uid);
-  const d = (await ref.get()).data(); const up = {};
+  if (!b.uid) return res.status(400).json({ error: 'uid required' });
+  const ref = db.collection('users').doc(String(b.uid));
+  const snap = await ref.get();
+  const d = snap.exists ? (snap.data() || {}) : {};
+  const up = {};
   if (typeof b.addCoins === 'number') up.coins = FV.increment(b.addCoins);
   if (b.toggleFace) up.isFaceVerified = !d.isFaceVerified;
   if (b.toggleBan) up.isBanned = !d.isBanned;
-  await ref.update(up);
+  if (b.hostLevel !== undefined && !isNaN(Number(b.hostLevel))) {
+    up.hostLevel = Math.max(1, Number(b.hostLevel));
+    up.isHost = b.isHost !== undefined ? Boolean(b.isHost) : Number(b.hostLevel) > 1;
+  }
+  if (b.agentLevel !== undefined && !isNaN(Number(b.agentLevel))) {
+    const lv = Math.max(0, Number(b.agentLevel));
+    up.agentLevel = lv;
+    up.sellerLevelNum = b.sellerLevelNum !== undefined ? Number(b.sellerLevelNum) : lv;
+    up.sellerLevel = b.sellerLevel || (lv >= 3 ? 'Senior Seller' : lv === 2 ? 'Standard Seller' : lv === 1 ? 'Beginner Seller' : 'None');
+    up.isAgent = b.isAgent !== undefined ? Boolean(b.isAgent) : lv > 0;
+    up.isCoinSeller = b.isCoinSeller !== undefined ? Boolean(b.isCoinSeller) : lv > 0;
+  }
+  await ref.set(up, { merge: true });
   res.json({ success: true });
 });
 
+app.post('/api/admin/update-agency', async (req, res) => {
+  if (!db) return res.status(500).json({ error: 'Firebase not connected' });
+  try {
+    const { agencyId, centerLevel, level, commissionRate } = pick(req.body, {});
+    const cleanAid = String(pick(agencyId, '')).trim();
+    if (!cleanAid) return res.status(400).json({ error: 'Agency ID is required' });
+    const patch = { updatedAt: FV.serverTimestamp() };
+    const lv = Number(pick(centerLevel, level, 0));
+    if (lv > 0) {
+      patch.centerLevel = lv;
+      patch.level = lv;
+    }
+    if (commissionRate !== undefined) patch.commissionRate = commissionRate;
+    await db.collection('agencies').doc(cleanAid).set(patch, { merge: true });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ============================================================================
-// COMPLETE AGENCY MANAGEMENT ENDPOINTS (Create, Approve/Reject, Transfer, Remove, Delete)
+// COMPLETE AGENCY MANAGEMENT ENDPOINTS
 // ============================================================================
 async function findUserByNumericOrUid(numId, uid) {
   if (uid) {
@@ -1008,7 +777,7 @@ async function findUserByNumericOrUid(numId, uid) {
 app.post('/api/admin/create-agency', async (req, res) => {
   if (!db) return res.status(500).json({ error: 'Firebase not connected' });
   try {
-    const { agencyId, agencyName, ownerNumericId, ownerUid } = pick(req.body, {});
+    const { agencyId, agencyName, ownerNumericId, ownerUid, centerLevel, level } = pick(req.body, {});
     const cleanAid = String(pick(agencyId, '')).trim();
     if (!cleanAid) return res.status(400).json({ error: 'Agency ID is required' });
 
@@ -1018,18 +787,19 @@ app.post('/api/admin/create-agency', async (req, res) => {
     const resolvedOwnerName = ownerUser ? String(pick(ownerUser.data.name, ownerUser.data.nickname, 'Agent')) : 'Agent';
 
     const batch = db.batch();
-    batch.set(db.collection('agencies').doc(cleanAid), {
+    const agPatch = {
       agencyId: cleanAid,
-      name: String(pick(agencyName, resolvedOwnerName + ' Agency')).trim(),
-      ownerUid: resolvedOwnerUid,
-      ownerNumericId: resolvedOwnerNumId,
-      ownerName: resolvedOwnerName,
       status: 'APPROVED',
-      commissionRate: 0.15,
-      totalHosts: 0,
-      withdrawnCommissionPoints: 0,
-      createdAt: FV.serverTimestamp()
-    }, { merge: true });
+      updatedAt: FV.serverTimestamp()
+    };
+    if (agencyName) agPatch.name = String(agencyName).trim();
+    if (resolvedOwnerUid) agPatch.ownerUid = resolvedOwnerUid;
+    if (resolvedOwnerNumId) agPatch.ownerNumericId = resolvedOwnerNumId;
+    if (resolvedOwnerName) agPatch.ownerName = resolvedOwnerName;
+    const lv = Number(pick(centerLevel, level, 0));
+    if (lv > 0) { agPatch.centerLevel = lv; agPatch.level = lv; }
+
+    batch.set(db.collection('agencies').doc(cleanAid), agPatch, { merge: true });
 
     if (resolvedOwnerUid) {
       batch.set(db.collection('users').doc(resolvedOwnerUid), {
@@ -1041,9 +811,7 @@ app.post('/api/admin/create-agency', async (req, res) => {
 
     await batch.commit();
     res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.post('/api/admin/transfer-agency', async (req, res) => {
@@ -1069,8 +837,6 @@ app.post('/api/admin/transfer-agency', async (req, res) => {
     const newOwnerName = String(pick(newOwner.data.name, newOwner.data.nickname, 'Agent'));
 
     const batch = db.batch();
-
-// 1. Revoke agent role from previous owner if different
     if (oldOwnerUid && oldOwnerUid !== newOwnerUid) {
       batch.set(db.collection('users').doc(oldOwnerUid), {
         isAgent: false,
@@ -1078,15 +844,11 @@ app.post('/api/admin/transfer-agency', async (req, res) => {
         ownedAgencyId: FV.delete()
       }, { merge: true });
     }
-
-    // 2. Grant agent role & ownership to the new user
     batch.set(db.collection('users').doc(newOwnerUid), {
       isAgent: true,
       role: 'agent',
       ownedAgencyId: cleanAid
     }, { merge: true });
-
-    // 3. Update agency ownership record
     batch.set(agRef, {
       ownerUid: newOwnerUid,
       ownerNumericId: newNum,
@@ -1100,9 +862,7 @@ app.post('/api/admin/transfer-agency', async (req, res) => {
       success: true,
       message: 'Agency "' + pick(agData.name, cleanAid) + '" transferred to ' + newOwnerName + ' (ID: ' + newNum + ')!'
     });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.post('/api/admin/respond-agency', async (req, res) => {
@@ -1133,9 +893,7 @@ app.post('/api/admin/respond-agency', async (req, res) => {
 
     await batch.commit();
     res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.post('/api/admin/remove-agency', async (req, res) => {
@@ -1165,9 +923,7 @@ app.post('/api/admin/remove-agency', async (req, res) => {
 
     await batch.commit();
     res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.post('/api/admin/delete-agency', async (req, res) => {
@@ -1193,9 +949,7 @@ app.post('/api/admin/delete-agency', async (req, res) => {
 
     await batch.commit();
     res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.post('/api/admin/delete-user', async (req, res) => {
@@ -1205,9 +959,7 @@ app.post('/api/admin/delete-user', async (req, res) => {
     if (!uid) return res.status(400).json({ error: 'Missing UID' });
     await db.collection('users').doc(String(uid).trim()).delete();
     res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.listen(pick(process.env.PORT, 3000), () => {
