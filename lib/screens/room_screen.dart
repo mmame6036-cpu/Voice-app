@@ -2248,27 +2248,29 @@ class _RoomScreenState extends State<RoomScreen>
   Future<void> _playGiftVideo(GiftModel gift) async {
     if (!_showGiftEffects) return;
     try {
-      _videoController?.dispose();
-      _videoController = VideoPlayerController.asset(gift.videoPath);
+      await _videoController?.dispose();
+      _videoController = VideoPlayerController.asset(
+        gift.videoPath,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
       await _videoController!.initialize();
+      await _videoController!.setVolume(1.0);
 
       if (mounted) {
         setState(() {
           _isPlayingVideo = true;
         });
-        _videoController!.play();
+        await _videoController!.play();
       }
 
       _videoController!.addListener(() {
         final ctrl = _videoController;
-        if (ctrl != null) {
-          if (ctrl.value.isInitialized) {
-            if (ctrl.value.position >= ctrl.value.duration) {
-              if (mounted) {
-                setState(() {
-                  _isPlayingVideo = false;
-                });
-              }
+        if (ctrl != null && ctrl.value.isInitialized) {
+          if (ctrl.value.position >= ctrl.value.duration) {
+            if (mounted) {
+              setState(() {
+                _isPlayingVideo = false;
+              });
             }
           }
         }
