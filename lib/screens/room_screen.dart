@@ -271,6 +271,59 @@ class _RoomScreenState extends State<RoomScreen>
       "ኑ አብረን እንደግ እንበልጽግ በምን ካላችሁ\nበመደጋገፍ በመተባበር በፍቅር ድህነትን ታሪክ እናድርገው::\n\nአዳዲሶች ገባ ገባ በሉ";
   String _selectedChatFilter = "All"; // "All", "Room", "Chat"
   int _roomHotnessScore = 0;
+  String _roomCountry = 'Ethiopia';
+  String _roomLanguage = 'Amharic';
+  String _roomCategory = 'CHATTING';
+
+  static const List<String> _countryOptions = [
+    'Ethiopia', 'Philippines', 'Angola', 'Benin', 'United Kingdom', 'Ghana',
+    'Kenya', 'Malawi', 'Republic of Rwanda', 'Somali', 'Togo', 'Uganda',
+    'United States of America', 'South Africa', 'Zimbabwe', 'Burma',
+    'United Arab Emirates', 'Egypt', 'Iraq', 'Jordan', 'Kuwait', 'Morocco',
+    'Oman', 'Qatar', 'Mexico', 'Peru', 'Venezuela', 'Afghanistan', 'Albania',
+    'Algeria', 'Andorra', 'Anguilla', 'Antigua and Barbuda', 'Armenia',
+    'Australia', 'Austria', 'Azerbaijan', 'Bahamas', 'Bahrain', 'Barbados',
+    'Belarus', 'Belgium', 'Belize', 'Bermuda Is.', 'Botswana', 'Brunei',
+    'Bulgaria', 'Burkina-faso', 'Burundi', 'Cameroon', 'Canada',
+    'Central African Republic', 'Chad', 'Congo', 'Cook Is.', 'Costa Rica',
+    'Cyprus', 'Czech Republic', 'Denmark', 'Djibouti', 'Dominica Rep.',
+    'El Salvador', 'Estonia', 'Finland', 'France', 'French Guiana', 'Gabon',
+    'Gambia', 'Georgia', 'Germany', 'Gibraltar', 'Greece', 'Jamaica', 'Japan',
+    'Kampuchea (Cambodia)', 'Kazakhstan', 'Korea', 'Kyrgyzstan', 'Latvia',
+    'Lebanon', 'Lesotho', 'Liberia', 'Libya', 'Liechtenstein', 'Lithuania',
+    'Luxembourg', 'Macao', 'Madagascar', 'Maldives', 'Mali', 'Malta',
+    'Mauritius', 'Moldova, Republic of', 'Monaco', 'Mongolia', 'Montserrat Is',
+    'Mozambique', 'Namibia', 'Nauru', 'Netherlands', 'New Zealand',
+    'Nicaragua', 'Niger', 'North Korea', 'Norway', 'Panama',
+    'Papua New Guinea', 'Paraguay', 'Poland', 'French Polynesia', 'Portugal',
+    'Slovakia', 'Slovenia', 'Solomon Is', 'Spain', 'Sri Lanka', 'St.Lucia',
+    'St.Vincent', 'Sudan', 'Suriname', 'Swaziland', 'Sweden', 'Switzerland',
+    'Syria', 'Taiwan', 'Tajikistan', 'Tanzania', 'Thailand', 'Tonga',
+    'Trinidad and Tobago', 'Tunisia', 'Turkey', 'Turkmenistan', 'Ukraine',
+    'Uruguay', 'Uzbekistan', 'Yemen', 'Yugoslavia', 'Zaire', 'Zambia',
+    'Croatia', 'Mauritania', 'British Virgin Islands', "Cote d'Ivoire",
+    'Cabo Verde', 'Equatorial Guinea', 'South Sudan', 'Palestine', 'Serbia',
+    'Nigeria',
+  ];
+
+  static const List<String> _languageOptions = [
+    'English',
+    'မြန်မာ (Burmese)',
+    'العربية (Arabic)',
+    'हिन्दी (Hindi)',
+    'አማርኛ (Amharic)',
+    'español (Spanish)',
+    'français (French)',
+  ];
+
+  static const List<String> _categoryOptions = [
+    'CHATTING',
+    'LIFESTYLE',
+    'FRIENDS',
+    'EMOTION',
+    'MUSIC',
+    'GAME',
+  ];
 
   bool _showGiftEffects = true;
 
@@ -761,6 +814,18 @@ class _RoomScreenState extends State<RoomScreen>
           if (hotVal > 0) {
             _roomHotnessScore = hotVal;
           }
+          if (data['country'] != null &&
+              data['country'].toString().trim().isNotEmpty) {
+            _roomCountry = data['country'].toString().trim();
+          }
+          if (data['language'] != null &&
+              data['language'].toString().trim().isNotEmpty) {
+            _roomLanguage = data['language'].toString().trim();
+          }
+          if (data['category'] != null &&
+              data['category'].toString().trim().isNotEmpty) {
+            _roomCategory = data['category'].toString().trim().toUpperCase();
+          }
         });
       }
 
@@ -1213,6 +1278,173 @@ class _RoomScreenState extends State<RoomScreen>
                     color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openRoomMetaSettingsDialog() {
+    String selCountry = _roomCountry;
+    String selLanguage = _roomLanguage;
+    String selCategory = _roomCategory;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setSheetState) => Container(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+          decoration: const BoxDecoration(
+            color: panelDark,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border(top: BorderSide(color: accentGold, width: 1.6)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    "Room Settings (Country / Language / Category)",
+                    style: TextStyle(
+                      color: goldLight,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text("Category",
+                      style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _categoryOptions.map((cat) {
+                      final isSel = selCategory == cat;
+                      return ChoiceChip(
+                        label: Text(cat),
+                        selected: isSel,
+                        selectedColor: accentGold,
+                        backgroundColor: cardBg,
+                        labelStyle: TextStyle(
+                          color: isSel ? Colors.black : Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) =>
+                            setSheetState(() => selCategory = cat),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text("Country",
+                      style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _countryOptions.map((c) {
+                      final isSel = selCountry == c;
+                      return ChoiceChip(
+                        label: Text(c),
+                        selected: isSel,
+                        selectedColor: tealPill,
+                        backgroundColor: cardBg,
+                        labelStyle: TextStyle(
+                          color: isSel ? Colors.black : Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) =>
+                            setSheetState(() => selCountry = c),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text("Language",
+                      style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _languageOptions.map((lang) {
+                      final isSel = selLanguage == lang;
+                      return ChoiceChip(
+                        label: Text(lang),
+                        selected: isSel,
+                        selectedColor: goldLight,
+                        backgroundColor: cardBg,
+                        labelStyle: TextStyle(
+                          color: isSel ? Colors.black : Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) =>
+                            setSheetState(() => selLanguage = lang),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: accentGold,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () async {
+                        setState(() {
+                          _roomCountry = selCountry;
+                          _roomLanguage = selLanguage;
+                          _roomCategory = selCategory;
+                        });
+                        await FirebaseFirestore.instance
+                            .collection('rooms')
+                            .doc(_activeRoomDocId)
+                            .set(<String, dynamic>{
+                          'country': selCountry,
+                          'language': selLanguage,
+                          'category': selCategory,
+                        }, SetOptions(merge: true));
+                        if (mounted) {
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                "Saved: $selCategory • $selCountry • $selLanguage",
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text(
+                        "Save Settings",
+                        style: TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1766,7 +1998,7 @@ class _RoomScreenState extends State<RoomScreen>
                     color: const Color(0xFFFACC15),
                     onTap: () {
                       Navigator.pop(ctx);
-                      _openEditAnnouncementDialog();
+                      _openRoomMetaSettingsDialog();
                     },
                   ),
                   _toolTile(
