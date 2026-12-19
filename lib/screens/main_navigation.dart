@@ -41,9 +41,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final AgoraService _agoraService = AgoraService();
   Offset _floatingOffset = const Offset(16, 120);
 
-  static const Color navBgColor = Colors.white;
-  static const Color activeColor = Color(0xFF14B8A6);
-  static const Color inactiveColor = Color(0xFF475569);
+  static const Color navBgColor = Color(0xFF052023);
+  static const Color activeColor = Color(0xFFFFD54F);
+  static const Color inactiveColor = Color(0xFF8FB4B0);
 
   int get _totalUnreadMessages =>
       _dmUnread +
@@ -490,12 +490,11 @@ blurRadius: 12,
         decoration: BoxDecoration(
           color: navBgColor,
           border: const Border(
-            top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
-
-),
+            top: BorderSide(color: Color(0xFF0D4A4E), width: 1.2),
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
+              color: Colors.black.withOpacity(0.35),
               blurRadius: 12,
               offset: const Offset(0, -3),
             ),
@@ -570,7 +569,7 @@ blurRadius: 12,
                     decoration: BoxDecoration(
                       color: const Color(0xFFE53935),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white, width: 1.2),
+                      border: Border.all(color: const Color(0xFF052023), width: 1.4),
                     ),
                     constraints: const BoxConstraints(
                       minWidth: 18,
