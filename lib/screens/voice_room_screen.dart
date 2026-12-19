@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../services/agora_service.dart';
@@ -4110,7 +4111,7 @@ if (_mySeatIndex != null) {
     }
   }
 
-  void _onComboTapped() {
+  Future<void> _onComboTapped() async {
     if (_lastSentGiftConfig == null) return;
 
     final config = _lastSentGiftConfig!;
@@ -4120,10 +4121,14 @@ if (_mySeatIndex != null) {
     final List<int> targets = List<int>.from(config['targetSeats'] as List);
     final bool isAll = config['isAll'] == true;
     final int unitPrice = (config['unitPrice'] as num).toInt();
-    final int sendCost = unitPrice;
-    final int seatCount =
-        isAll ? _seats.where((s) => s != null).length : targets.length;
-    final int totalSpend = sendCost * max(1, seatCount);
+    final List<int> activeTargets = isAll
+        ? <int>[
+            for (int i = 0; i < _totalSeats; i++)
+              if (_seats[i] != null) i
+          ]
+        : targets;
+    final int seatCount = max(1, activeTargets.length);
+    final int totalSpend = unitPrice * seatCount;
 
     if (_myCoins < totalSpend) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -4136,170 +4141,92 @@ if (_mySeatIndex != null) {
     setState(() {
       _comboCount = nextCombo;
     });
-
-    int wonCoins = 0;
-    for (int i = 0; i < max(1, seatCount); i++) {
-      wonCoins += _rollLuckyWin(unitPrice);
-    }
-    _ensureSpeakerLoud();
+    _startComboTimer();
 
     final String giftIconStr = (config['icon'] ?? "🎁").toString();
     final String giftAssetStr = (config['asset'] ?? "").toString();
     final String giftThumbStr =
         (config['imageAsset'] ?? _toGiftImageAsset(giftAssetStr)).toString();
     final String giftNameStr = (config['name'] ?? "Gift").toString();
+    final String giftIdStr = (config['giftId'] ?? "").toString();
 
-    if (wonCoins >= 1000) {
-      _playLuckyCoinSound();
-      _showCompactWinBadge(wonCoins, winnerName: _effectiveUserName);
-      final int multX = max(1, wonCoins ~/ max(1, unitPrice));
-      _pushWinnerToMarquee(
-          "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
-    }
+    try {
+      final callable =
+          FirebaseFunctions.instance.httpsCallable('sendLuckyGift');
+      final response = await callable.call({
+        'roomId': widget.roomId,
+        'giftId': giftIdStr,
+        'giftName': giftNameStr,
+        'giftIcon': giftIconStr,
+        'unitPrice': unitPrice,
+        'targetSeats': activeTargets,
+        'comboCount': nextCombo,
+      });
 
-    if (nextCombo == 1 || nextCombo % 5 == 0) {
-      _postGiftToChat(
-        _effectiveUserName,
-        "$giftNameStr (x$nextCombo)",
-        giftIconStr,
-      );
-    }
+      final Map<String, dynamic> data =
+          Map<String, dynamic>.from(response.data as Map);
 
-    final String comboBurstId =
-        "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
-    final int netChange = -totalSpend + wonCoins;
-    setState(() {
-      _myCoins += netChange;
-    });
+      final int wonCoins = (data['wonCoins'] as num?)?.toInt() ?? 0;
+      final int luckyMult = (data['luckyMultiplier'] as num?)?.toInt() ?? 0;
+      final int newBalance = (data['newBalance'] as num?)?.toInt() ?? _myCoins;
+      final bool playWinSound = data['playWinSound'] == true;
+      final String burstId = (data['burstId'] ?? '').toString();
 
-    const double rate = 0.04;
-    final int ptsPerSeat = max(1, (sendCost * rate).round());
-    final List<int> activeTargets = isAll
-        ? <int>[
-            for (int i = 0; i < _totalSeats; i++)
-              if (_seats[i] != null) i
-          ]
-        : targets;
-
-    _executeMultiSeatSend(
-      giftId: (config['giftId'] ?? "").toString(),
-      targetSeats: targets,
-      isAll: isAll,
-      cost: sendCost,
-      unitPrice: unitPrice,
-      name: giftNameStr,
-      asset: giftAssetStr,
-      imageAsset: giftThumbStr,
-      icon: giftIconStr,
-      isLucky: true,
-      wonCoins: wonCoins,
-      luckyMultiplier: wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
-      fromCombo: true,
-      existingBurstId: comboBurstId,
-    );
-
-    _startComboTimer();
-
-    _comboDbQueue = _comboDbQueue.then((_) async {
-      try {
-        final db = FirebaseFirestore.instance;
-        final senderRef = db.collection('users').doc(_resolvedUid);
-        final roomRef = db.collection('rooms').doc(widget.roomId);
-
-        await db.runTransaction((tx) async {
-          final snap = await tx.get(senderRef);
-          final int currentDbCoins =
-              (snap.data()?['coins'] as num?)?.toInt() ?? 0;
-          if (currentDbCoins < totalSpend) {
-            throw Exception("Insufficient coins");
-          }
-
-          int selfHits = 0;
-          final Map<String, int> otherPts = {};
-          for (final seatIdx in activeTargets) {
-            if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
-              final targetUid = _seatUids[seatIdx] ?? _resolvedUid;
-              if (targetUid == _resolvedUid) {
-                selfHits += 1;
-              } else {
-                otherPts[targetUid] = (otherPts[targetUid] ?? 0) + ptsPerSeat;
-              }
-            }
-          }
-
-          final Map<String, dynamic> senderUpdates = {
-            'coins': currentDbCoins + netChange,
-            'wealthExp': FieldValue.increment(totalSpend),
-          };
-          if (selfHits > 0) {
-            final int selfPts = ptsPerSeat * selfHits;
-            senderUpdates['points'] = FieldValue.increment(selfPts);
-            senderUpdates['receivedGiftPoints'] = FieldValue.increment(selfPts);
-            senderUpdates['giftIncomeLast7Days'] = FieldValue.increment(selfPts);
-            senderUpdates['charmExp'] = FieldValue.increment(selfPts);
-            senderUpdates['todayTaskPoints'] = FieldValue.increment(selfPts);
-            senderUpdates['weekTaskPoints'] = FieldValue.increment(selfPts);
-          }
-          tx.set(senderRef, senderUpdates, SetOptions(merge: true));
-
-          otherPts.forEach((tUid, pGain) {
-            tx.set(
-              db.collection('users').doc(tUid),
-              {
-                'points': FieldValue.increment(pGain),
-                'receivedGiftPoints': FieldValue.increment(pGain),
-                'giftIncomeLast7Days': FieldValue.increment(pGain),
-                'charmExp': FieldValue.increment(pGain),
-                'todayTaskPoints': FieldValue.increment(pGain),
-                'weekTaskPoints': FieldValue.increment(pGain),
-              },
-              SetOptions(merge: true),
-            );
-          });
-
-          final Map<String, dynamic> seatGiftIncrements = {};
-          for (final seatIdx in activeTargets) {
-            if (seatIdx >= 0 && seatIdx < 30 && _seats[seatIdx] != null) {
-              seatGiftIncrements['$seatIdx'] = FieldValue.increment(sendCost);
-            }
-          }
-          if (seatGiftIncrements.isNotEmpty) {
-            tx.set(roomRef, {'seatGifts': seatGiftIncrements},
-                SetOptions(merge: true));
-          }
-          tx.set(roomRef.collection('events').doc(comboBurstId), {
-            'type': 'gift',
-            'burstId': comboBurstId,
-            'senderId': _resolvedUid,
-            'senderName': _effectiveUserName,
-            'giftId': (config['giftId'] ?? "").toString(),
-            'giftName': giftNameStr,
-            'giftIcon': giftIconStr,
-            'imageAsset': giftAssetStr,
-            'thumbAsset': giftThumbStr,
-            'multiplier': nextCombo,
-            'seats': activeTargets,
-            'totalCost': totalSpend,
-            'pointsAwarded': ptsPerSeat * activeTargets.length,
-            'isLucky': true,
-            'wonCoins': wonCoins,
-            'luckyMultiplier':
-                wonCoins > 0 ? (wonCoins ~/ max(1, unitPrice)) : 0,
-            'ts': DateTime.now().millisecondsSinceEpoch,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-        }).timeout(const Duration(seconds: 10));
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _myCoins -= netChange;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("Gift send failed: ${e.toString().replaceFirst('Exception: ', '')}")),
-          );
-        }
+      if (mounted) {
+        setState(() {
+          _myCoins = newBalance;
+        });
       }
-    });
+
+      _ensureSpeakerLoud();
+
+      if (wonCoins >= 1000) {
+        if (playWinSound) {
+          _playLuckyCoinSound();
+        }
+        _showCompactWinBadge(wonCoins, winnerName: _effectiveUserName);
+        final int multX = luckyMult > 0
+            ? luckyMult
+            : max(1, wonCoins ~/ max(1, unitPrice));
+        _pushWinnerToMarquee(
+            "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
+      }
+
+      if (nextCombo == 1 || nextCombo % 5 == 0) {
+        _postGiftToChat(
+          _effectiveUserName,
+          "$giftNameStr (x$nextCombo)",
+          giftIconStr,
+        );
+      }
+
+      _executeMultiSeatSend(
+        giftId: giftIdStr,
+        targetSeats: targets,
+        isAll: isAll,
+        cost: unitPrice,
+        unitPrice: unitPrice,
+        name: giftNameStr,
+        asset: giftAssetStr,
+        imageAsset: giftThumbStr,
+        icon: giftIconStr,
+        isLucky: true,
+        wonCoins: wonCoins,
+        luckyMultiplier: luckyMult,
+        fromCombo: true,
+        existingBurstId: burstId,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              "Gift send failed: ${e.toString().replaceFirst('Exception: ', '')}",
+            ),
+          ),
+        );
+      }
+    }
   }
 
   void _openGiftSheet({int? preselectSeat}) async {
