@@ -1,1 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>NILE Live Super Admin</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{background:#F5EFEB;color:#1A1A1A;padding-bottom:44px}
+.top{background:#3E2723;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:20}
+.top h1{font-size:17px;color:#D49B42}
+.b{padding:6px 10px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0;white-space:nowrap}
+.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}.tl{background:#0F766E;color:#fff}
+.wrap{max-width:1180px;margin:16px auto;padding:0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:#fff;padding:12px;border-radius:12px;border:1px solid #E2D6C5}
+.stat small{color:#6B5B4D;font-size:11.5px}
+.stat h3{margin-top:4px;font-size:18px}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}
+.tab{padding:9px 14px;border-radius:16px;background:#E8DFD8;font-weight:bold;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.tab.on{background:#3E2723;color:#D49B42}
+.card{background:#fff;border-radius:14px;border:1px solid #E2D6C5;padding:14px;margin-bottom:14px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EFE6DE;vertical-align:top}
+th{color:#5D4037;font-size:11.5px}
+.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.row input,.row select{padding:8px 10px;border-radius:8px;border:1px solid #DDD4C2;font-size:12.5px;flex:1;min-width:120px}
+.badge{display:inline-block;padding:2px 6px;border-radius:6px;font-size:10px;font-weight:bold;margin-left:4px}
+.b-agent{background:#E3F8F1;color:#107C41}
+.b-host{background:#FEF3C7;color:#B45309}
+.b-center{background:#EDE9FE;color:#6D28D9}
+.b-cat{background:#E0F2FE;color:#0369A1}
+.proof-img{max-width:96px;max-height:72px;border-radius:6px;border:1px solid #DDD4C2;cursor:pointer;display:block;margin-top:4px}
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:99;justify-content:center;align-items:center;padding:16px}
+.modal-bg.open{display:flex}
+.modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
+.modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>NILE Live Super Admin</h1>
+  <button class="b y" id="btnRefresh">Refresh</button>
+</div>
 
+<div class="wrap">
+  <p id="msg" style="color:#D32F2F;font-size:13px;font-weight:bold;margin-bottom:10px"></p>
+
+  <div class="grid">
+    <div class="stat"><small>Revenue (USD)</small><h3 style="color:#107C41" id="s1">$0</h3></div>
+    <div class="stat"><small>User Coins</small><h3 id="s2">0</h3></div>
+    <div class="stat"><small>Unpaid Pts</small><h3 style="color:#D49B42" id="s3">0</h3></div>
+    <div class="stat"><small>Users / Agencies</small><h3 id="s4">0 / 0</h3></div>
+    <div class="stat"><small>DT Net Profit</small><h3 style="color:#6D28D9" id="s5">0</h3></div>
+    <div class="stat"><small>Activity Logs</small><h3 style="color:#0369A1" id="s6">0</h3></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on" data-tab="ord">1. Orders</div>
+    <div class="tab" data-tab="wdr">2. Withdrawals</div>
+    <div class="tab" data-tab="usr">3. Users &amp; Levels</div>
+    <div class="tab" data-tab="agn">4. Host Center / Agencies</div>
+    <div class="tab" data-tab="act">5. All App Activity &amp; Work</div>
+  </div>
+
+<!-- 1. ORDERS -->
+  <div id="p-ord">
+    <div class="card">
+      <b>User Orders &amp; Payment Proofs</b>
+      <table>
+        <thead><tr><th>Ref</th><th>ID</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="tb1"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <b>Seller Orders &amp; Payment Proofs</b>
+      <table>
+        <thead><tr><th>Ref</th><th>Seller</th><th>Method</th><th>Coins</th><th>USD</th><th>Proof / TxID</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="tb2"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 2. WITHDRAWALS -->
+  <div id="p-wdr" style="display:none">
+    <div class="card">
+      <b>Withdrawals</b>
+      <table>
+        <thead><tr><th>User</th><th>Method</th><th>Account</th><th>Pts</th><th>USD</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="tb3"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. USERS & LEVELS -->
+  <div id="p-usr" style="display:none">
+    <div class="card">
+      <b>Users, Host Levels &amp; Agent Levels</b>
+      <div class="row">
+        <input id="qUsr" placeholder="Search Numeric ID or Name..."/>
+        <select id="fUsr">
+          <option value="ALL">All Users</option>
+          <option value="HOSTS">Hosts Only</option>
+          <option value="AGENTS">Agents / Sellers Only</option>
+          <option value="BANNED">Banned Only</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>ID</th>
+            <th>Coins</th>
+            <th>Pts</th>
+            <th>Host Lv</th>
+            <th>Agent Lv</th>
+            <th>Face</th>
+            <th>Status</th>
+            <th>Level &amp; Account Controls</th>
+          </tr>
+        </thead>
+        <tbody id="tb4"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 4. HOST CENTER / AGENCIES -->
+  <div id="p-agn" style="display:none">
+    <div class="card" id="pend-card" style="display:none;border:1.5px solid #D49B42">
+      <b style="color:#B45309">Pending Agency Requests (Approve / Reject)</b>
+      <table>
+        <thead><tr><th>ID</th><th>Agency Name</th><th>Owner</th><th>Phone / Country</th><th>Action</th></tr></thead>
+        <tbody id="tb-pend"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <b>Create Agency / Host Center</b>
+      <div class="row">
+        <input id="aId" placeholder="Agency ID"/>
+        <input id="aName" placeholder="Agency Name"/>
+        <input id="aOwn" type="number" placeholder="Owner Numeric ID"/>
+        <input id="aLv" type="number" min="1" value="1" placeholder="Center Level"/>
+        <button class="b g" id="btnMkAgn">Create</button>
+      </div>
+    </div>
+    <div class="card" style="border:1.5px solid #6D28D9">
+      <b style="color:#6D28D9">Transfer Agency Ownership</b>
+      <div class="row">
+        <input id="tAgnId" placeholder="Agency ID (e.g. 100086)"/>
+        <input id="tNewOwn" type="number" placeholder="New Owner Numeric ID"/>
+        <button class="b pu" id="btnXferForm">Transfer Agency</button>
+      </div>
+    </div>
+    <div class="card">
+      <b>Active Host Centers / Agencies</b>
+      <table>
+        <thead><tr><th>ID</th><th>Name</th><th>Owner</th><th>Hosts</th><th>Center Lv</th><th>Withdrawn</th><th>Action</th></tr></thead>
+        <tbody id="tb5"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 5. ALL APP ACTIVITY & WORK -->
+  <div id="p-act" style="display:none">
+    <div class="card">
+      <b>All App Activity &amp; Work Logs</b>
+      <div class="row">
+        <input id="qAct" placeholder="Search actor, target, value..."/>
+        <select id="fAct">
+          <option value="ALL">All Categories</option>
+          <option value="ORDER">Orders</option>
+          <option value="WITHDRAW">Withdrawals</option>
+
+<option value="TRANSFER">Transfers</option>
+          <option value="EXCHANGE">Exchanges</option>
+          <option value="ROOM">Rooms</option>
+          <option value="GAME">Games</option>
+        </select>
+      </div>
+      <table>
+        <thead><tr><th>Category</th><th>Actor</th><th>Target / Detail</th><th>Value</th><th>Status</th><th>Time</th></tr></thead>
+        <tbody id="tb6"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="imgModal" class="modal-bg">
+  <div class="modal-box" id="modalBox">
+    <img id="modalImg" src="" alt="Payment Proof"/>
+    <div style="margin-top:10px"><button class="b d" id="btnCloseModal">Close</button></div>
+  </div>
+</div>
+
+<script>
+var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[],activities:[]};
+function sv(v,d){return (v===undefinedv===nullv==="")?d:String(v);}
+function nv(v){var n=Number(sv(v,"0"));return isNaN(n)?0:n;}
+function g(id){return document.getElementById(id);}
+function esc(s){return sv(s,"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+function openImgModal(src){if(!src)return;g("modalImg").src=src;g("imgModal").classList.add("open");}
+function closeImgModal(){g("imgModal").classList.remove("open");g("modalImg").src="";}
+
+var tabEls=document.querySelectorAll(".tab");
+for(var ti=0;ti<tabEls.length;ti++){
+  tabEls[ti].addEventListener("click",function(){
+    for(var i=0;i<tabEls.length;i++){tabEls[i].classList.remove("on");}
+    this.classList.add("on");
+    var id=this.getAttribute("data-tab");
+    var ps=["ord","wdr","usr","agn","act"];
+    for(var j=0;j<ps.length;j++){g("p-"+ps[j]).style.display="none";}
+    g("p-"+id).style.display="block";
+  });
+}
+
+g("btnRefresh").addEventListener("click",loadAll);
+g("qUsr").addEventListener("input",drawUsers);
+g("fUsr").addEventListener("change",drawUsers);
+g("qAct").addEventListener("input",drawActivities);
+g("fAct").addEventListener("change",drawActivities);
+g("btnMkAgn").addEventListener("click",mkAgn);
+g("btnXferForm").addEventListener("click",xferAgnForm);
+g("imgModal").addEventListener("click",closeImgModal);
+g("modalBox").addEventListener("click",function(e){e.stopPropagation();});
+g("btnCloseModal").addEventListener("click",closeImgModal);
+
+document.addEventListener("click",function(e){
+  var el=e.target;
+  if(el.classList.contains("proof-img")){openImgModal(el.getAttribute("src"));return;}
+  var fn=el.getAttribute("data-fn");
+  if(!fn)return;
+  var a1=sv(el.getAttribute("data-a1"),"");
+  var a2=sv(el.getAttribute("data-a2"),"");
+  var a3=sv(el.getAttribute("data-a3"),"");
+  if(fn==="act")act(a1,a2,a3);
+  else if(fn==="wdr")wdr(a1,a2);
+  else if(fn==="addC")addC(a1);
+  else if(fn==="face")ctl(a1,{toggleFace:true});
+  else if(fn==="ban")ctl(a1,{toggleBan:true});
+  else if(fn==="hLv")ctl(a1,{hostLevel:Math.max(1,nv(a2)+nv(a3))});
+  else if(fn==="aLv")ctl(a1,{agentLevel:Math.max(0,nv(a2)+nv(a3))});
+  else if(fn==="cLv")updAgn(a1,{centerLevel:Math.max(1,nv(a2)+nv(a3))});
+  else if(fn==="makeAgn")makeUsrAgn(a1,a2,a3);
+  else if(fn==="remUsrAgn")remUsrAgn(a1,a2,a3);
+  else if(fn==="delUsr")delUsr(a1,a2);
+  else if(fn==="respAgn")respAgn(a1,a2==="1");
+  else if(fn==="xferAgn")xferAgnBtn(a1,a2,a3);
+  else if(fn==="remAgn")remAgn(a1,a2);
+  else if(fn==="delAgn")delAgn(a1);
+});
+
+async function loadAll(){
+  var m=g("msg");m.innerText="Loading data...";
+  try{
+    var r=await fetch("/api/admin/overview");
+    var d=await r.json();
+    if(!r.ok){m.innerText=sv(d.error,"Load failed");return;}
+    m.innerText="";DATA=d;
+    g("s1").innerText="$"+nv(d.stats.totalRevenueUsd);
+    g("s2").innerText=nv(d.stats.totalUserCoins);
+    g("s3").innerText=nv(d.stats.totalUnpaidPoints);
+    g("s4").innerText=nv(d.stats.totalUsers)+" / "+nv(d.stats.totalAgencies);
+    g("s5").innerText=nv(d.stats.dtNetProfit);
+    g("s6").innerText=nv(d.stats.totalActivities || (d.activities?d.activities.length:0));
+    drawAll();
+  }catch(e){m.innerText="Error: "+e.message;}
+}
+
+function renderProofCell(o){
+  var tx=esc(sv(o.binanceTxId,sv(o.transactionId,"-")));
+  var shot=sv(o.proofScreenshot,sv(o.screenshotUrl,""));
+  var html="<div><small>Tx: "+tx+"</small></div>";
+  if(shot.indexOf("data:image")===0||shot.indexOf("http")===0){
+    html+='<img class="proof-img" src="'+esc(shot)+'"/>';
+  }
+  return html;
+}
+
+function drawAll(){
+  g("tb1").innerHTML=(DATA.userOrders||[]).map(function(o){
+    var st=sv(o.status,"PENDING").toUpperCase();
+    var ref=esc(sv(o.orderRef,""));
+    var a=(st==="PENDING"||st==="PROOF_SUBMITTED")
+      ?'<button class="b g" data-fn="act" data-a1="/api/admin/user-order" data-a2="'+ref+'" data-a3="APPROVE">Approve</button> <button class="b r" data-fn="act" data-a1="/api/admin/user-order" data-a2="'+ref+'" data-a3="REJECT">Reject</button>'
+      :"-";
+    return "<tr><td>"+esc(sv(o.orderRef,"-"))+"</td><td>"+esc(sv(o.numericId,"-"))+"</td><td>+"+nv(o.coins)+"</td><td>$"+nv(o.usdAmount)+"</td><td>"+renderProofCell(o)+"</td><td>"+esc(st)+"</td><td>"+a+"</td></tr>";
+  }).join("");
+
+  g("tb2").innerHTML=(DATA.sellerOrders||[]).map(function(o){
+    var st=sv(o.status,"PENDING").toUpperCase();
+    var ref=esc(sv(o.orderRef,""));
+    var a=(st==="PENDING"||st==="PROOF_SUBMITTED")
+      ?'<button class="b g" data-fn="act" data-a1="/api/admin/seller-order" data-a2="'+ref+'" data-a3="APPROVE">Approve</button> <button class="b r" data-fn="act" data-a1="/api/admin/seller-order" data-a2="'+ref+'" data-a3="REJECT">Reject</button>'
+      :"-";
+    return "<tr><td>"+esc(sv(o.orderRef,"-"))+"</td><td>"+esc(sv(o.sellerName,"-"))+"</td><td>"+esc(sv(o.paymentMethod,"-"))+"</td><td>+"+nv(o.coins)+"</td><td>$"+nv(o.usdAmount)+"</td><td>"+renderProofCell(o)+"</td><td>"+esc(st)+"</td><td>"+a+"</td></tr>";
+  }).join("");
+
+  g("tb3").innerHTML=(DATA.withdrawals||[]).map(function(x){
+    var st=sv(x.status,"PENDING").toUpperCase();
+    var id=esc(sv(x.id,""));
+    var a=(st==="PENDING")
+      ?'<button class="b g" data-fn="wdr" data-a1="'+id+'" data-a2="PAID">Paid</button> <button class="b r" data-fn="wdr" data-a1="'+id+'" data-a2="REJECT">Reject</button>'
+      :"-";
+    return "<tr><td>"+esc(sv(x.userName,"Host"))+"</td><td>"+esc(sv(x.method,""))+"</td><td>"+esc(sv(x.account,""))+"</td><td>"+nv(x.points)+"</td><td>$"+nv(x.usdAmount)+"</td><td>"+esc(st)+"</td><td>"+a+"</td></tr>";
+  }).join("");
+
+  drawUsers();
+  drawAgencies();
+  drawActivities();
+}
+
+function drawUsers(){
+  var q=sv(g("qUsr").value,"").toLowerCase();
+  var flt=g("fUsr").value;
+  var list=(DATA.users||[]).filter(function(u){
+    if(flt==="HOSTS" && !u.isHost && nv(u.hostLevel)<=1) return false;
+    if(flt==="AGENTS" && !u.isAgent && nv(u.agentLevel)<=0) return false;
+    if(flt==="BANNED" && !u.isBanned) return false;
+    if(q && sv(u.numericId,"").indexOf(q)===-1 && sv(u.name,"").toLowerCase().indexOf(q)===-1) return false;
+    return true;
+  });
+  g("tb4").innerHTML=list.map(function(u){
+    var uid=esc(sv(u.uid,""));
+    var numId=esc(sv(u.numericId,""));
+    var nm=esc(sv(u.name,"User"));
+    var hLv=Math.max(1,nv(u.hostLevel||1));
+    var aLv=Math.max(0,nv(u.agentLevel||0));
+    var fc=u.isFaceVerified?"Yes":"No";
+    var st=u.isBanned?"BANNED":"ACTIVE";
+    var bn=u.isBanned?"Unban":"Ban";
+    var badges="";
+    if(u.isHost||hLv>1) badges+='<span class="badge b-host">HOST</span>';
+    if(u.isAgent||aLv>0) badges+='<span class="badge b-agent">'+esc(sv(u.sellerLevel,"AGENT"))+'</span>';
+    var agBtn=(u.isAgent)
+      ?' <button class="b r" data-fn="remUsrAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">Remove Agent</button>'
+      :' <button class="b bl" data-fn="makeAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">+Agent</button>';
+    return "<tr>"
+      +"<td>"+nm+badges+"</td>"
+      +"<td>"+esc(sv(u.numericId,"-"))+"</td>"
+
++"<td>"+nv(u.coins)+"</td>"
+      +"<td>"+nv(u.points)+"</td>"
+      +"<td><b>Lv."+hLv+"</b></td>"
+      +"<td><b>Lv."+aLv+"</b></td>"
+      +"<td>"+fc+"</td>"
+      +"<td>"+st+"</td>"
+      +"<td>"
+        +'<button class="b y" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="1">Host Lv+</button>'
+        +'<button class="b d" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="-1">Host Lv-</button>'
+        +'<button class="b tl" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="1">Agent Lv+</button>'
+        +'<button class="b d" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="-1">Agent Lv-</button>'
+        +'<button class="b y" data-fn="addC" data-a1="'+uid+'">+Coins</button>'
+        +'<button class="b d" data-fn="face" data-a1="'+uid+'">Face</button>'
+        +'<button class="b r" data-fn="ban" data-a1="'+uid+'">'+bn+"</button>"
+        +agBtn
+        +' <button class="b r" data-fn="delUsr" data-a1="'+uid+'" data-a2="'+nm+'">Delete</button>'
+      +"</td></tr>";
+  }).join("");
+}
+
+function drawAgencies(){
+  var pending=[],active=[];
+  (DATA.agencies||[]).forEach(function(ag){
+    var st=sv(ag.status,"APPROVED").toUpperCase();
+    if(st==="PENDING"||st==="PENDING_PARENT") pending.push(ag);
+    else if(st!=="REJECTED") active.push(ag);
+  });
+  if(pending.length>0){
+    g("pend-card").style.display="block";
+    g("tb-pend").innerHTML=pending.map(function(a){
+      var aid=esc(sv(a.agencyId,a.id));
+      return "<tr><td><b>"+aid+"</b></td><td>"+esc(sv(a.name,""))+"</td><td>"+esc(sv(a.ownerName,""))+" ("+esc(sv(a.ownerNumericId,"-"))+")</td><td>"+esc(sv(a.phone,"-"))+" / "+esc(sv(a.country,"-"))+"</td><td>"
+        +'<button class="b g" data-fn="respAgn" data-a1="'+aid+'" data-a2="1">Approve</button> '
+        +'<button class="b r" data-fn="respAgn" data-a1="'+aid+'" data-a2="0">Reject</button> '
+        +'<button class="b d" data-fn="delAgn" data-a1="'+aid+'">Delete</button></td></tr>';
+    }).join("");
+  } else {
+    g("pend-card").style.display="none";
+  }
+  g("tb5").innerHTML=active.map(function(a){
+    var aid=esc(sv(a.agencyId,a.id));
+    var anm=esc(sv(a.name,"Agency"));
+    var curOwn=esc(sv(a.ownerNumericId,"-"));
+    var cLv=Math.max(1,nv(a.centerLevela.level1));
+    return "<tr>"
+      +"<td><b>"+aid+"</b></td>"
+      +"<td>"+anm+'<span class="badge b-center">Lv.'+cLv+"</span></td>"
+      +"<td>"+curOwn+"</td>"
+      +"<td>"+nv(a.totalHosts)+"</td>"
+      +"<td><b>Lv."+cLv+"</b></td>"
+      +"<td>"+nv(a.withdrawnCommissionPoints)+"</td>"
+      +"<td>"
+        +'<button class="b pu" data-fn="cLv" data-a1="'+aid+'" data-a2="'+cLv+'" data-a3="1">Center Lv+</button> '
+        +'<button class="b d" data-fn="cLv" data-a1="'+aid+'" data-a2="'+cLv+'" data-a3="-1">Center Lv-</button> '
+        +'<button class="b bl" data-fn="xferAgn" data-a1="'+aid+'" data-a2="'+anm+'" data-a3="'+curOwn+'">Transfer</button> '
+        +'<button class="b y" data-fn="remAgn" data-a1="'+aid+'" data-a2="'+anm+'">Remove Agent</button> '
+        +'<button class="b r" data-fn="delAgn" data-a1="'+aid+'">Delete</button>'
+      +"</td></tr>";
+  }).join("");
+}
+
+function drawActivities(){
+  var q=sv(g("qAct").value,"").toLowerCase();
+  var flt=g("fAct").value;
+  var list=(DATA.activities||[]).filter(function(x){
+    if(flt!=="ALL" && sv(x.cat,"")!==flt) return false;
+    if(q){
+      var hay=(sv(x.cat,"")+" "+sv(x.actor,"")+" "+sv(x.target,"")+" "+sv(x.val,"")+" "+sv(x.status,"")).toLowerCase();
+      if(hay.indexOf(q)===-1) return false;
+    }
+    return true;
+  });
+  g("tb6").innerHTML=list.map(function(x){
+    return "<tr>"
+      +'<td><span class="badge b-cat">'+esc(sv(x.cat,"-"))+"</span></td>"
+      +"<td>"+esc(sv(x.actor,"-"))+"</td>"
+      +"<td>"+esc(sv(x.target,"-"))+"</td>"
+      +"<td><b>"+esc(sv(x.val,"-"))+"</b></td>"
+      +"<td>"+esc(sv(x.status,"-"))+"</td>"
+      +"<td><small>"+esc(sv(x.time,"-").replace("T"," ").slice(0,19))+"</small></td>"
+      +"</tr>";
+  }).join("");
+}
+
+async function act(u,ref,a){if(!confirm(a+" "+ref+"?"))return;await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderRef:ref,action:a})});loadAll();}
+async function wdr(id,a){if(!confirm(a+" withdrawal?"))return;await fetch("/api/admin/withdrawal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:id,action:a})});loadAll();}
+async function addC(uid){var n=parseInt(sv(prompt("Coins (+ or -):"),"0"),10);if(!n)return;await ctl(uid,{addCoins:n});}
+async function ctl(uid,obj){var b=Object.assign({uid:uid},obj);await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});loadAll();}
+async function updAgn(aid,obj){var b=Object.assign({agencyId:aid},obj);await fetch("/api/admin/update-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});loadAll();}
+
+async function mkAgn(){
+  var id=g("aId").value.trim(),nm=g("aName").value.trim(),ow=g("aOwn").value.trim(),lv=Math.max(1,nv(g("aLv").value||1));
+  if(id==="")return alert("Enter Agency ID");
+  if(nm==="")return alert("Enter Agency Name");
+  await fetch("/api/admin/create-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id,agencyName:nm,ownerNumericId:ow,centerLevel:lv})});
+  g("aId").value="";g("aName").value="";g("aOwn").value="";g("aLv").value="1";loadAll();
+}
+
+async function xferAgnBtn(aid,anm,curOwn){
+  var newOwn=sv(prompt("Transfer "+anm+" (ID: "+aid+", Owner: "+curOwn+") to New Owner Numeric ID:"),"").trim();
+  if(!newOwn)return;
+  await submitTransferAgency(aid,newOwn);
+}
+async function xferAgnForm(){
+  var aid=g("tAgnId").value.trim(),newOwn=g("tNewOwn").value.trim();
+  if(aid==="")return alert("Enter Agency ID");
+  if(newOwn==="")return alert("Enter New Owner Numeric ID");
+  if(!confirm("Transfer Agency "+aid+" to Owner ID "+newOwn+"?"))return;
+  await submitTransferAgency(aid,newOwn);
+  g("tAgnId").value="";g("tNewOwn").value="";
+}
+async function submitTransferAgency(aid,newOwn){
+  var m=g("msg");
+  try{
+    var r=await fetch("/api/admin/transfer-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:aid,newOwnerNumericId:newOwn})});
+    var d=await r.json();
+    if(!r.ok){alert(sv(d.error,"Transfer failed"));return;}
+    alert(sv(d.message,"Agency "+aid+" transferred to "+newOwn+"!"));
+    loadAll();
+  }catch(e){m.innerText="Transfer error: "+e.message;}
+}
+async function respAgn(id,approve){if(!confirm((approve?"Approve":"Reject")+" agency request "+id+"?"))return;await fetch("/api/admin/respond-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id,approve:approve})});loadAll();}
+async function remAgn(id,nm){if(!confirm("Remove "+nm+" (ID: "+id+") from Agent status?"))return;await fetch("/api/admin/remove-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id})});loadAll();}
+async function delAgn(id){if(!confirm("Permanently DELETE agency "+id+"?"))return;await fetch("/api/admin/delete-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id})});loadAll();}
+async function makeUsrAgn(uid,numId,nm){if(!confirm("Promote "+nm+" (ID: "+numId+") to Agent?"))return;var agId=numId?numId:uid.slice(0,6);await fetch("/api/admin/create-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:agId,agencyName:nm+" Agency",ownerNumericId:numId,ownerUid:uid,centerLevel:1})});loadAll();}
+async function remUsrAgn(uid,numId,nm){if(!confirm("Remove Agent status from "+nm+" (ID: "+numId+")?"))return;await fetch("/api/admin/remove-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:numId,ownerUid:uid})});loadAll();}
+
+async function delUsr(uid,nm){if(!confirm("Permanently DELETE user account "+nm+" ("+uid+")?"))return;await fetch("/api/admin/delete-user",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid})});loadAll();}
+
+loadAll();
+</script>
+</body>
+</html>
