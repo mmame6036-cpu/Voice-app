@@ -25,7 +25,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Ultra-Compress Media Assets (~35 MB Target)
+      - name: Ultra-Compress Media Assets (~35 MB Target, Keep Gift Audio)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg pngquant optipng jpegoptim
@@ -35,7 +35,7 @@ jobs:
             [ -e "$f" ] || continue
             n=$(basename "$f" .mp4)
             ffmpeg -y -i "$f" -vframes 1 -q:v 6 "assets/images/$n.jpg" || true
-            ffmpeg -y -i "$f" -vf "scale='min(280,iw)':-2" -c:v libx264 -crf 36 -preset veryfast -an "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
+            ffmpeg -y -i "$f" -vf "scale='min(280,iw)':-2" -c:v libx264 -crf 36 -preset veryfast -c:a aac -b:a 48k -ac 1 "${f}.tmp.mp4" && mv "${f}.tmp.mp4" "$f" || true
           done
 
           find assets -type f \( -iname "*.mp3" -o -iname "*.wav" \) | while read -r f; do
@@ -78,7 +78,7 @@ jobs:
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
-          printf '%s\n' '-keep class io.agora. { *; }' '-dontwarn io.agora.' '-keep class com.google.mlkit. { *; }' '-dontwarn com.google.mlkit.' '-keep class com.opensource.svgaplayer. { *; }' '-dontwarn com.opensource.svgaplayer.' > android/app/proguard-rules.pro
+          printf '%s\n' '-keep class io.agora.** { *; }' '-dontwarn io.agora.**' '-keep class com.google.mlkit.** { *; }' '-dontwarn com.google.mlkit.**' '-keep class com.opensource.svgaplayer.** { *; }' '-dontwarn com.opensource.svgaplayer.**' > android/app/proguard-rules.pro
 
           python3 - << 'EOF'
           import pathlib
