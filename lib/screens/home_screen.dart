@@ -49,37 +49,148 @@ class _HomeScreenState extends State<HomeScreen> {
   StreamSubscription? _followingSub;
   Timer? _searchDebounce;
 
-  // Upgraded Beautiful Emerald / Turquoise & Warm Gold Palette
-  static const Color kTopTurquoise = Color(0xFF00C9B1);
-  static const Color kMidEmerald = Color(0xFF00796B);
-  static const Color kDeepTeal = Color(0xFF052023);
-  static const Color kCardDark = Color(0xFF0D3D42);
-  static const Color kCardDeep = Color(0xFF072528);
-  static const Color kGoldBright = Color(0xFFFFD54F);
-  static const Color kGoldSoft = Color(0xFFE5B84B);
-  static const Color kMintGlow = Color(0xFF2EF2D3);
-  static const Color kCoralAccent = Color(0xFFFF6B6B);
+  // Light Fresh Hala-Style Palette (matching video_2.mp4)
+  static const Color kTopTurquoise = Color(0xFF2ED9C3);
+  static const Color kTopMint = Color(0xFFA2F2E6);
+  static const Color kBgLight = Color(0xFFF4F7F9);
+  static const Color kCardWhite = Colors.white;
+  static const Color kTextDark = Color(0xFF1E293B);
+  static const Color kTextMuted = Color(0xFF64748B);
+  static const Color kAccentTeal = Color(0xFF00BFA5);
+  static const Color kGoldBright = Color(0xFFFFC107);
+  static const Color kGoldDeep = Color(0xFFD97706);
+  static const Color kPinkEvent = Color(0xFFFF4D7D);
+  static const Color kPurpleRank = Color(0xFF8B5CF6);
+  static const Color kCoralAccent = Color(0xFFFF5252);
 
-  static const List<Map<String, String>> _countryOptions = [
-    {'code': 'All', 'label': 'All Countries', 'flag': '🌍'},
+  // Quick-access chips shown at the top bar
+  static const List<Map<String, String>> _quickCountries = [
+    {'code': 'All', 'label': 'All', 'flag': ''},
     {'code': 'Ethiopia', 'label': 'Ethiopia', 'flag': '🇪🇹'},
+    {'code': 'Philippines', 'label': 'Philippines', 'flag': '🇵🇭'},
+    {'code': 'Burma', 'label': 'Burma', 'flag': '🇲🇲'},
+    {'code': 'Nigeria', 'label': 'Nigeria', 'flag': '🇳🇬'},
     {'code': 'Egypt', 'label': 'Egypt', 'flag': '🇪🇬'},
-    {'code': 'Saudi Arabia', 'label': 'Saudi Arabia', 'flag': '🇸🇦'},
-    {'code': 'UAE', 'label': 'UAE', 'flag': '🇦🇪'},
-    {'code': 'Kenya', 'label': 'Kenya', 'flag': '🇰🇪'},
-    {'code': 'Sudan', 'label': 'Sudan', 'flag': '🇸🇩'},
-    {'code': 'USA', 'label': 'USA', 'flag': '🇺🇸'},
-    {'code': 'UK', 'label': 'UK', 'flag': '🇬🇧'},
   ];
 
+  // Full country list from video_2.mp4
+  static const List<Map<String, String>> _allCountries = [
+    {'code': 'Ethiopia', 'label': 'Ethiopia', 'flag': '🇪🇹'},
+    {'code': 'Philippines', 'label': 'Philippines', 'flag': '🇵🇭'},
+    {'code': 'Angola', 'label': 'Angola', 'flag': '🇦🇴'},
+    {'code': 'Benin', 'label': 'Benin', 'flag': '🇧🇯'},
+    {'code': 'United Kingdom', 'label': 'United Kingdom', 'flag': '🇬🇧'},
+    {'code': 'Ghana', 'label': 'Ghana', 'flag': '🇬🇭'},
+    {'code': 'Kenya', 'label': 'Kenya', 'flag': '🇰🇪'},
+    {'code': 'Malawi', 'label': 'Malawi', 'flag': '🇲🇼'},
+    {'code': 'Republic of Rwanda', 'label': 'Republic of Rwanda', 'flag': '🇷🇼'},
+    {'code': 'Somali', 'label': 'Somali', 'flag': '🇸🇴'},
+    {'code': 'Togo', 'label': 'Togo', 'flag': '🇹🇬'},
+    {'code': 'Uganda', 'label': 'Uganda', 'flag': '🇺🇬'},
+    {'code': 'United States of America', 'label': 'USA', 'flag': '🇺🇸'},
+    {'code': 'South Africa', 'label': 'South Africa', 'flag': '🇿🇦'},
+    {'code': 'Zimbabwe', 'label': 'Zimbabwe', 'flag': '🇿🇼'},
+    {'code': 'Burma', 'label': 'Burma', 'flag': '🇲🇲'},
+    {'code': 'United Arab Emirates', 'label': 'UAE', 'flag': '🇦🇪'},
+    {'code': 'Egypt', 'label': 'Egypt', 'flag': '🇪🇬'},
+    {'code': 'Iraq', 'label': 'Iraq', 'flag': '🇮🇶'},
+    {'code': 'Jordan', 'label': 'Jordan', 'flag': '🇯🇴'},
+    {'code': 'Kuwait', 'label': 'Kuwait', 'flag': '🇰🇼'},
+    {'code': 'Morocco', 'label': 'Morocco', 'flag': '🇲🇦'},
+    {'code': 'Oman', 'label': 'Oman', 'flag': '🇴🇲'},
+    {'code': 'Qatar', 'label': 'Qatar', 'flag': '🇶🇦'},
+    {'code': 'Saudi Arabia', 'label': 'Saudi Arabia', 'flag': '🇸🇦'},
+    {'code': 'Bangladesh', 'label': 'Bangladesh', 'flag': '🇧🇩'},
+    {'code': 'India', 'label': 'India', 'flag': '🇮🇳'},
+    {'code': 'Nepal', 'label': 'Nepal', 'flag': '🇳🇵'},
+    {'code': 'Pakistan', 'label': 'Pakistan', 'flag': '🇵🇰'},
+    {'code': 'Bhutan', 'label': 'Bhutan', 'flag': '🇧🇹'},
+    {'code': 'Fiji', 'label': 'Fiji', 'flag': '🇫🇯'},
+    {'code': 'Indonesia', 'label': 'Indonesia', 'flag': '🇮🇩'},
+    {'code': 'Laos', 'label': 'Laos', 'flag': '🇱🇦'},
+    {'code': 'Malaysia', 'label': 'Malaysia', 'flag': '🇲🇾'},
+    {'code': 'Singapore', 'label': 'Singapore', 'flag': '🇸🇬'},
+    {'code': 'Vietnam', 'label': 'Vietnam', 'flag': '🇻🇳'},
+    {'code': 'Nigeria', 'label': 'Nigeria', 'flag': '🇳🇬'},
+    {'code': 'Argentina', 'label': 'Argentina', 'flag': '🇦🇷'},
+    {'code': 'Bolivia', 'label': 'Bolivia', 'flag': '🇧🇴'},
+    {'code': 'Brazil', 'label': 'Brazil', 'flag': '🇧🇷'},
+    {'code': 'Chile', 'label': 'Chile', 'flag': '🇨🇱'},
+    {'code': 'Colombia', 'label': 'Colombia', 'flag': '🇨🇴'},
+    {'code': 'Cuba', 'label': 'Cuba', 'flag': '🇨🇺'},
+    {'code': 'Ecuador', 'label': 'Ecuador', 'flag': '🇪🇨'},
+    {'code': 'Mexico', 'label': 'Mexico', 'flag': '🇲🇽'},
+    {'code': 'Peru', 'label': 'Peru', 'flag': '🇵🇪'},
+    {'code': 'Venezuela', 'label': 'Venezuela', 'flag': '🇻🇪'},
+    {'code': 'Afghanistan', 'label': 'Afghanistan', 'flag': '🇦🇫'},
+    {'code': 'Albania', 'label': 'Albania', 'flag': '🇦🇱'},
+    {'code': 'Algeria', 'label': 'Algeria', 'flag': '🇩🇿'},
+    {'code': 'Australia', 'label': 'Australia', 'flag': '🇦🇺'},
+    {'code': 'Austria', 'label': 'Austria', 'flag': '🇦🇹'},
+    {'code': 'Bahrain', 'label': 'Bahrain', 'flag': '🇧🇭'},
+    {'code': 'Belgium', 'label': 'Belgium', 'flag': '🇧🇪'},
+    {'code': 'Botswana', 'label': 'Botswana', 'flag': '🇧🇼'},
+    {'code': 'Bulgaria', 'label': 'Bulgaria', 'flag': '🇧🇬'},
+    {'code': 'Burundi', 'label': 'Burundi', 'flag': '🇧🇮'},
+    {'code': 'Cameroon', 'label': 'Cameroon', 'flag': 'CM'},
+    {'code': 'Canada', 'label': 'Canada', 'flag': '🇨🇦'},
+    {'code': 'Chad', 'label': 'Chad', 'flag': '🇹🇩'},
+    {'code': 'Congo', 'label': 'Congo', 'flag': '🇨🇬'},
+    {'code': 'Djibouti', 'label': 'Djibouti', 'flag': '🇩🇯'},
+    {'code': 'Finland', 'label': 'Finland', 'flag': '🇫🇮'},
+    {'code': 'France', 'label': 'France', 'flag': '🇫🇷'},
+    {'code': 'Germany', 'label': 'Germany', 'flag': '🇩🇪'},
+    {'code': 'Greece', 'label': 'Greece', 'flag': '🇬🇷'},
+    {'code': 'Hongkong', 'label': 'Hongkong', 'flag': '🇭🇰'},
+    {'code': 'Hungary', 'label': 'Hungary', 'flag': '🇭🇺'},
+    {'code': 'Iran', 'label': 'Iran', 'flag': '🇮🇷'},
+    {'code': 'Ireland', 'label': 'Ireland', 'flag': '🇮🇪'},
+    {'code': 'Israel', 'label': 'Israel', 'flag': '🇮🇱'},
+    {'code': 'Italy', 'label': 'Italy', 'flag': '🇮🇹'},
+    {'code': 'Japan', 'label': 'Japan', 'flag': '🇯🇵'},
+    {'code': 'Korea', 'label': 'Korea', 'flag': '🇰🇷'},
+    {'code': 'Lebanon', 'label': 'Lebanon', 'flag': '🇱🇧'},
+    {'code': 'Liberia', 'label': 'Liberia', 'flag': '🇱🇷'},
+    {'code': 'Libya', 'label': 'Libya', 'flag': '🇱🇾'},
+    {'code': 'Madagascar', 'label': 'Madagascar', 'flag': '🇲🇬'},
+    {'code': 'Mali', 'label': 'Mali', 'flag': '🇲🇱'},
+    {'code': 'Mauritania', 'label': 'Mauritania', 'flag': '🇲🇷'},
+    {'code': 'Netherlands', 'label': 'Netherlands', 'flag': '🇳🇱'},
+    {'code': 'New Zealand', 'label': 'New Zealand', 'flag': '🇳🇿'},
+    {'code': 'Niger', 'label': 'Niger', 'flag': '🇳🇪'},
+    {'code': 'Norway', 'label': 'Norway', 'flag': '🇳🇴'},
+    {'code': 'Palestine', 'label': 'Palestine', 'flag': '🇵🇸'},
+    {'code': 'Poland', 'label': 'Poland', 'flag': '🇵🇱'},
+    {'code': 'Portugal', 'label': 'Portugal', 'flag': '🇵🇹'},
+    {'code': 'Russia', 'label': 'Russia', 'flag': '🇷🇺'},
+    {'code': 'Senegal', 'label': 'Senegal', 'flag': '🇸🇳'},
+    {'code': 'Serbia', 'label': 'Serbia', 'flag': '🇷🇸'},
+    {'code': 'Sierra Leone', 'label': 'Sierra Leone', 'flag': '🇸🇱'},
+    {'code': 'South Sudan', 'label': 'South Sudan', 'flag': '🇸🇸'},
+    {'code': 'Spain', 'label': 'Spain', 'flag': '🇪🇸'},
+    {'code': 'Sri Lanka', 'label': 'Sri Lanka', 'flag': '🇱🇰'},
+    {'code': 'Sudan', 'label': 'Sudan', 'flag': '🇸🇩'},
+    {'code': 'Sweden', 'label': 'Sweden', 'flag': '🇸🇪'},
+    {'code': 'Switzerland', 'label': 'Switzerland', 'flag': '🇨🇭'},
+    {'code': 'Syria', 'label': 'Syria', 'flag': '🇸🇾'},
+    {'code': 'Tanzania', 'label': 'Tanzania', 'flag': '🇹🇿'},
+    {'code': 'Thailand', 'label': 'Thailand', 'flag': '🇹🇭'},
+    {'code': 'Tunisia', 'label': 'Tunisia', 'flag': '🇹🇳'},
+    {'code': 'Turkey', 'label': 'Turkey', 'flag': '🇹🇷'},
+    {'code': 'Ukraine', 'label': 'Ukraine', 'flag': '🇺🇦'},
+    {'code': 'Yemen', 'label': 'Yemen', 'flag': '🇾🇪'},
+    {'code': 'Zambia', 'label': 'Zambia', 'flag': '🇿🇲'},
+  ];
+
+  // Exact 7 languages from video_2.mp4
   static const List<String> _languageOptions = [
-    'All',
-    'Amharic',
-    'Arabic',
     'English',
-    'Oromo',
-    'Tigrinya',
-    'Somali',
+    'မြန်မာ',
+    'العربية',
+    'हिन्दी',
+    'አማርኛ',
+    'español',
+    'français',
   ];
 
   @override
@@ -93,7 +204,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final String myUid = FirebaseAuth.instance.currentUser?.uid ?? '';
     if (myUid.isEmpty) return;
 
-    // 1. Listen to `users/{myUid}` for `followedRooms` and `followingUids`
     _userFollowSub = FirebaseFirestore.instance
         .collection('users')
         .doc(myUid)
@@ -117,7 +227,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _refreshFollowedUserProfiles();
     }, onError: (_) {});
 
-    // 2. Also listen to `users/{myUid}/following` subcollection if used
     _followingSub = FirebaseFirestore.instance
         .collection('users')
         .doc(myUid)
@@ -186,7 +295,6 @@ class _HomeScreenState extends State<HomeScreen> {
         final d = doc.data();
         final String rId = doc.id;
 
-        // Calculate real active people currently inside the room
         final Map activeSeats =
             d['activeSeats'] is Map ? d['activeSeats'] as Map : {};
         int seatedCount = 0;
@@ -261,7 +369,7 @@ class _HomeScreenState extends State<HomeScreen> {
           "members": realOnlinePeople,
           "isLive": isRoomLive,
           "country": (d['country'] ?? "Ethiopia").toString(),
-          "language": (d['language'] ?? "Amharic").toString(),
+          "language": (d['language'] ?? "አማርኛ").toString(),
           "category": (d['category'] ?? "CHATTING").toString().toUpperCase(),
           "coverUrl": (d['coverUrl'] ?? d['avatarUrl'] ?? "").toString(),
         });
@@ -454,12 +562,22 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
+  String _flagForCountry(String country) {
+    for (final c in _allCountries) {
+      if (c['code']!.toLowerCase() == country.toLowerCase() ||
+          c['label']!.toLowerCase() == country.toLowerCase()) {
+        return c['flag']!;
+      }
+    }
+    return '🌍';
+  }
+
   Future _handleEnterMyRoom() async {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(
-        child: CircularProgressIndicator(color: kGoldBright),
+        child: CircularProgressIndicator(color: kAccentTeal),
       ),
     );
 
@@ -551,7 +669,7 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(
-        child: CircularProgressIndicator(color: kGoldBright),
+        child: CircularProgressIndicator(color: kAccentTeal),
       ),
     );
 
@@ -625,126 +743,193 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _showCountryPicker() {
+  // Full Hala-style Country & Language Drawer/Sheet (matching video_2.mp4)
+  void _showCountryAndLanguageSheet() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: kCardDeep,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        side: BorderSide(color: kGoldSoft, width: 1.2),
-      ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                "Select Country",
-                style: TextStyle(
-                  color: kGoldBright,
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w900,
-                ),
+        return DraggableScrollableSheet(
+          initialChildSize: 0.78,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          builder: (_, scrollCtrl) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _countryOptions.map((c) {
-                  final code = c['code']!;
-                  final isSelected = _selectedCountry == code;
-                  return ChoiceChip(
-                    label: Text("${c['flag']} ${c['label']}"),
-                    selected: isSelected,
-                    selectedColor: kGoldBright,
-                    backgroundColor: kCardDark,
-                    labelStyle: TextStyle(
-                      color: isSelected ? Colors.black : Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.5,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              child: ListView(
+                controller: scrollCtrl,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.black12,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedCountry = code;
-                        _selectedCategory = code == 'All' ? 0 : 2;
-                      });
-                      Navigator.pop(ctx);
-                    },
-                  );
-                }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    "HOT",
+                    style: TextStyle(
+                      color: kTextDark,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _quickCountries.map((c) {
+                      final code = c['code']!;
+                      final isSel =
+                          (code == 'All' && _selectedCategory == 0) ||
+                              (_selectedCountry == code &&
+                                  _selectedCategory == 2);
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _selectedCountry = code;
+                            _selectedCategory = code == 'All' ? 0 : 2;
+                          });
+                          Navigator.pop(ctx);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isSel ? kAccentTeal : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            c['flag']!.isEmpty
+                                ? c['label']!
+                                : "${c['flag']} ${c['label']}",
+                            style: TextStyle(
+                              color: isSel ? Colors.white : kTextDark,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    "Country",
+                    style: TextStyle(
+                      color: kTextDark,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _allCountries.map((c) {
+                      final code = c['code']!;
+                      final isSel = _selectedCountry == code &&
+                          _selectedCategory == 2;
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _selectedCountry = code;
+                            _selectedCategory = 2;
+                          });
+                          Navigator.pop(ctx);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: isSel ? kAccentTeal : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Text(
+                            "${c['flag']} ${c['label']}",
+                            style: TextStyle(
+                              color: isSel ? Colors.white : kTextDark,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    "Language",
+                    style: TextStyle(
+                      color: kTextDark,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _languageOptions.map((lang) {
+                      final isSel = _selectedLanguage == lang &&
+                          _selectedCategory == 3;
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _selectedLanguage = lang;
+                            _selectedCategory = 3;
+                          });
+                          Navigator.pop(ctx);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isSel ? kAccentTeal : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            lang,
+                            style: TextStyle(
+                              color: isSel ? Colors.white : kTextDark,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
   }
 
-  void _showLanguagePicker() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kCardDeep,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        side: BorderSide(color: kGoldSoft, width: 1.2),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                "Select Language",
-                style: TextStyle(
-                  color: kGoldBright,
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _languageOptions.map((lang) {
-                  final isSelected = _selectedLanguage == lang;
-                  return ChoiceChip(
-                    label: Text(lang),
-                    selected: isSelected,
-                    selectedColor: kMintGlow,
-                    backgroundColor: kCardDark,
-                    labelStyle: TextStyle(
-                      color: isSelected ? Colors.black : Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.5,
-                    ),
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedLanguage = lang;
-                        _selectedCategory = lang == 'All' ? 0 : 3;
-                      });
-                      Navigator.pop(ctx);
-                    },
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        );
-      },
+  void _showRankSheet() {
+    final activeOnlineRooms = _allCloudRooms
+        .where((r) => r['isLive'] == true && (r['members'] as int) > 0)
+        .toList();
+    activeOnlineRooms.sort(
+      (a, b) => (b['members'] as int).compareTo(a['members'] as int),
     );
-  }
-
-  void _showEventsSheet() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: kCardDeep,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        side: BorderSide(color: kGoldSoft, width: 1.2),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return Padding(
@@ -755,12 +940,98 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.celebration_rounded, color: kGoldBright, size: 22),
+                  Icon(Icons.emoji_events_rounded,
+                      color: kGoldDeep, size: 24),
+                  SizedBox(width: 8),
+                  Text(
+                    "Room Ranking",
+                    style: TextStyle(
+                      color: kTextDark,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (activeOnlineRooms.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      "No active online rooms right now.",
+                      style: TextStyle(color: kTextMuted),
+                    ),
+                  ),
+                )
+              else
+                ...activeOnlineRooms.take(8).map((r) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFFEF3C7),
+                        child: Icon(Icons.mic, color: kGoldDeep, size: 18),
+                      ),
+                      title: Text(
+                        r["title"].toString(),
+                        style: const TextStyle(
+                          color: kTextDark,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        "Host: ${r["host"]} • ${r["members"]} online",
+                        style: const TextStyle(
+                          color: kTextMuted,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                          color: kAccentTeal, size: 14),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _joinExistingRoom(r);
+                      },
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showEventsSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.celebration_rounded,
+                      color: kPinkEvent, size: 24),
                   SizedBox(width: 8),
                   Text(
                     "Events Center",
                     style: TextStyle(
-                      color: kGoldBright,
+                      color: kTextDark,
                       fontSize: 17,
                       fontWeight: FontWeight.w900,
                     ),
@@ -772,14 +1043,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF134E4A), Color(0xFF0A2E33)],
+                    colors: [Color(0xFFFF6B9D), Color(0xFFFF8E53)],
                   ),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: kGoldSoft.withOpacity(0.6)),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.star_rounded, color: kGoldBright, size: 28),
+                    Icon(Icons.star_rounded, color: Colors.white, size: 30),
                     SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -790,14 +1060,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
-                              fontSize: 13.5,
+                              fontSize: 14,
                             ),
                           ),
                           SizedBox(height: 2),
                           Text(
-                            "Complete your daily live target to earn extra rewards and boost your Room Ranking!",
+                            "Go live daily to earn rewards and climb the Room Ranking!",
                             style: TextStyle(
-                              color: Colors.white70,
+                              color: Colors.white,
                               fontSize: 11.5,
                             ),
                           ),
@@ -815,158 +1085,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showRankSheet() {
-    final activeOnlineRooms = _allCloudRooms
-        .where((r) => r['isLive'] == true && (r['members'] as int) > 0)
-        .toList();
-    activeOnlineRooms.sort(
-      (a, b) => (b['members'] as int).compareTo(a['members'] as int),
-    );
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kCardDeep,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        side: BorderSide(color: kGoldSoft, width: 1.2),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.emoji_events_rounded,
-                      color: kGoldBright, size: 22),
-                  SizedBox(width: 8),
-                  Text(
-                    "Top Live Parties",
-                    style: TextStyle(
-                      color: kGoldBright,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (activeOnlineRooms.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text(
-                      "No active online rooms right now.",
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                  ),
-                )
-              else
-                ...activeOnlineRooms.take(8).map((r) {
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    decoration: BoxDecoration(
-                      color: kCardDark,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: kGoldSoft.withOpacity(0.45),
-                        width: 1,
-                      ),
-                    ),
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFF14100A),
-                        child: Icon(Icons.mic, color: kGoldBright, size: 18),
-                      ),
-                      title: Text(
-                        r["title"].toString(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      subtitle: Text(
-                        "Host: ${r["host"]} • ${r["members"]} online",
-                        style: const TextStyle(
-                          color: Color(0xFFB8E6DF),
-                          fontSize: 11.5,
-                        ),
-                      ),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                          color: kGoldBright, size: 14),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        _joinExistingRoom(r);
-                      },
-                    ),
-                  );
-                }),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildFilterChip({
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-    IconData? icon,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
-        decoration: BoxDecoration(
-          gradient: isSelected
-              ? const LinearGradient(
-                  colors: [kGoldBright, kGoldSoft],
-                )
-              : null,
-          color: isSelected ? null : Colors.black.withOpacity(0.28),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isSelected ? kGoldBright : Colors.white24,
-            width: 1.1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: kGoldBright.withOpacity(0.28),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : [],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                icon,
-                size: 13.5,
-                color: isSelected ? Colors.black : kGoldBright,
-              ),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.black : Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  Color _categoryColor(String cat) {
+    switch (cat) {
+      case 'LIFESTYLE':
+        return const Color(0xFF9C27B0);
+      case 'FRIENDS':
+        return const Color(0xFF00BCD4);
+      case 'EMOTION':
+        return const Color(0xFFFF4D7D);
+      case 'MUSIC':
+        return const Color(0xFFF59E0B);
+      case 'GAME':
+        return const Color(0xFF6366F1);
+      default:
+        return const Color(0xFF00BFA5);
+    }
   }
 
   @override
@@ -975,12 +1108,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final Set<String> matchedOwnerUids =
         _matchedUsers.map((u) => u['uid'].toString()).toSet();
 
-    // Only rooms where someone is genuinely online right now
     final List<Map<String, dynamic>> onlineOnlyRooms = _allCloudRooms
         .where((r) => r['isLive'] == true && (r['members'] as int) > 0)
         .toList();
 
-    // Build Follow list: rooms of followed hosts/rooms
     final List<Map<String, dynamic>> followedRoomsList = [];
     final Set<String> addedFollowRoomIds = {};
 
@@ -1006,7 +1137,7 @@ class _HomeScreenState extends State<HomeScreen> {
           'members': prof['isOnline'] == true ? 1 : 0,
           'isLive': prof['isOnline'] == true,
           'country': 'Ethiopia',
-          'language': 'Amharic',
+          'language': 'አማርኛ',
           'category': 'FRIENDS',
           'coverUrl': prof['avatarUrl'].toString(),
         });
@@ -1059,12 +1190,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            kTopTurquoise,
-            kMidEmerald,
-            kDeepTeal,
-          ],
-          stops: [0.0, 0.30, 0.82],
+          colors: [kTopTurquoise, kTopMint, kBgLight, kBgLight],
+          stops: [0.0, 0.16, 0.30, 1.0],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),
@@ -1074,9 +1201,9 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Column(
               children: [
-                // Top Navigation & Search Header
+                // 1. Top Header (Follow / Party + Search + Ranking Trophy)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                   child: Row(
                     children: [
                       GestureDetector(
@@ -1086,34 +1213,27 @@ class _HomeScreenState extends State<HomeScreen> {
                             Text(
                               "Follow",
                               style: TextStyle(
-                                fontSize: _selectedTopTab == 0 ? 20 : 17,
+                                fontSize: _selectedTopTab == 0 ? 21 : 17,
                                 fontWeight: FontWeight.w900,
                                 color: _selectedTopTab == 0
-                                    ? Colors.white
-                                    : Colors.white70,
-                                shadows: const [
-                                  Shadow(
-                                    color: Colors.black38,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1),
-                                  ),
-                                ],
+                                    ? kTextDark
+                                    : kTextDark.withOpacity(0.55),
                               ),
                             ),
                             if (_selectedTopTab == 0)
                               Container(
-                                margin: const EdgeInsets.only(top: 4),
-                                width: 24,
+                                margin: const EdgeInsets.only(top: 3),
+                                width: 22,
                                 height: 3.5,
                                 decoration: BoxDecoration(
-                                  color: kGoldBright,
+                                  color: kTextDark,
                                   borderRadius: BorderRadius.circular(2),
                                 ),
                               ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 20),
+                      const SizedBox(width: 18),
                       GestureDetector(
                         onTap: () => setState(() => _selectedTopTab = 1),
                         child: Column(
@@ -1121,27 +1241,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             Text(
                               "Party",
                               style: TextStyle(
-                                fontSize: _selectedTopTab == 1 ? 21 : 17,
+                                fontSize: _selectedTopTab == 1 ? 22 : 17,
                                 fontWeight: FontWeight.w900,
                                 color: _selectedTopTab == 1
-                                    ? Colors.white
-                                    : Colors.white70,
-                                shadows: const [
-                                  Shadow(
-                                    color: Colors.black38,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1),
-                                  ),
-                                ],
+                                    ? kTextDark
+                                    : kTextDark.withOpacity(0.55),
                               ),
                             ),
                             if (_selectedTopTab == 1)
                               Container(
-                                margin: const EdgeInsets.only(top: 4),
-                                width: 24,
+                                margin: const EdgeInsets.only(top: 3),
+                                width: 22,
                                 height: 3.5,
                                 decoration: BoxDecoration(
-                                  color: kGoldBright,
+                                  color: kTextDark,
                                   borderRadius: BorderRadius.circular(2),
                                 ),
                               ),
@@ -1152,49 +1265,34 @@ class _HomeScreenState extends State<HomeScreen> {
                       GestureDetector(
                         onTap: _toggleSearch,
                         child: Container(
-                          width: 38,
-                          height: 38,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: _isSearching
-                                ? kGoldBright
-                                : Colors.black.withOpacity(0.28),
-                            border: Border.all(
-                              color:
-                                  _isSearching ? kGoldBright : Colors.white38,
-                              width: 1.2,
-                            ),
+                            color: Colors.white.withOpacity(0.85),
                           ),
                           child: Icon(
                             _isSearching
                                 ? Icons.close_rounded
                                 : Icons.search_rounded,
-                            color: _isSearching ? Colors.black : Colors.white,
-                            size: 22,
+                            color: kTextDark,
+                            size: 21,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       GestureDetector(
                         onTap: _showRankSheet,
                         child: Container(
-                          width: 38,
-                          height: 38,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF16110A),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: kGoldBright, width: 1.4),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.3),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
+                            shape: BoxShape.circle,
+                            color: Colors.white.withOpacity(0.85),
                           ),
                           child: const Icon(
                             Icons.emoji_events_rounded,
-                            color: kGoldBright,
+                            color: kGoldDeep,
                             size: 20,
                           ),
                         ),
@@ -1203,40 +1301,72 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-                // Category Filter Bar (All / HOT / Country / Language)
+                // 2. Country / Flag Quick Filter Bar (All, Ethiopia, Philippines, Burma, Nigeria + Arrow)
                 if (_selectedTopTab == 1 && !_isSearching)
                   SizedBox(
-                    height: 38,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    height: 36,
+                    child: Row(
                       children: [
-                        _buildFilterChip(
-                          label: "All",
-                          isSelected: _selectedCategory == 0,
-                          onTap: () => setState(() => _selectedCategory = 0),
+                        Expanded(
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.only(left: 16, right: 6),
+                            children: _quickCountries.map((c) {
+                              final code = c['code']!;
+                              final isSel =
+                                  (code == 'All' && _selectedCategory == 0) ||
+                                      (_selectedCountry == code &&
+                                          _selectedCategory == 2);
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedCountry = code;
+                                    _selectedCategory = code == 'All' ? 0 : 2;
+                                  });
+                                },
+                                child: Container(
+                                  margin: const EdgeInsets.only(right: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 13, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isSel
+                                        ? kAccentTeal
+                                        : Colors.white.withOpacity(0.88),
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      c['flag']!.isEmpty
+                                          ? c['label']!
+                                          : "${c['flag']} ${c['label']}",
+                                      style: TextStyle(
+                                        color: isSel ? Colors.white : kTextDark,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
                         ),
-                        _buildFilterChip(
-                          label: "HOT",
-                          icon: Icons.local_fire_department_rounded,
-                          isSelected: _selectedCategory == 1,
-                          onTap: () => setState(() => _selectedCategory = 1),
-                        ),
-                        _buildFilterChip(
-                          label: _selectedCountry == 'All'
-                              ? "Country"
-                              : _selectedCountry,
-                          icon: Icons.public_rounded,
-                          isSelected: _selectedCategory == 2,
-                          onTap: _showCountryPicker,
-                        ),
-                        _buildFilterChip(
-                          label: _selectedLanguage == 'All'
-                              ? "Language"
-                              : _selectedLanguage,
-                          icon: Icons.translate_rounded,
-                          isSelected: _selectedCategory == 3,
-                          onTap: _showLanguagePicker,
+                        GestureDetector(
+                          onTap: _showCountryAndLanguageSheet,
+                          child: Container(
+                            margin: const EdgeInsets.only(right: 12),
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.9),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: kTextDark,
+                              size: 22,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1245,30 +1375,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Live Search Bar
                 if (_isSearching)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: TextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
                       autofocus: true,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      cursorColor: kGoldBright,
+                      style: const TextStyle(color: kTextDark, fontSize: 14),
                       decoration: InputDecoration(
-                        hintText:
-                            "Search by User ID (e.g. 100086), host, or room...",
+                        hintText: "Search by User ID, host, or room...",
                         hintStyle: const TextStyle(
-                          color: Colors.white60,
-                          fontSize: 13,
-                        ),
+                            color: kTextMuted, fontSize: 13),
                         prefixIcon: const Icon(Icons.search_rounded,
-                            color: kGoldBright),
+                            color: kAccentTeal),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.cancel_rounded,
-                                    color: Colors.white70, size: 19),
+                                    color: kTextMuted, size: 19),
                                 onPressed: () {
                                   _onSearchQueryChanged('');
                                   _searchController.clear();
@@ -1276,92 +1398,121 @@ class _HomeScreenState extends State<HomeScreen> {
                               )
                             : null,
                         filled: true,
-                        fillColor: kCardDeep.withOpacity(0.92),
+                        fillColor: Colors.white,
                         contentPadding:
                             const EdgeInsets.symmetric(vertical: 10),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: kGoldSoft, width: 1.2),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: kGoldBright, width: 1.8),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: BorderSide.none,
                         ),
                       ),
                       onChanged: _onSearchQueryChanged,
                     ),
                   ),
 
-                // Main Rooms & Matched Users Content
+                // 3. Scrollable Main Body
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 94),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
                     children: [
-                      // Promo Banners (Room Ranking & Events Center)
                       if (_selectedTopTab == 1 && q.isEmpty) ...[
+                        // Hero Banner: Room Ranking
+                        GestureDetector(
+                          onTap: _showRankSheet,
+                          child: Container(
+                            height: 112,
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFF1F160C),
+                                  Color(0xFF4A3312),
+                                  Color(0xFF1F160C),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.16),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: const Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        "Room Ranking",
+                                        style: TextStyle(
+                                          color: kGoldBright,
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                      SizedBox(height: 4),
+                                      Text(
+                                        "Join top live voice parties",
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.card_giftcard_rounded,
+                                  color: kGoldBright,
+                                  size: 56,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Two Side-by-Side Banners: Ranking & Events Center
                         Row(
                           children: [
                             Expanded(
                               child: GestureDetector(
                                 onTap: _showRankSheet,
                                 child: Container(
-                                  height: 68,
+                                  height: 62,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 10),
+                                      horizontal: 12),
                                   decoration: BoxDecoration(
                                     gradient: const LinearGradient(
                                       colors: [
-                                        Color(0xFF3E2D12),
-                                        Color(0xFF1D1508),
+                                        Color(0xFFA78BFA),
+                                        Color(0xFF7C3AED),
                                       ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
                                     ),
                                     borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                        color: kGoldBright.withOpacity(0.85),
-                                        width: 1.2),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.25),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 3),
-                                      ),
-                                    ],
                                   ),
                                   child: const Row(
                                     children: [
-                                      Icon(Icons.emoji_events_rounded,
-                                          color: kGoldBright, size: 28),
+                                      Icon(Icons.workspace_premium_rounded,
+                                          color: kGoldBright, size: 30),
                                       SizedBox(width: 8),
                                       Expanded(
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              "Room Ranking",
-                                              style: TextStyle(
-                                                color: kGoldBright,
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w900,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            SizedBox(height: 2),
-                                            Text(
-                                              "Top live hosts",
-                                              style: TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 10,
-                                              ),
-                                            ),
-                                          ],
+                                        child: Text(
+                                          "Ranking",
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                     ],
@@ -1374,61 +1525,33 @@ class _HomeScreenState extends State<HomeScreen> {
                               child: GestureDetector(
                                 onTap: _showEventsSheet,
                                 child: Container(
-                                  height: 68,
+                                  height: 62,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 10),
+                                      horizontal: 12),
                                   decoration: BoxDecoration(
                                     gradient: const LinearGradient(
                                       colors: [
-                                        Color(0xFF0F4C5C),
-                                        Color(0xFF072832),
+                                        Color(0xFFFF6B9D),
+                                        Color(0xFFFF3D71),
                                       ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
                                     ),
                                     borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                        color: kMintGlow.withOpacity(0.75),
-                                        width: 1.2),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.25),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 3),
-                                      ),
-                                    ],
                                   ),
                                   child: const Row(
                                     children: [
                                       Icon(Icons.celebration_rounded,
-                                          color: kMintGlow, size: 28),
+                                          color: Colors.white, size: 28),
                                       SizedBox(width: 8),
                                       Expanded(
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              "Events Center",
-                                              style: TextStyle(
-                                                color: kMintGlow,
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w900,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            SizedBox(height: 2),
-                                            Text(
-                                              "Rewards & bonus",
-                                              style: TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 10,
-                                              ),
-                                            ),
-                                          ],
+                                        child: Text(
+                                          "Events Center",
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                     ],
@@ -1438,24 +1561,21 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                       ],
 
+                      // Matched Users (Search)
                       if (q.isNotEmpty &&
                           (_isSearchingDb || _matchedUsers.isNotEmpty)) ...[
-                        Row(
-                          children: [
-                            Text(
-                              _isSearchingDb
-                                  ? "Searching Users..."
-                                  : "Users Matched (${_matchedUsers.length})",
-                              style: const TextStyle(
-                                color: kGoldBright,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ],
+                        Text(
+                          _isSearchingDb
+                              ? "Searching Users..."
+                              : "Users Matched (${_matchedUsers.length})",
+                          style: const TextStyle(
+                            color: kTextDark,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         ..._matchedUsers.map((u) {
@@ -1473,20 +1593,25 @@ class _HomeScreenState extends State<HomeScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
-                              color: kCardDeep.withOpacity(0.92),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                  color: kGoldSoft.withOpacity(0.6), width: 1),
+                              color: kCardWhite,
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.04),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
                             ),
                             child: Row(
                               children: [
                                 CircleAvatar(
                                   radius: 21,
-                                  backgroundColor: kCardDark,
+                                  backgroundColor: const Color(0xFFE2E8F0),
                                   backgroundImage: avatarImg,
                                   child: avatarImg == null
                                       ? const Icon(Icons.person,
-                                          color: kGoldBright, size: 22)
+                                          color: kAccentTeal, size: 22)
                                       : null,
                                 ),
                                 const SizedBox(width: 10),
@@ -1498,7 +1623,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       Text(
                                         uName,
                                         style: const TextStyle(
-                                          color: Colors.white,
+                                          color: kTextDark,
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
                                         ),
@@ -1508,20 +1633,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                       Text(
                                         "ID: $uNumId",
                                         style: const TextStyle(
-                                          color: kMintGlow,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
+                                          color: kTextMuted,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                if (myUid.isNotEmpty && myUid != uUid) ...[
+                                if (myUid.isNotEmpty && myUid != uUid)
                                   IconButton(
-                                    tooltip: "Chat",
                                     icon: const Icon(
                                         Icons.chat_bubble_outline_rounded,
-                                        color: kMintGlow,
+                                        color: kAccentTeal,
                                         size: 20),
                                     onPressed: () {
                                       Navigator.push(
@@ -1537,15 +1661,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                       );
                                     },
                                   ),
-                                ],
                                 ElevatedButton(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: kGoldBright,
-                                    foregroundColor: Colors.black,
+                                    backgroundColor: kAccentTeal,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
+                                        horizontal: 12, vertical: 7),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
                                   ),
                                   onPressed: () {
@@ -1556,10 +1680,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                     });
                                   },
                                   child: const Text(
-                                    "Enter Room",
+                                    "Enter",
                                     style: TextStyle(
                                       fontSize: 11.5,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ),
@@ -1570,59 +1694,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 10),
                       ],
 
-                      Row(
-                        children: [
-                          Text(
-                            q.isNotEmpty
-                                ? "Room Results (${visibleRooms.length})"
-                                : (_selectedTopTab == 0
-                                    ? "Followed Parties ♥"
-                                    : "Live Parties 🎧"),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black45,
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.3),
-                              borderRadius: BorderRadius.circular(12),
-                              border:
-                                  Border.all(color: kMintGlow.withOpacity(0.5)),
-                            ),
-                            child: Text(
-                              _selectedTopTab == 0
-                                  ? "${visibleRooms.length} Followed"
-                                  : "${visibleRooms.length} Online",
-                              style: const TextStyle(
-                                color: kMintGlow,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
+                      // Clean White Room Cards (matching video_2.mp4)
                       if (visibleRooms.isEmpty && _matchedUsers.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(28),
                           decoration: BoxDecoration(
-                            color: kCardDeep.withOpacity(0.85),
+                            color: kCardWhite,
                             borderRadius: BorderRadius.circular(18),
-                            border:
-                                Border.all(color: kGoldSoft.withOpacity(0.4)),
                           ),
                           child: Column(
                             children: [
@@ -1630,7 +1708,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 _selectedTopTab == 0
                                     ? Icons.favorite_border_rounded
                                     : Icons.mic_off_rounded,
-                                color: kGoldBright,
+                                color: kAccentTeal,
                                 size: 38,
                               ),
                               const SizedBox(height: 8),
@@ -1638,10 +1716,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                 q.isNotEmpty
                                     ? "No user or room matched \"$_searchQuery\""
                                     : (_selectedTopTab == 0
-                                        ? "You haven't followed anyone yet.\nFollow hosts inside a room or tap ♥ on a party!"
-                                        : "No one is currently online in a party.\nTap the gold mic button below to start your own party!"),
+                                        ? "You haven't followed anyone yet."
+                                        : "No live parties found for this filter."),
                                 style: const TextStyle(
-                                  color: Colors.white,
+                                  color: kTextDark,
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -1650,7 +1728,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                         )
-                      else if (visibleRooms.isNotEmpty)
+                      else
                         ListView.separated(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
@@ -1664,16 +1742,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             final roomHost = item["host"].toString();
                             final String hostUid =
                                 (item["hostUid"] ?? '').toString().trim();
-                            final int hostNumId =
-                                (item["hostNumericId"] as num?)?.toInt() ?? 0;
                             final roomMembers =
                                 (item["members"] as num).toInt();
-                            final bool isLiveNow = item["isLive"] == true &&
-                                roomMembers > 0;
                             final String categoryTag =
                                 (item["category"] ?? "CHATTING").toString();
                             final String countryTag =
-                                (item["country"] ?? "").toString();
+                                (item["country"] ?? "Ethiopia").toString();
                             final String coverUrl =
                                 (item["coverUrl"] ?? "").toString();
                             final ImageProvider? coverImg =
@@ -1686,44 +1760,26 @@ class _HomeScreenState extends State<HomeScreen> {
                             return GestureDetector(
                               onTap: () => _joinExistingRoom(item),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 11),
+                                padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFF105256),
-                                      Color(0xFF07292D),
-                                    ],
-                                    begin: Alignment.centerLeft,
-                                    end: Alignment.centerRight,
-                                  ),
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(
-                                      color: kGoldBright.withOpacity(0.75),
-                                      width: 1.2),
+                                  color: kCardWhite,
+                                  borderRadius: BorderRadius.circular(16),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withOpacity(0.3),
+                                      color: Colors.black.withOpacity(0.05),
                                       blurRadius: 8,
-                                      offset: const Offset(0, 3),
+                                      offset: const Offset(0, 2),
                                     ),
                                   ],
                                 ),
                                 child: Row(
                                   children: [
                                     Container(
-                                      width: 58,
-                                      height: 58,
+                                      width: 64,
+                                      height: 64,
                                       decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(15),
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFF2B2118),
-                                            Color(0xFF140E08),
-                                          ],
-                                        ),
-                                        border: Border.all(
-                                            color: kGoldBright, width: 1.5),
+                                        borderRadius: BorderRadius.circular(14),
+                                        color: const Color(0xFFE2E8F0),
                                         image: coverImg != null
                                             ? DecorationImage(
                                                 image: coverImg,
@@ -1734,8 +1790,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                       child: coverImg == null
                                           ? const Icon(
                                               Icons.graphic_eq_rounded,
-                                              color: kGoldBright,
-                                              size: 28,
+                                              color: kAccentTeal,
+                                              size: 30,
                                             )
                                           : null,
                                     ),
@@ -1745,74 +1801,47 @@ class _HomeScreenState extends State<HomeScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
+                                          Text(
+                                            "${_flagForCountry(countryTag)} $roomTitle",
+                                            style: const TextStyle(
+                                              color: kTextDark,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14.5,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          const SizedBox(height: 6),
                                           Row(
                                             children: [
                                               Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 1.5),
+                                                        horizontal: 8,
+                                                        vertical: 2.5),
                                                 decoration: BoxDecoration(
-                                                  color: (isLiveNow
-                                                          ? kMintGlow
-                                                          : Colors.white38)
-                                                      .withOpacity(0.2),
+                                                  color: _categoryColor(
+                                                      categoryTag),
                                                   borderRadius:
                                                       BorderRadius.circular(6),
-                                                  border: Border.all(
-                                                      color: (isLiveNow
-                                                              ? kMintGlow
-                                                              : Colors.white54)
-                                                          .withOpacity(0.65),
-                                                      width: 0.8),
-                                                ),
-                                                child: Text(
-                                                  isLiveNow
-                                                      ? "LIVE"
-                                                      : "FOLLOWED",
-                                                  style: TextStyle(
-                                                    color: isLiveNow
-                                                        ? kMintGlow
-                                                        : Colors.white70,
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.w900,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 1.5),
-                                                decoration: BoxDecoration(
-                                                  color: kGoldBright
-                                                      .withOpacity(0.16),
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                  border: Border.all(
-                                                    color: kGoldBright
-                                                        .withOpacity(0.45),
-                                                    width: 0.7,
-                                                  ),
                                                 ),
                                                 child: Text(
                                                   categoryTag,
                                                   style: const TextStyle(
-                                                    color: kGoldBright,
-                                                    fontSize: 8.5,
-                                                    fontWeight: FontWeight.w800,
+                                                    color: Colors.white,
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w900,
                                                   ),
                                                 ),
                                               ),
-                                              const SizedBox(width: 6),
+                                              const SizedBox(width: 8),
                                               Expanded(
                                                 child: Text(
-                                                  roomTitle,
+                                                  roomHost,
                                                   style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.w900,
-                                                    fontSize: 14.5,
+                                                    color: kTextMuted,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w600,
                                                   ),
                                                   maxLines: 1,
                                                   overflow:
@@ -1821,30 +1850,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                               ),
                                             ],
                                           ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            hostNumId > 0
-                                                ? "Host: $roomHost • ID: $hostNumId"
-                                                : "Host: $roomHost",
-                                            style: const TextStyle(
-                                              color: kGoldBright,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          if (countryTag.isNotEmpty) ...[
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              countryTag,
-                                              style: const TextStyle(
-                                                color: Colors.white60,
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ],
                                         ],
                                       ),
                                     ),
@@ -1862,40 +1867,29 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 : Icons.favorite_border,
                                             color: isFollowed
                                                 ? kCoralAccent
-                                                : kGoldBright,
+                                                : Colors.black26,
                                             size: 20,
                                           ),
                                         ),
-                                        const SizedBox(height: 10),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                Colors.black.withOpacity(0.45),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            border: Border.all(
-                                                color: kMintGlow
-                                                    .withOpacity(0.5)),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.whatshot,
-                                                  color: Colors.orangeAccent,
-                                                  size: 12),
-                                              const SizedBox(width: 3),
-                                              Text(
-                                                "$roomMembers",
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
+                                        const SizedBox(height: 12),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.equalizer_rounded,
+                                              color: kAccentTeal,
+                                              size: 14,
+                                            ),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              "$roomMembers",
+                                              style: const TextStyle(
+                                                color: kTextMuted,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.bold,
                                               ),
-                                            ],
-                                          ),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),
@@ -1911,27 +1905,23 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
 
-            // Floating Create / Enter My Room Mic Button
+            // Floating Start Party / Enter My Room Button
             Positioned(
-              bottom: 24,
-              right: 18,
+              bottom: 22,
+              right: 16,
               child: Container(
-                height: 64,
-                width: 64,
+                height: 58,
+                width: 58,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: const LinearGradient(
-                    colors: [
-                      Color(0xFF2B2118),
-                      Color(0xFF140E08),
-                    ],
+                    colors: [Color(0xFF00D2B8), Color(0xFF009688)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  border: Border.all(color: kGoldBright, width: 2.2),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.45),
+                      color: kAccentTeal.withOpacity(0.45),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     ),
@@ -1940,13 +1930,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(32),
+                    borderRadius: BorderRadius.circular(29),
                     onTap: _handleEnterMyRoom,
                     child: const Center(
                       child: Icon(
                         Icons.mic_rounded,
-                        size: 32,
-                        color: kGoldBright,
+                        size: 29,
+                        color: Colors.white,
                       ),
                     ),
                   ),
