@@ -50,7 +50,7 @@ class _HostCenterScreenState extends State {
   int _sessionExtraSeconds = 0;
   String _trackedDateKey = "";
 
-  // Synchronized 100% with TaskScreen 2-Hour Tiers (L -> S)
+  // Synchronized 100% with TaskScreen & Admin Dashboard hostLevel (1-13: L -> S)
   static const List _hostPolicyTiers = [
     {"level": "S", "req": 50000000, "reward": 180000, "maxHours": 2},
     {"level": "A", "req": 30000000, "reward": 150000, "maxHours": 2},
@@ -184,51 +184,41 @@ class _HostCenterScreenState extends State {
     return photo.isNotEmpty;
   }
 
-  Map _calculateTier(int giftIncome7Days) {
-    for (int i = 0; _lt(i, _hostPolicyTiers.length); i++) {
-      final tier = _hostPolicyTiers[i] as Map;
-      final int req = (tier['req'] as num).toInt();
-      if (_gte(giftIncome7Days, req)) {
-        final int currentReward = (tier['reward'] as num).toInt();
-        if (i == 0) {
-          return {
-            "currentReward": currentReward,
-            "nextReward": currentReward,
-            "nextReq": req,
-            "stillNeed": 0,
-            "progress": 1.0,
-            "level": tier['level'],
-          };
-        }
-        final higherTier = _hostPolicyTiers[i - 1] as Map;
-        final int nextReq = (higherTier['req'] as num).toInt();
-        final int nextReward = (higherTier['reward'] as num).toInt();
-        final int stillNeed = (nextReq - giftIncome7Days).clamp(0, nextReq);
-        final int base = req;
-        int span = nextReq - base;
-        if (_lte(span, 0)) {
-          span = 1;
-        }
-        final double progress =
-            ((giftIncome7Days - base) / span).clamp(0.0, 1.0);
-        return {
-          "currentReward": currentReward,
-          "nextReward": nextReward,
-          "nextReq": nextReq,
-          "stillNeed": stillNeed,
-          "progress": progress,
-          "level": tier['level'],
-        };
-      }
+  // Synchronized with Admin Dashboard `hostLevel` (1 = L/500, 2 = K/2500 ... 13 = S/180000)
+  Map _calculateTierFromAdminLevel(int hostLevel, int giftIncome7Days) {
+    final int maxIdx = _hostPolicyTiers.length - 1;
+    final int clampedLevel = hostLevel.clamp(1, _hostPolicyTiers.length);
+    final int idx = (maxIdx - (clampedLevel - 1)).clamp(0, maxIdx);
+    final tier = _hostPolicyTiers[idx] as Map;
+    final int currentReward = (tier['reward'] as num).toInt();
+
+    if (idx == 0) {
+      return {
+        "currentReward": currentReward,
+        "nextReward": currentReward,
+        "nextReq": (tier['req'] as num).toInt(),
+        "stillNeed": 0,
+        "progress": 1.0,
+        "level": tier['level'],
+      };
     }
 
+    final higherTier = _hostPolicyTiers[idx - 1] as Map;
+    final int nextReq = (higherTier['req'] as num).toInt();
+    final int nextReward = (higherTier['reward'] as num).toInt();
+    final int base = (tier['req'] as num).toInt();
+    final int stillNeed = (nextReq - giftIncome7Days).clamp(0, nextReq);
+    int span = nextReq - base;
+    if (_lte(span, 0)) span = 1;
+    final double progress = ((giftIncome7Days - base) / span).clamp(0.0, 1.0);
+
     return {
-      "currentReward": 500,
-      "nextReward": 2500,
-      "nextReq": 24000,
-      "stillNeed": (24000 - giftIncome7Days).clamp(0, 24000),
-      "progress": (giftIncome7Days / 24000.0).clamp(0.0, 1.0),
-      "level": "L",
+      "currentReward": currentReward,
+      "nextReward": nextReward,
+      "nextReq": nextReq,
+      "stillNeed": stillNeed,
+      "progress": progress,
+      "level": tier['level'],
     };
   }
 
@@ -279,8 +269,9 @@ class _HostCenterScreenState extends State {
       return;
     }
 
-    final int rewardPoints =
-        isStarterPeriod ? (currentTwoHourReward < 1000 ? 1000 : currentTwoHourReward) : currentTwoHourReward;
+    final int rewardPoints = isStarterPeriod
+        ? (currentTwoHourReward < 1000 ? 1000 : currentTwoHourReward)
+        : currentTwoHourReward;
     final String sharedTaskKey = "${todayKey}_tier_activity_salary";
 
     setState(() {
@@ -442,7 +433,7 @@ class _HostCenterScreenState extends State {
                           SizedBox(height: 4),
                           Text(
                             "• First 7 Days: 1 hour on mic daily unlocks Starter Reward + 8,000 Bonus in Task Center.\n"
-                            "• After Day 7: Switches permanently to 2 hours daily based on 7-Day Gift Income.\n"
+                            "• After Day 7: Switches permanently to 2 hours daily controlled by Admin Host Level.\n"
                             "• Daily Reset Time: 9:00 PM EAT (21:00 EAT).",
                             style: TextStyle(
                                 fontSize: 11.5,
@@ -1128,8 +1119,9 @@ class _HostCenterScreenState extends State {
                   (hostData['pendingAgencyName'] ?? '').toString().trim();
               final String hostStatus =
                   (hostData['status'] ?? '').toString().toLowerCase();
-              final bool isPendingAgency =
-                  !isLinked && pendingAgencyName.isNotEmpty && hostStatus == 'pending';
+              final bool isPendingAgency = !isLinked &&
+                  pendingAgencyName.isNotEmpty &&
+                  hostStatus == 'pending';
 
               final bool faceVerified = _isFaceVerified(userData);
 
@@ -1151,7 +1143,6 @@ class _HostCenterScreenState extends State {
               final int liveMinutesToday =
                   baseMicMinutes + (_sessionExtraSeconds ~/ 60);
 
-              // Check both Host Center claim flag and Task Center shared claim key so double-claiming is impossible
               String lastClaimDate = "";
               if (userData['lastMicClaimDate'] != null) {
                 lastClaimDate = userData['lastMicClaimDate'].toString();
@@ -1163,9 +1154,8 @@ class _HostCenterScreenState extends State {
                   : {};
               final String sharedSalaryKey =
                   "${todayAppKey}_tier_activity_salary";
-              final bool alreadyClaimedToday =
-                  lastClaimDate == todayAppKey ||
-                      claimedTasks[sharedSalaryKey] == true;
+              final bool alreadyClaimedToday = lastClaimDate == todayAppKey ||
+                  claimedTasks[sharedSalaryKey] == true;
 
               int daysSinceStart = 1;
               if (userData['hostVerifiedDate'] != null) {
@@ -1183,7 +1173,6 @@ class _HostCenterScreenState extends State {
                   daysSinceStart <= 7 && consecutiveDays < 7;
               final int requiredDailyMins = isStarterPeriod ? 60 : 120;
 
-              // Single Source of Truth: Actual available points from `users/{uid}.points`
               final int availableWalletPoints =
                   (userData['points'] as num?)?.toInt() ?? 0;
 
@@ -1203,7 +1192,14 @@ class _HostCenterScreenState extends State {
                 giftIncome7Days = giftPoints;
               }
 
-              final tierCalc = _calculateTier(giftIncome7Days);
+              // Read Admin Dashboard `hostLevel` (defaults to 1 = Level L = 500 /2h)
+              final int adminHostLevel =
+                  (userData['hostLevel'] as num?)?.toInt() ?? 1;
+
+              final tierCalc = _calculateTierFromAdminLevel(
+                adminHostLevel,
+                giftIncome7Days,
+              );
               final int currentTwoHourReward =
                   (tierCalc['currentReward'] as num).toInt();
               final int nextTwoHourReward =
@@ -1218,7 +1214,6 @@ class _HostCenterScreenState extends State {
               final int invitationPoints =
                   (hostData['invitationPoints'] as num?)?.toInt() ?? 0;
 
-              // Today's task points reset cleanly at 21:00 EAT
               final String lastTaskDate =
                   (userData['lastTaskDate'] ?? '').toString();
               int taskPoints = (hostData['taskPoints'] as num?)?.toInt() ?? 0;
@@ -1361,7 +1356,7 @@ class _HostCenterScreenState extends State {
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
-                                    currentLevel,
+                                    "$currentLevel (Lv.$adminHostLevel)",
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 9.5,
@@ -1434,7 +1429,7 @@ class _HostCenterScreenState extends State {
 
                   const SizedBox(height: 16),
 
-                  // Gift Income & Still Need Progress Card
+                  // Gift Income & Admin-Synced 2-Hour Activity Rate Card
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -1786,8 +1781,8 @@ class _HostCenterScreenState extends State {
                       ),
                       child: Column(
                         children: [
-                          _buildStatRow(
-                              "Current Host Tier", "Level $currentLevel"),
+                          _buildStatRow("Current Host Tier",
+                              "Level $currentLevel (Admin Lv.$adminHostLevel)"),
                           const Divider(color: Color(0xFFEFE6DE)),
                           _buildStatRow("Activity Reward Rate",
                               "$currentTwoHourReward Points / 2h"),
