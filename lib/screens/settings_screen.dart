@@ -526,11 +526,14 @@ class _RulesAndTermsPage extends StatelessWidget {
   });
 
   static const String _rulesBody =
-      "1. Respect & Conduct: Treat everyone respectfully in voice rooms. Harassment, hate speech, threats, abusive language, or disruptive noise are not allowed.\n\n"
-      "2. Privacy & Safety: Do not share personal details, phone numbers, or sensitive information in public rooms.\n\n"
-      "3. Coins, Gifts & Games: Virtual coins and gifts are for in-app use only. Fraud, unauthorized trading, cheating, or exploiting bugs is strictly prohibited.\n\n"
-      "4. Hosts & Agencies: Host and agency payouts follow verified platform rules and records.\n\n"
-      "5. Enforcement: Rule violations may result in muting, room removal, temporary suspension, or permanent account ban.";
+      "1. Age Restriction (18+ Only): Children under 18 years old are strictly prohibited from creating an account or using this app. If underage use is detected, the account will be rejected and face verification will be permanently blocked.\n\n"
+      "2. No Politics: Political discussions, debates, campaigns, or political propaganda are strictly forbidden anywhere in the app.\n\n"
+      "3. No Harassment, Insults or Threats: Insulting, threatening, bullying, harassing, or using abusive language against anyone is strictly prohibited.\n\n"
+      "4. One Account Per Device: Only ONE account is allowed per phone/device. Even if a user switches Google accounts, once a device is registered, the app recognizes and accepts ONLY that single registered account.\n\n"
+      "5. Privacy & Safety: Do not share personal details, phone numbers, or sensitive information in public rooms.\n\n"
+      "6. Coins, Gifts & Games: Virtual coins and gifts are for in-app use only. Fraud, unauthorized trading, cheating, or exploiting bugs is strictly prohibited.\n\n"
+      "7. Hosts & Agencies: Host and agency payouts follow verified platform rules and records.\n\n"
+      "8. Zero-Tolerance Enforcement: Anyone found violating the 18+, no-politics, anti-harassment, or one-account-per-device rules will be permanently banned and removed from the app.";
 
   @override
   Widget build(BuildContext context) {
