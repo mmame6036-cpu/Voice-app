@@ -784,6 +784,15 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
       final AudioPlayer player = AudioPlayer();
       await player.setPlayerMode(PlayerMode.mediaPlayer);
       await player.setVolume(1.0);
+      await player.setAudioContext(AudioContext(
+        android: const AudioContextAndroid(
+          isSpeakerphoneOn: true,
+          stayAwake: false,
+          contentType: AndroidContentType.music,
+          usageType: AndroidUsageType.media,
+          audioFocus: AndroidAudioFocus.none,
+        ),
+      ));
       try {
         await player.play(AssetSource('sounds/Five_win.mp3'));
       } catch (_) {
@@ -2078,7 +2087,7 @@ _seatUids[i] = uid;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_chatScrollController.hasClients) {
         _chatScrollController.animateTo(
-          0.0,
+          _chatScrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
@@ -6140,9 +6149,9 @@ dynamic _buildSeatedUsersList() {
                       ),
                     ),
 
-                    // 4. Filter Tabs (All / Room / Chat) + Announcement + Chat + Right Task/Chest Stack
+                    // 4. Filter Tabs (All / Room / Chat) + Full Announcement + Chat (newest at bottom) + Right Task/Chest Stack
                     SizedBox(
-                      height: 184,
+                      height: _isChatExpanded ? 290 : 218,
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -6169,7 +6178,7 @@ dynamic _buildSeatedUsersList() {
                             child: Padding(
                               padding: const EdgeInsets.only(left: 8, right: 6),
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   GestureDetector(
                                     onTap: () {
@@ -6184,8 +6193,12 @@ dynamic _buildSeatedUsersList() {
                                           horizontal: 11, vertical: 8),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFF231C16)
-                                            .withOpacity(0.82),
+                                            .withOpacity(0.86),
                                         borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: kGoldBorder.withOpacity(0.35),
+                                          width: 0.8,
+                                        ),
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
@@ -6202,7 +6215,7 @@ dynamic _buildSeatedUsersList() {
                                           const SizedBox(height: 3),
                                           Text(
                                             announcementBody,
-                                            maxLines: 4,
+                                            maxLines: _isChatExpanded ? 6 : 3,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               color: Colors.white,
@@ -6217,11 +6230,11 @@ dynamic _buildSeatedUsersList() {
                                   Expanded(
                                     child: ListView.builder(
                                       controller: _chatScrollController,
-                                      reverse: true,
+                                      reverse: false,
+                                      padding: const EdgeInsets.only(bottom: 4),
                                       itemCount: filteredMessages.length,
                                       itemBuilder: (context, index) {
-                                        final item = filteredMessages[
-                                            filteredMessages.length - 1 - index];
+                                        final item = filteredMessages[index];
                                         return Padding(
                                           padding: const EdgeInsets.symmetric(
                                               vertical: 2.0),
