@@ -10,6 +10,7 @@ body{background:#F5EFEB;color:#1A1A1A;padding-bottom:44px}
 .top{background:#3E2723;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:20}
 .top h1{font-size:17px;color:#D49B42}
 .b{padding:6px 10px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0;white-space:nowrap}
+.b:active{transform:scale(0.95);opacity:0.85}
 .g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}.tl{background:#0F766E;color:#fff}
 .wrap{max-width:1180px;margin:16px auto;padding:0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
@@ -35,6 +36,8 @@ th{color:#5D4037;font-size:11.5px}
 .modal-bg.open{display:flex}
 .modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
 .modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1A1A1A;color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:bold;z-index:200;opacity:0;pointer-events:none;transition:opacity 0.2s}
+#toast.show{opacity:0.95}
 </style>
 </head>
 <body>
@@ -191,12 +194,23 @@ th{color:#5D4037;font-size:11.5px}
   </div>
 </div>
 
+<div id="toast"></div>
+
 <script>
 var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[],activities:[]};
+var toastTimer=null;
 function sv(v,d){return (v===undefined||v===null||v==="")?d:String(v);}
 function nv(v){var n=Number(sv(v,"0"));return isNaN(n)?0:n;}
 function g(id){return document.getElementById(id);}
 function esc(s){return sv(s,"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+function showToast(msg){
+  var t=g("toast");
+  t.innerText=msg;
+  t.classList.add("show");
+  if(toastTimer) clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){t.classList.remove("show");},1200);
+}
 
 function openImgModal(src){if(!src)return;g("modalImg").src=src;g("imgModal").classList.add("open");}
 function closeImgModal(){g("imgModal").classList.remove("open");g("modalImg").src="";}
@@ -235,11 +249,11 @@ document.addEventListener("click",function(e){
   if(fn==="act")act(a1,a2,a3);
   else if(fn==="wdr")wdr(a1,a2);
   else if(fn==="addC")addC(a1);
-  else if(fn==="face")ctl(a1,{toggleFace:true});
-  else if(fn==="ban")ctl(a1,{toggleBan:true});
-  else if(fn==="hLv")ctl(a1,{hostLevel:Math.max(1,nv(a2)+nv(a3))});
-  else if(fn==="aLv")ctl(a1,{agentLevel:Math.max(0,nv(a2)+nv(a3))});
-  else if(fn==="cLv")updAgn(a1,{centerLevel:Math.max(1,nv(a2)+nv(a3))});
+  else if(fn==="face")fastToggleUser(a1,"face");
+  else if(fn==="ban")fastToggleUser(a1,"ban");
+  else if(fn==="hLv")fastHostLevel(a1,nv(a3));
+  else if(fn==="aLv")fastAgentLevel(a1,nv(a3));
+  else if(fn==="cLv")fastCenterLevel(a1,nv(a3));
   else if(fn==="makeAgn")makeUsrAgn(a1,a2,a3);
   else if(fn==="remUsrAgn")remUsrAgn(a1,a2,a3);
   else if(fn==="delUsr")delUsr(a1,a2);
@@ -248,6 +262,89 @@ document.addEventListener("click",function(e){
   else if(fn==="remAgn")remAgn(a1,a2);
   else if(fn==="delAgn")delAgn(a1);
 });
+
+// INSTANT (OPTIMISTIC) UI UPDATE FUNCTIONS
+function findUser(uid){
+  for(var i=0;i<(DATA.users||[]).length;i++){
+    if(sv(DATA.users[i].uid,"")===uid) return DATA.users[i];
+  }
+  return null;
+}
+function findAgency(aid){
+  for(var i=0;i<(DATA.agencies||[]).length;i++){
+    var ag=DATA.agencies[i];
+    if(sv(ag.agencyId,ag.id)===aid) return ag;
+  }
+  return null;
+}
+
+function fastHostLevel(uid,delta){
+  var u=findUser(uid);
+  if(!u)return;
+  var cur=Math.max(1,nv(u.hostLevel||1));
+  var next=Math.max(1,cur+delta);
+  if(next===cur){showToast("Already Lv.1 (500/hr)");return;}
+  u.hostLevel=next;
+  if(next>1) u.isHost=true;
+  drawUsers();
+  showToast("Host Lv -> Lv."+next);
+  fetch("/api/admin/user-control",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({uid:uid,hostLevel:next})
+  }).catch(function(){showToast("Save error!");loadAll();});
+}
+
+function fastAgentLevel(uid,delta){
+  var u=findUser(uid);
+  if(!u)return;
+  var cur=Math.max(0,nv(u.agentLevel||0));
+  var next=Math.max(0,Math.min(3,cur+delta));
+  if(next===cur){showToast("Agent Lv limit (0-3)");return;}
+  u.agentLevel=next;
+  u.sellerLevelNum=next;
+  u.isAgent=next>0;
+  u.isCoinSeller=next>0;
+  u.sellerLevel=(next===1?"Beginner Seller":(next===2?"Standard Seller":(next>=3?"Senior Seller":"None")));
+  drawUsers();
+  showToast("Agent Lv -> Lv."+next);
+  fetch("/api/admin/user-control",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({uid:uid,agentLevel:next})
+  }).catch(function(){showToast("Save error!");loadAll();});
+}
+
+function fastCenterLevel(aid,delta){
+  var ag=findAgency(aid);
+  if(!ag)return;
+  var cur=Math.max(1,nv(ag.centerLevel||ag.level||1));
+  var next=Math.max(1,cur+delta);
+  if(next===cur){showToast("Already Lv.1 (500/hr)");return;}
+  ag.centerLevel=next;
+  ag.level=next;
+  drawAgencies();
+  showToast("Center Lv -> Lv."+next);
+  fetch("/api/admin/update-agency",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({agencyId:aid,centerLevel:next})
+  }).catch(function(){showToast("Save error!");loadAll();});
+}
+
+function fastToggleUser(uid,type){
+  var u=findUser(uid);
+  if(!u)return;
+  var payload={uid:uid};
+  if(type==="face"){u.isFaceVerified=!u.isFaceVerified;payload.toggleFace=true;showToast("Face: "+(u.isFaceVerified?"Yes":"No"));}
+  if(type==="ban"){u.isBanned=!u.isBanned;payload.toggleBan=true;showToast(u.isBanned?"BANNED":"ACTIVE");}
+  drawUsers();
+  fetch("/api/admin/user-control",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(payload)
+  }).catch(function(){showToast("Save error!");loadAll();});
+}
 
 async function loadAll(){
   var m=g("msg");m.innerText="Loading data...";
@@ -423,9 +520,7 @@ function drawActivities(){
 
 async function act(u,ref,a){if(!confirm(a+" "+ref+"?"))return;await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderRef:ref,action:a})});loadAll();}
 async function wdr(id,a){if(!confirm(a+" withdrawal?"))return;await fetch("/api/admin/withdrawal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:id,action:a})});loadAll();}
-async function addC(uid){var n=parseInt(sv(prompt("Coins (+ or -):"),"0"),10);if(!n)return;await ctl(uid,{addCoins:n});}
-async function ctl(uid,obj){var b=Object.assign({uid:uid},obj);await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});loadAll();}
-async function updAgn(aid,obj){var b=Object.assign({agencyId:aid},obj);await fetch("/api/admin/update-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});loadAll();}
+async function addC(uid){var n=parseInt(sv(prompt("Coins (+ or -):"),"0"),10);if(!n)return;var u=findUser(uid);if(u){u.coins=nv(u.coins)+n;drawUsers();}await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid,addCoins:n})});showToast("Coins updated");}
 
 async function mkAgn(){
   var id=g("aId").value.trim(),nm=g("aName").value.trim(),ow=g("aOwn").value.trim(),lv=Math.max(1,nv(g("aLv").value||1));
