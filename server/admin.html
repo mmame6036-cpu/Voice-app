@@ -63,7 +63,7 @@ th{color:#5D4037;font-size:11.5px}
     <div class="tab" data-tab="act">5. All App Activity &amp; Work</div>
   </div>
 
-<!-- 1. ORDERS -->
+  <!-- 1. ORDERS -->
   <div id="p-ord">
     <div class="card">
       <b>User Orders &amp; Payment Proofs</b>
@@ -170,8 +170,7 @@ th{color:#5D4037;font-size:11.5px}
           <option value="ALL">All Categories</option>
           <option value="ORDER">Orders</option>
           <option value="WITHDRAW">Withdrawals</option>
-
-<option value="TRANSFER">Transfers</option>
+          <option value="TRANSFER">Transfers</option>
           <option value="EXCHANGE">Exchanges</option>
           <option value="ROOM">Rooms</option>
           <option value="GAME">Games</option>
@@ -194,7 +193,7 @@ th{color:#5D4037;font-size:11.5px}
 
 <script>
 var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[],activities:[]};
-function sv(v,d){return (v===undefinedv===nullv==="")?d:String(v);}
+function sv(v,d){return (v===undefined||v===null||v==="")?d:String(v);}
 function nv(v){var n=Number(sv(v,"0"));return isNaN(n)?0:n;}
 function g(id){return document.getElementById(id);}
 function esc(s){return sv(s,"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
@@ -338,8 +337,7 @@ function drawUsers(){
     return "<tr>"
       +"<td>"+nm+badges+"</td>"
       +"<td>"+esc(sv(u.numericId,"-"))+"</td>"
-
-+"<td>"+nv(u.coins)+"</td>"
+      +"<td>"+nv(u.coins)+"</td>"
       +"<td>"+nv(u.points)+"</td>"
       +"<td><b>Lv."+hLv+"</b></td>"
       +"<td><b>Lv."+aLv+"</b></td>"
@@ -382,7 +380,7 @@ function drawAgencies(){
     var aid=esc(sv(a.agencyId,a.id));
     var anm=esc(sv(a.name,"Agency"));
     var curOwn=esc(sv(a.ownerNumericId,"-"));
-    var cLv=Math.max(1,nv(a.centerLevela.level1));
+    var cLv=Math.max(1,nv(a.centerLevel||a.level||1));
     return "<tr>"
       +"<td><b>"+aid+"</b></td>"
       +"<td>"+anm+'<span class="badge b-center">Lv.'+cLv+"</span></td>"
@@ -465,7 +463,6 @@ async function remAgn(id,nm){if(!confirm("Remove "+nm+" (ID: "+id+") from Agent 
 async function delAgn(id){if(!confirm("Permanently DELETE agency "+id+"?"))return;await fetch("/api/admin/delete-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id})});loadAll();}
 async function makeUsrAgn(uid,numId,nm){if(!confirm("Promote "+nm+" (ID: "+numId+") to Agent?"))return;var agId=numId?numId:uid.slice(0,6);await fetch("/api/admin/create-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:agId,agencyName:nm+" Agency",ownerNumericId:numId,ownerUid:uid,centerLevel:1})});loadAll();}
 async function remUsrAgn(uid,numId,nm){if(!confirm("Remove Agent status from "+nm+" (ID: "+numId+")?"))return;await fetch("/api/admin/remove-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:numId,ownerUid:uid})});loadAll();}
-
 async function delUsr(uid,nm){if(!confirm("Permanently DELETE user account "+nm+" ("+uid+")?"))return;await fetch("/api/admin/delete-user",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid})});loadAll();}
 
 loadAll();
