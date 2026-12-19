@@ -585,6 +585,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
+      // Sync the new profile photo everywhere (own room, hosted rooms, hosts, direct_chats)
+      try {
+        final db = FirebaseFirestore.instance;
+        await db.collection('rooms').doc('room_${user.uid}').set({
+          'coverUrl': savedUrl,
+          'avatarUrl': savedUrl,
+          'hostAvatar': savedUrl,
+        }, SetOptions(merge: true));
+
+        final hostedRooms = await db
+            .collection('rooms')
+            .where('hostUid', isEqualTo: user.uid)
+            .limit(10)
+            .get();
+        for (final doc in hostedRooms.docs) {
+          await doc.reference.set({
+            'coverUrl': savedUrl,
+            'avatarUrl': savedUrl,
+            'hostAvatar': savedUrl,
+          }, SetOptions(merge: true));
+        }
+
+        await db.collection('hosts').doc(user.uid).set({
+          'avatarUrl': savedUrl,
+          'photoURL': savedUrl,
+        }, SetOptions(merge: true));
+
+        final myChats = await db
+            .collection('direct_chats')
+            .where('participants', arrayContains: user.uid)
+            .limit(40)
+            .get();
+        for (final doc in myChats.docs) {
+          await doc.reference.set({
+            'participantAvatars': {user.uid: savedUrl},
+          }, SetOptions(merge: true));
+        }
+      } catch (_) {}
+
+      // Clear image cache so any updated NetworkImage refreshes immediately
+      try {
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+      } catch (_) {}
+
       if (savedUrl.startsWith('http')) {
         try {
           await user.updatePhotoURL(savedUrl);
@@ -2013,25 +2058,26 @@ class _SocialRelationsSheetState extends State<_SocialRelationsSheet> {
         ...mutual,
       };
 
-      for (final targetUid in allToFetch) {
-        if (_profilesCache.containsKey(targetUid)) continue;
+      // Fetch profiles in parallel for fast loading without hanging
+      final missingUids = allToFetch
+          .where((id) => !_profilesCache.containsKey(id))
+          .toList();
+      await Future.wait(missingUids.map((targetUid) async {
         try {
-          final snap = await db.collection('users').doc(targetUid).get();
+          final snap = await db
+              .collection('users')
+              .doc(targetUid)
+              .get()
+              .timeout(const Duration(seconds: 5));
           if (snap.exists && snap.data() != null) {
             _profilesCache[targetUid] = snap.data()!;
           } else {
-            _profilesCache[targetUid] = {
-              'name': 'User',
-              'numericId': 0,
-            };
+            _profilesCache[targetUid] = {'name': 'User', 'numericId': 0};
           }
         } catch (_) {
-          _profilesCache[targetUid] = {
-            'name': 'User',
-            'numericId': 0,
-          };
+          _profilesCache[targetUid] = {'name': 'User', 'numericId': 0};
         }
-      }
+      }));
 
       if (mounted) {
         setState(() {
@@ -2466,6 +2512,41 @@ class _EditProfileScreenState extends State<_EditProfileScreen> {
         'flag': flagOnly,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+
+      // Sync updated nickname/country everywhere (rooms, hosts, direct_chats)
+      try {
+        final db = FirebaseFirestore.instance;
+        await db.collection('rooms').doc('room_${user.uid}').set({
+          'hostName': newName,
+          'country': _selectedCountry.split(' ').first,
+        }, SetOptions(merge: true));
+
+        final hostedRooms = await db
+            .collection('rooms')
+            .where('hostUid', isEqualTo: user.uid)
+            .limit(10)
+            .get();
+        for (final doc in hostedRooms.docs) {
+          await doc.reference.set({
+            'hostName': newName,
+          }, SetOptions(merge: true));
+        }
+
+        await db.collection('hosts').doc(user.uid).set({
+          'name': newName,
+        }, SetOptions(merge: true));
+
+        final myChats = await db
+            .collection('direct_chats')
+            .where('participants', arrayContains: user.uid)
+            .limit(40)
+            .get();
+        for (final doc in myChats.docs) {
+          await doc.reference.set({
+            'participantNames': {user.uid: newName},
+          }, SetOptions(merge: true));
+        }
+      } catch (_) {}
 
       try {
         await user.updateDisplayName(newName);
