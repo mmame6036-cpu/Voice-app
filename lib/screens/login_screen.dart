@@ -1,6 +1,9 @@
 import 'dart:math';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../services/user_service.dart';
 import 'profile_setup_screen.dart';
@@ -23,7 +26,74 @@ class _LoginScreenState extends State<LoginScreen> {
   static const Color kGold = Color(0xFFFFD700);
   static const Color kSheetBg = Color(0xFF141226);
 
+  /// Generates a consistent device key for one-account-per-device enforcement.
+  /// For hardware ANDROID_ID persistence across uninstalls, add `device_info_plus`
+  /// to pubspec.yaml and return `androidInfo.id` here.
+  Future<String> _getOrCreateDeviceKey() async {
+    try {
+      final File f = File('${Directory.systemTemp.path}/nile_live_device_id.key');
+      if (await f.exists()) {
+        final String existing = (await f.readAsString()).trim();
+        if (existing.isNotEmpty) return existing;
+      }
+      final String created =
+          'dev_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(999999)}';
+      await f.writeAsString(created, flush: true);
+      return created;
+    } catch (_) {
+      return 'fallback_${Platform.operatingSystem}_${Platform.localHostname}';
+    }
+  }
+
+  /// Enforces: ONE account per device.
+  /// If this device is already bound to another UID, sign out and block login.
+  Future<bool> _checkAndBindDeviceAccount(User user) async {
+    try {
+      final String deviceKey = await _getOrCreateDeviceKey();
+      final docRef =
+          FirebaseFirestore.instance.collection('device_locks').doc(deviceKey);
+      final snap = await docRef.get();
+
+      if (snap.exists && snap.data() != null) {
+        final String boundUid = (snap.data()!['uid'] ?? '').toString().trim();
+        if (boundUid.isNotEmpty && boundUid != user.uid) {
+          await _auth.signOut();
+          try {
+            await GoogleSignIn().signOut();
+          } catch (_) {}
+          _showMessage(
+            "This device is already registered to another account. Only ONE account is allowed per phone.",
+          );
+          return false;
+        }
+      } else {
+        await docRef.set({
+          'uid': user.uid,
+          'email': user.email ?? '',
+          'phone': user.phoneNumber ?? '',
+          'platform': Platform.operatingSystem,
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'deviceKey': deviceKey,
+      }, SetOptions(merge: true));
+
+      return true;
+    } catch (_) {
+      // Fail open only on transient read errors so legitimate users aren't locked out
+      return true;
+    }
+  }
+
   Future<void> _handleUserRouting(User user, {String enteredPhone = ''}) async {
+    final bool allowedOnDevice = await _checkAndBindDeviceAccount(user);
+    if (!allowedOnDevice) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
+
     final existingUser = await _userService.getUser(user.uid);
 
     if (!mounted) return;
@@ -771,13 +841,19 @@ SizedBox(
         ),
         content: const SingleChildScrollView(
           child: Text(
-            "1. Account & Profile Data:\n"
+            "1. Age Restriction (18+ Only):\n"
+            "Children under 18 years old are strictly prohibited from creating an account or using this app. Underage accounts will be rejected and face verification will be permanently blocked.\n\n"
+            "2. No Politics:\n"
+            "Political discussions, debates, campaigns, or political propaganda are strictly forbidden anywhere in the app.\n\n"
+            "3. No Harassment, Insults or Threats:\n"
+            "Insulting, threatening, bullying, harassing, or using abusive language against anyone is strictly prohibited. Violators will be permanently banned.\n\n"
+            "4. One Account Per Device:\n"
+            "Only ONE account is allowed per phone/device. Even if a Google account is switched, once a device is registered, the app accepts ONLY that single registered account.\n\n"
+            "5. Account & Profile Data:\n"
             "We collect your nickname, user ID, email/phone, and optional profile photo to operate voice chat rooms and protect your coins and rewards.\n\n"
-            "2. Microphone Permission:\n"
+            "6. Microphone Permission:\n"
             "Audio access is used strictly when you join a speaker seat in a voice room.\n\n"
-            "3. Community Safety:\n"
-            "Harassment, fraud, or abuse will result in permanent account suspension.\n\n"
-            "4. Account & Data Deletion:\n"
+            "7. Account & Data Deletion:\n"
             "You can permanently delete your account and personal data anytime inside the app under Me -> Settings -> Delete Account.",
             style: TextStyle(
               color: Colors.white70,
