@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../services/agora_service.dart';
@@ -199,7 +198,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   Map<String, dynamic>? _musicData;
   String _activeMusicKey = "";
 
-Map<String, dynamic>? _activeRedPacket;
+  Map<String, dynamic>? _activeRedPacket;
   String? _activeRedPacketId;
   bool _isClaimingPacket = false;
   Timer? _giftPlayingHideTimer;
@@ -351,7 +350,7 @@ Map<String, dynamic>? _activeRedPacket;
     return null;
   }
 
-String _toGiftImageAsset(String path) {
+  String _toGiftImageAsset(String path) {
     if (path.isEmpty) return "";
     if (path.toLowerCase().endsWith('.mp4')) {
       return path
@@ -513,7 +512,7 @@ String _toGiftImageAsset(String path) {
       final String uid = _resolvedUid;
       if (uid.isEmpty || uid.startsWith('guest_')) return;
 
-try {
+      try {
         final userRef = FirebaseFirestore.instance.collection('users').doc(uid);
         final hostRef = FirebaseFirestore.instance.collection('hosts').doc(uid);
         final snap = await userRef.get();
@@ -741,7 +740,7 @@ try {
     }).catchError((_) {});
   }
 
-void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
+  void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
     if (!mounted) return;
     setState(() {
       _entryBannerLevel = levelTag;
@@ -885,7 +884,7 @@ void _triggerEntryNotice(String name, {String levelTag = "Lv.1"}) {
     });
   }
 
-void _initWalletAndProfileSync() {
+  void _initWalletAndProfileSync() {
     _walletSubscription = FirebaseFirestore.instance
         .collection('users')
         .doc(_resolvedUid)
@@ -1108,7 +1107,6 @@ void _initWalletAndProfileSync() {
       });
 
       if (wonAmount > 0) {
-
         _luckyWinToastTimer?.cancel();
         if (mounted) {
           setState(() {
@@ -1500,7 +1498,7 @@ void _initWalletAndProfileSync() {
 
       final Map<String, dynamic> activeMap = {};
 
-if (snapshot.exists && snapshot.data() != null) {
+      if (snapshot.exists && snapshot.data() != null) {
         final data = snapshot.data()!;
 
         final List<String> kicked =
@@ -1867,7 +1865,7 @@ if (snapshot.exists && snapshot.data() != null) {
               final avatar = (entry['avatar'] ?? '').toString();
               _seats[i] = uid == _resolvedUid ? _effectiveUserName : name;
 
-_seatUids[i] = uid;
+              _seatUids[i] = uid;
               _seatNumericIds[i] = numId;
               _seatLastUpdated[i] = (entry['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
               _seatMutes[i] = muted;
@@ -2065,7 +2063,6 @@ _seatUids[i] = uid;
       for (final s in seats) {
         final idx = (s as num).toInt();
         if (idx >= 0 && idx < 30) {
-
           _triggerCenterGiftAnimation(
             thumb,
             idx,
@@ -2383,7 +2380,7 @@ _seatUids[i] = uid;
         _roomStackKey.currentContext?.findRenderObject() as RenderBox?;
     if (stackBox == null || !stackBox.hasSize) return;
 
-Offset startPos =
+    Offset startPos =
         Offset(stackBox.size.width * 0.5, stackBox.size.height * 0.44);
 
     if (!fromCenter) {
@@ -2672,8 +2669,7 @@ Offset startPos =
                     roomId: widget.roomId,
                     userName: _effectiveUserName,
                     userUid: _resolvedUid,
-
-userNumericId: activeNumId,
+                    userNumericId: activeNumId,
                   );
                 },
                 child: Container(
@@ -2817,8 +2813,7 @@ userNumericId: activeNumId,
                                 fontWeight: FontWeight.w900,
                                 fontSize: 13.5,
                               ),
-
-),
+                            ),
                           ],
                         ),
                       ),
@@ -3160,8 +3155,7 @@ userNumericId: activeNumId,
                             ),
                             const SizedBox(width: 6),
                             Text(flag, style: const TextStyle(fontSize: 17)),
-
-],
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Wrap(
@@ -3281,8 +3275,7 @@ userNumericId: activeNumId,
                           onTap: () {
                             Clipboard.setData(ClipboardData(text: displayUid));
                             ScaffoldMessenger.of(this.context).showSnackBar(
-
-SnackBar(
+                              SnackBar(
                                 content: Text("UID $displayUid copied!"),
                                 duration: const Duration(seconds: 1),
                               ),
@@ -3355,8 +3348,7 @@ SnackBar(
                                           style: TextStyle(
                                             color: Colors.white70,
                                             fontSize: 10,
-
-),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -3430,8 +3422,7 @@ SnackBar(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.white,
                                     side: const BorderSide(color: kGoldBorder),
-
-shape: RoundedRectangleBorder(
+                                    shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(14),
                                     ),
                                   ),
@@ -3507,8 +3498,7 @@ shape: RoundedRectangleBorder(
                               ),
                             ],
                           ),
-
-],
+                        ],
                         const SizedBox(height: 16),
                         Row(
                           children: [
@@ -3952,7 +3942,7 @@ shape: RoundedRectangleBorder(
       _startMicMinutesTracking();
     }
 
-if (_mySeatIndex != null) {
+    if (_mySeatIndex != null) {
       final idx = _mySeatIndex!;
       FirebaseFirestore.instance
           .collection('rooms')
@@ -4096,8 +4086,7 @@ if (_mySeatIndex != null) {
 
     if (redAdd > 0) {
       FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).set({
-
-'pkBattle': {
+        'pkBattle': {
           'redScore': FieldValue.increment(redAdd),
         }
       }, SetOptions(merge: true)).catchError((_) {});
@@ -4150,83 +4139,125 @@ if (_mySeatIndex != null) {
     final String giftNameStr = (config['name'] ?? "Gift").toString();
     final String giftIdStr = (config['giftId'] ?? "").toString();
 
-    try {
-      final callable =
-          FirebaseFunctions.instance.httpsCallable('sendLuckyGift');
-      final response = await callable.call({
-        'roomId': widget.roomId,
-        'giftId': giftIdStr,
-        'giftName': giftNameStr,
-        'giftIcon': giftIconStr,
-        'unitPrice': unitPrice,
-        'targetSeats': activeTargets,
-        'comboCount': nextCombo,
-      });
-
-      final Map<String, dynamic> data =
-          Map<String, dynamic>.from(response.data as Map);
-
-      final int wonCoins = (data['wonCoins'] as num?)?.toInt() ?? 0;
-      final int luckyMult = (data['luckyMultiplier'] as num?)?.toInt() ?? 0;
-      final int newBalance = (data['newBalance'] as num?)?.toInt() ?? _myCoins;
-      final bool playWinSound = data['playWinSound'] == true;
-      final String burstId = (data['burstId'] ?? '').toString();
-
-      if (mounted) {
-        setState(() {
-          _myCoins = newBalance;
-        });
-      }
-
-      _ensureSpeakerLoud();
-
-      if (wonCoins >= 1000) {
-        if (playWinSound) {
-          _playLuckyCoinSound();
-        }
-        _showCompactWinBadge(wonCoins, winnerName: _effectiveUserName);
-        final int multX = luckyMult > 0
-            ? luckyMult
-            : max(1, wonCoins ~/ max(1, unitPrice));
-        _pushWinnerToMarquee(
-            "🏆 $_effectiveUserName won ${multX}x ($wonCoins Coins)!");
-      }
-
-      if (nextCombo == 1 || nextCombo % 5 == 0) {
-        _postGiftToChat(
-          _effectiveUserName,
-          "$giftNameStr (x$nextCombo)",
-          giftIconStr,
-        );
-      }
-
-      _executeMultiSeatSend(
-        giftId: giftIdStr,
-        targetSeats: targets,
-        isAll: isAll,
-        cost: unitPrice,
-        unitPrice: unitPrice,
-        name: giftNameStr,
-        asset: giftAssetStr,
-        imageAsset: giftThumbStr,
-        icon: giftIconStr,
-        isLucky: true,
-        wonCoins: wonCoins,
-        luckyMultiplier: luckyMult,
-        fromCombo: true,
-        existingBurstId: burstId,
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              "Gift send failed: ${e.toString().replaceFirst('Exception: ', '')}",
-            ),
-          ),
-        );
-      }
+    // --- Client-side Lucky Calculation (Spark Plan / Free) ---
+    int totalWonCoins = 0;
+    for (int i = 0; i < seatCount; i++) {
+      totalWonCoins += _rollLuckyWin(unitPrice);
     }
+    final int luckyMult =
+        totalWonCoins > 0 ? max(1, totalWonCoins ~/ max(1, unitPrice)) : 0;
+    final int netDelta = totalWonCoins - totalSpend;
+    final int estimatedNewBalance = max(0, _myCoins + netDelta);
+    final int hostPointsPerSeat = max(1, (unitPrice * 0.04).round()); // 4% Host Reward
+    final String burstId =
+        "${_resolvedUid}_${DateTime.now().microsecondsSinceEpoch}";
+
+    // Update UI immediately for snappy combo feel
+    if (mounted) {
+      setState(() {
+        _myCoins = estimatedNewBalance;
+        for (final idx in activeTargets) {
+          if (idx >= 0 && idx < 30) {
+            _seatGifts[idx] += unitPrice;
+          }
+        }
+      });
+    }
+
+    _ensureSpeakerLoud();
+
+    if (totalWonCoins >= 1000) {
+      _playLuckyCoinSound();
+      _showCompactWinBadge(totalWonCoins, winnerName: _effectiveUserName);
+      _pushWinnerToMarquee(
+          "🏆 $_effectiveUserName won ${luckyMult}x ($totalWonCoins Coins)!");
+    }
+
+    if (nextCombo == 1 || nextCombo % 5 == 0) {
+      _postGiftToChat(
+        _effectiveUserName,
+        "$giftNameStr (x$nextCombo)",
+        giftIconStr,
+      );
+    }
+
+    _executeMultiSeatSend(
+      giftId: giftIdStr,
+      targetSeats: targets,
+      isAll: isAll,
+      cost: unitPrice,
+      unitPrice: unitPrice,
+      name: giftNameStr,
+      asset: giftAssetStr,
+      imageAsset: giftThumbStr,
+      icon: giftIconStr,
+      isLucky: true,
+      wonCoins: totalWonCoins,
+      luckyMultiplier: luckyMult,
+      fromCombo: true,
+      existingBurstId: burstId,
+    );
+
+    // Queue Firestore updates sequentially to prevent race conditions during fast taps
+    _comboDbQueue = _comboDbQueue.then((_) async {
+      try {
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+
+        // 1. Update sender coins & wealthExp
+        final userRef = db.collection('users').doc(_resolvedUid);
+        batch.set(
+          userRef,
+          {
+            'coins': FieldValue.increment(netDelta),
+            'wealthExp': FieldValue.increment(totalSpend),
+          },
+          SetOptions(merge: true),
+        );
+
+        // 2. Update room seat gift counters
+        final roomRef = db.collection('rooms').doc(widget.roomId);
+        final Map<String, dynamic> seatGiftUpdates = {};
+        for (final idx in activeTargets) {
+          if (idx >= 0 && idx < 30) {
+            seatGiftUpdates['seatGifts.$idx'] = FieldValue.increment(unitPrice);
+          }
+        }
+        if (seatGiftUpdates.isNotEmpty) {
+          batch.update(roomRef, seatGiftUpdates);
+        }
+
+        // 3. Award 4% Host/Receiver points & charmExp
+        for (final idx in activeTargets) {
+          if (idx >= 0 && idx < 30) {
+            final String? receiverUid = _seatUids[idx];
+            if (receiverUid != null &&
+                receiverUid.isNotEmpty &&
+                !receiverUid.startsWith('guest_')) {
+              final recRef = db.collection('users').doc(receiverUid);
+              batch.set(
+                recRef,
+                {
+                  'points': FieldValue.increment(hostPointsPerSeat),
+                  'receivedGiftPoints':
+                      FieldValue.increment(hostPointsPerSeat),
+                  'charmExp': FieldValue.increment(hostPointsPerSeat),
+                },
+                SetOptions(merge: true),
+              );
+            }
+          }
+        }
+
+        await batch.commit();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Sync error: $e")),
+          );
+        }
+      }
+    });
   }
 
   void _openGiftSheet({int? preselectSeat}) async {
@@ -4355,7 +4386,7 @@ if (_mySeatIndex != null) {
     if (targetSeats.isEmpty && !isAll) return;
     _markGiftActiveTemporarily();
 
-_addPkPointsForSeats(targetSeats, isAll, cost);
+    _addPkPointsForSeats(targetSeats, isAll, cost);
 
     final bool isFifthMilestone =
         isLucky && fromCombo && (_comboCount % 5 == 0);
@@ -4400,7 +4431,6 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
       } else {
         for (final seatIdx in targetSeats) {
           if (seatIdx >= 0 && seatIdx < 30) {
-
             for (int b = 0; b < burstCount; b++) {
               _triggerCenterGiftAnimation(
                 imageAsset,
@@ -4625,7 +4655,7 @@ _addPkPointsForSeats(targetSeats, isAll, cost);
     return index >= 1 && index <= _goldenSeatsCount;
   }
 
-Color _getSeatFrameColor(int index, bool isOccupied, bool isSpeaking) {
+  Color _getSeatFrameColor(int index, bool isOccupied, bool isSpeaking) {
     if (isSpeaking) return kGoldBright;
     if (index == 0) return kGoldBright;
     if (_isGoldenSeat(index)) return kGoldBright;
@@ -4734,8 +4764,7 @@ Color _getSeatFrameColor(int index, bool isOccupied, bool isSpeaking) {
             children: [
               if (isSpeaking) _buildSpeakingRippleRings(seatDimension),
               if (isHostSeat)
-
-Positioned(
+                Positioned(
                   top: -seatDimension * 0.22,
                   child: Container(
                     padding:
@@ -4996,8 +5025,7 @@ Positioned(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text("🎁", style: TextStyle(fontSize: badgeFontSize * 0.90)),
-
-const SizedBox(width: 2),
+                  const SizedBox(width: 2),
                   Text(
                     "$giftsCount",
                     style: TextStyle(
@@ -5341,7 +5369,7 @@ const SizedBox(width: 2),
       return const SizedBox.shrink();
     }
 
-final int rScore = (_pkData!['redScore'] as num?)?.toInt() ?? 0;
+    final int rScore = (_pkData!['redScore'] as num?)?.toInt() ?? 0;
     final int bScore = (_pkData!['blueScore'] as num?)?.toInt() ?? 0;
     final int total = rScore + bScore;
     final double redRatio =
@@ -5447,8 +5475,7 @@ final int rScore = (_pkData!['redScore'] as num?)?.toInt() ?? 0;
           ),
           if (_isAdminUser)
             GestureDetector(
-
-onTap: () async {
+              onTap: () async {
                 await FirebaseFirestore.instance
                     .collection('rooms')
                     .doc(widget.roomId)
@@ -5558,8 +5585,7 @@ onTap: () async {
                       ),
                       onSubmitted: (_) => _sendMessage(),
                     ),
-
-),
+                  ),
                   GestureDetector(
                     onTap: _showSeatEmojiPicker,
                     child: const Padding(
@@ -5700,7 +5726,7 @@ onTap: () async {
     );
   }
 
-dynamic _buildSeatedUsersList() {
+  dynamic _buildSeatedUsersList() {
     dynamic dynVal = '';
     final sampleItem = {'seatIndex': 0, 'uid': dynVal, 'name': ''};
     final list = [sampleItem]..clear();
@@ -6558,6 +6584,7 @@ dynamic _buildSeatedUsersList() {
     );
   }
 }
+
 class GreenSupportRoomButton extends StatelessWidget {
   final String currentRoomId;
   final String? userName;
