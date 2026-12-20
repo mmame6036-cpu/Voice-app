@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'settings_screen.dart';
 import 'voice_room_screen.dart';
@@ -1223,6 +1226,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   final TextEditingController _msgCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   final AudioPlayer _voicePlayer = AudioPlayer();
+  final ImagePicker _imagePicker = ImagePicker();
+  final AudioRecorder _audioRecorder = AudioRecorder();
   bool _isSending = false;
   bool _isRecordingVoice = false;
   int _recordSeconds = 0;
@@ -1257,6 +1262,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     _recordTimer?.cancel();
     _voiceCompleteSub?.cancel();
     _voicePlayer.dispose();
+    _audioRecorder.dispose();
     _msgCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -1406,87 +1412,68 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   Future<void> _pickAndSendPhoto({bool fromCamera = false}) async {
     try {
-      // Uses image_picker when available in pubspec.yaml; falls back gracefully
-      final dynamic pickerMod = await _tryLoadImagePicker();
-      if (pickerMod != null) {
-        final dynamic picker = pickerMod();
-        final dynamic picked = await picker.pickImage(
-          source: fromCamera ? _imageSourceCamera() : _imageSourceGallery(),
-          maxWidth: 1024,
-          maxHeight: 1024,
-          imageQuality: 75,
-        );
-        if (picked == null) return;
-        final String path = (picked.path ?? '').toString();
-        final Uint8List bytes = await picked.readAsBytes();
-        String b64 = '';
-        // Store compact base64 for cross-device sync if under ~550KB, else keep local path
-        if (bytes.lengthInBytes <= 550000) {
-          b64 = base64Encode(bytes);
+      if (fromCamera) {
+        final camStatus = await Permission.camera.request();
+        if (!camStatus.isGranted) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text("Camera permission is required to take a photo.")),
+            );
+          }
+          return;
         }
-        await _sendMediaPayload(
-          mediaType: 'photo',
-          summaryLabel: '📷 Photo',
-          mediaBase64: b64,
-          localPath: path,
-          fileName: (picked.name ?? 'photo.jpg').toString(),
-        );
-        return;
       }
-    } catch (_) {}
 
-    if (mounted) {
-      _showMediaLinkOrPathDialog(
-        title: fromCamera ? "Take / Select Photo" : "Send Photo",
-        hint: "Paste image URL or device path (add image_picker for gallery)",
-        onSubmit: (val) async {
-          final bool isUrl = val.startsWith('http://') || val.startsWith('https://');
-          await _sendMediaPayload(
-            mediaType: 'photo',
-            summaryLabel: '📷 Photo',
-            mediaUrl: isUrl ? val : '',
-            localPath: isUrl ? '' : val,
-          );
-        },
+      final XFile? picked = await _imagePicker.pickImage(
+        source: fromCamera ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 75,
       );
+      if (picked == null) return;
+
+      final Uint8List bytes = await picked.readAsBytes();
+      String b64 = '';
+      if (bytes.lengthInBytes <= 600000) {
+        b64 = base64Encode(bytes);
+      }
+
+      await _sendMediaPayload(
+        mediaType: 'photo',
+        summaryLabel: '📷 Photo',
+        mediaBase64: b64,
+        localPath: picked.path,
+        fileName: picked.name,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Photo/Camera error: $e")),
+        );
+      }
     }
   }
 
   Future<void> _pickAndSendVideo() async {
     try {
-      final dynamic pickerMod = await _tryLoadImagePicker();
-      if (pickerMod != null) {
-        final dynamic picker = pickerMod();
-        final dynamic picked = await picker.pickVideo(
-          source: _imageSourceGallery(),
-          maxDuration: const Duration(minutes: 2),
-        );
-        if (picked == null) return;
-        final String path = (picked.path ?? '').toString();
-        await _sendMediaPayload(
-          mediaType: 'video',
-          summaryLabel: '🎬 Video',
-          localPath: path,
-          fileName: (picked.name ?? 'video.mp4').toString(),
-        );
-        return;
-      }
-    } catch (_) {}
-
-    if (mounted) {
-      _showMediaLinkOrPathDialog(
-        title: "Send Video",
-        hint: "Paste video URL or device path (add image_picker for gallery)",
-        onSubmit: (val) async {
-          final bool isUrl = val.startsWith('http://') || val.startsWith('https://');
-          await _sendMediaPayload(
-            mediaType: 'video',
-            summaryLabel: '🎬 Video',
-            mediaUrl: isUrl ? val : '',
-            localPath: isUrl ? '' : val,
-          );
-        },
+      final XFile? picked = await _imagePicker.pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: const Duration(minutes: 2),
       );
+      if (picked == null) return;
+
+      await _sendMediaPayload(
+        mediaType: 'video',
+        summaryLabel: '🎬 Video',
+        localPath: picked.path,
+        fileName: picked.name,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Video error: $e")),
+        );
+      }
     }
   }
 
@@ -1497,47 +1484,41 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     }
 
     try {
-      final dynamic recorder = await _tryCreateAudioRecorder();
-      if (recorder != null) {
-        final bool hasPerm = await recorder.hasPermission();
-        if (!hasPerm) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text("Microphone permission required for voice message")),
-            );
-          }
-          return;
+      final micStatus = await Permission.microphone.request();
+      final bool hasPerm = micStatus.isGranted && await _audioRecorder.hasPermission();
+      if (!hasPerm) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Microphone permission is required for voice message.")),
+          );
         }
-        final String outPath =
-            "${Directory.systemTemp.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a";
-        await recorder.start(const _DefaultRecordConfig(), path: outPath);
-        _activeRecordingPath = outPath;
-        _recordSeconds = 0;
-        setState(() => _isRecordingVoice = true);
-        _recordTimer?.cancel();
-        _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (!mounted || !_isRecordingVoice) return;
-          setState(() => _recordSeconds++);
-        });
         return;
       }
-    } catch (_) {}
 
-    if (mounted) {
-      _showMediaLinkOrPathDialog(
-        title: "Send Voice Audio",
-        hint: "Paste audio URL or local audio file path",
-        onSubmit: (val) async {
-          final bool isUrl = val.startsWith('http://') || val.startsWith('https://');
-          await _sendMediaPayload(
-            mediaType: 'voice',
-            summaryLabel: '🎤 Voice message',
-            mediaUrl: isUrl ? val : '',
-            localPath: isUrl ? '' : val,
-            durationSec: 5,
-          );
-        },
+      final String outPath =
+          "${Directory.systemTemp.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a";
+      await _audioRecorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 128000,
+          sampleRate: 44100,
+        ),
+        path: outPath,
       );
+      _activeRecordingPath = outPath;
+      _recordSeconds = 0;
+      setState(() => _isRecordingVoice = true);
+      _recordTimer?.cancel();
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted || !_isRecordingVoice) return;
+        setState(() => _recordSeconds++);
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Voice record error: $e")),
+        );
+      }
     }
   }
 
@@ -1553,10 +1534,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
     String? stopPath;
     try {
-      final dynamic recorder = await _tryCreateAudioRecorder();
-      if (recorder != null) {
-        stopPath = await recorder.stop();
-      }
+      stopPath = await _audioRecorder.stop();
     } catch (_) {}
 
     if (cancelOnly) return;
@@ -3941,28 +3919,4 @@ width: double.infinity,
 }
 
 
-// Dynamic adapters for optional media packages (image_picker & record)
-Future<dynamic> _tryLoadImagePicker() async {
-  try {
-    // ignore: depend_on_referenced_packages
-    final mod = await Future.value(null);
-    return mod;
-  } catch (_) {
-    return null;
-  }
-}
 
-dynamic _imageSourceCamera() => 'camera';
-dynamic _imageSourceGallery() => 'gallery';
-
-Future<dynamic> _tryCreateAudioRecorder() async {
-  try {
-    return null;
-  } catch (_) {
-    return null;
-  }
-}
-
-class _DefaultRecordConfig {
-  const _DefaultRecordConfig();
-}
