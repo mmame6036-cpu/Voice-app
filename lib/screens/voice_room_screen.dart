@@ -4652,7 +4652,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   bool _isGoldenSeat(int index) {
-    return index >= 1 && index <= _goldenSeatsCount;
+    return index >= 0 && index < 6;
   }
 
   Color _getSeatFrameColor(int index, bool isOccupied, bool isSpeaking) {
@@ -5491,29 +5491,80 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
+  Widget _buildScrollingAnnouncementBanner() {
+    return GestureDetector(
+      onTap: _showMiniGamesSheet,
+      child: Container(
+        height: 28,
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF78350F), Color(0xFFD97706), Color(0xFF78350F)],
+          ),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFDE047), width: 1.0),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.casino, color: Color(0xFFFEF08A), size: 16),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                _transientMarqueeBanner ??
+                    "Thrilling! Perdor so lucky and won 300x the prize! • Play Games & Win!",
+                style: const TextStyle(
+                  color: Color(0xFFFFFBEB),
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFACC15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text(
+                "Play >",
+                style: TextStyle(
+                  color: Color(0xFF451A03),
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildChatFilterPill(String label, int tabIdx) {
     final bool active = _chatFilterIndex == tabIdx;
     return GestureDetector(
       onTap: () => setState(() => _chatFilterIndex = tabIdx),
       child: Container(
-        width: 44,
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(vertical: 5),
+        width: 24,
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: active ? kGoldBright : Colors.black.withOpacity(0.45),
+          color: active ? const Color(0xFF14B8A6) : Colors.black.withOpacity(0.45),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? kGoldBright : Colors.white24,
-            width: 1,
-          ),
         ),
-        child: Center(
+        child: RotatedBox(
+          quarterTurns: 3,
           child: Text(
             label,
+            textAlign: TextAlign.center,
             style: TextStyle(
-              color: active ? Colors.black : Colors.white70,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w900,
+              color: active ? Colors.white : Colors.white70,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
             ),
           ),
         ),
@@ -6065,6 +6116,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
                     if (_transientMarqueeBanner != null)
                       _buildTopLuckyWinnerMarquee(),
+                    _buildScrollingAnnouncementBanner(),
                     _buildPkScoreboard(),
                     _buildMusicMiniBar(),
 
@@ -6088,7 +6140,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     child: Center(
                                       child: _buildSingleSeat(
                                         index: seatIdx,
-                                        seatDimension: 42.0,
+                                        seatDimension: 44.0,
                                         nameFontSize: 10.5,
                                         badgeFontSize: 8.5,
                                       ),
