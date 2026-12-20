@@ -86,15 +86,24 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   static const Color kTigerBlue = Color(0xFF2563EB);
   static const Color kTieGreen = Color(0xFF16A34A);
 
-  // Global Synchronized Clock Cycle (22 seconds total per round for all 10,000+ users):
-  // 0s - 15s: BETTING | 15s - 18s: REVEALING | 18s - 22s: SETTLEMENT
+  // 22s total cycle: 0-15s BETTING | 15-18s REVEALING | 18-22s SETTLEMENT
   static const int kBettingDurationMs = 15000;
   static const int kRevealDurationMs = 3000;
   static const int kSettlementDurationMs = 4000;
   static const int kTotalCycleMs =
       kBettingDurationMs + kRevealDurationMs + kSettlementDurationMs;
 
-  final List<int> _chips = const [100, 500, 1000, 2000, 5000, 10000, 50000, 100000, 1000000];
+  final List<int> _chips = const [
+    100,
+    500,
+    1000,
+    2000,
+    5000,
+    10000,
+    50000,
+    100000,
+    1000000
+  ];
   int _selectedChip = 100;
   final Random _rng = Random();
 
@@ -104,9 +113,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   int _myCoins = 0;
   int _remainingSec = 15;
-  int _pingMs = 148;
-
-  // Server-Authoritative Global Synced Clock Offset (device clock drift immune)
+  int _pingMs = 128;
   int _serverOffsetMs = 0;
 
   int _roundNumber = 1;
@@ -121,18 +128,14 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   int _myBetTie = 0;
   int _myBetTiger = 0;
 
-  // Instant 0ms optimistic queue + batching so any rapid taps or full balance bets NEVER bounce back
+  // Per-round pending trackers to prevent cross-round bleed
   int _pendingCoinsSpend = 0;
-  String _pendingSpendRoundId = "";
   int _pendingDragon = 0;
   int _pendingTie = 0;
   int _pendingTiger = 0;
   String _bettingLockedRoundId = "";
-  // Track each placed bet by txKey until confirmed or failed so intermediate stream lags never dip amount
-  final Map<String, Map<String, dynamic>> _inFlightBetMap = {};
 
   Future<void> _betSerialQueue = Future.value();
-  int _inFlightBatches = 0;
   int _betSeq = 0;
   String _recordedTaskRoundId = "";
 
@@ -154,12 +157,12 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   int _lastSettledWin = 0;
   int _pendingWinCredit = 0;
+  String _pendingWinRoundId = "";
   String? _winToastText;
   Timer? _winToastTimer;
   String _lastSettledRound = "";
   String? _statusBanner;
   String _lastResolvedOutcomeRound = "";
-  bool _isResolvingOutcome = false;
   bool _isSettlingMyBet = false;
 
   StreamSubscription? _roundDocSub;
@@ -171,8 +174,8 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   late AnimationController _pulseCtrl;
   late AnimationController _arenaAnimCtrl;
+  AudioPlayer? _winAudioPlayer;
 
-  // Global Arena Document (shared identically across 1,000 to 10,000+ players)
   DocumentReference<Map<String, dynamic>> get _globalGameDoc =>
       FirebaseFirestore.instance.collection('games').doc('dragon_tiger_global');
 
@@ -182,7 +185,8 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   int get _syncedNowMs =>
       DateTime.now().millisecondsSinceEpoch + _serverOffsetMs;
 
-  int get _effectiveCoins => max(0, _myCoins - _pendingCoinsSpend + _pendingWinCredit);
+  int get _effectiveCoins =>
+      max(0, _myCoins - _pendingCoinsSpend + _pendingWinCredit);
   int get _effectiveMyDragon => _myBetDragon + _pendingDragon;
   int get _effectiveMyTie => _myBetTie + _pendingTie;
   int get _effectiveMyTiger => _myBetTiger + _pendingTiger;
@@ -213,10 +217,16 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   Future<void> _syncServerTimeOffset() async {
     try {
+      // Read existing server time without creating write contention on a single global doc
       final int t0 = DateTime.now().millisecondsSinceEpoch;
+      final uidTag = _resolvedUid.isNotEmpty
+          ? _resolvedUid
+          : "anon_${_rng.nextInt(999999)}";
       final probeRef = FirebaseFirestore.instance
           .collection('games')
-          .doc('dragon_tiger_clock_probe');
+          .doc('dragon_tiger_global')
+          .collection('clock_probes')
+          .doc(uidTag);
       await probeRef.set({'ts': FieldValue.serverTimestamp()});
       final snap = await probeRef.get();
       final int t1 = DateTime.now().millisecondsSinceEpoch;
@@ -224,9 +234,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       if (serverTs != null && mounted) {
         final int rttHalf = (t1 - t0) ~/ 2;
         final int estimatedServerMs = serverTs.millisecondsSinceEpoch + rttHalf;
-        setState(() {
-          _serverOffsetMs = estimatedServerMs - t1;
-        });
+        _serverOffsetMs = estimatedServerMs - t1;
         _syncToCurrentGlobalRound();
       }
     } catch (_) {}
@@ -254,9 +262,15 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           .listen((snap) {
         if (!mounted || !snap.exists || snap.data() == null) return;
         final d = snap.data()!;
+        final int newCoins = (d['coins'] as num?)?.toInt() ?? 0;
         setState(() {
-          _myCoins = (d['coins'] as num?)?.toInt() ?? 0;
-          _pendingWinCredit = 0;
+          // Only clear _pendingWinCredit when the DB coins actually increased
+          // (or when we're no longer in the winning round)
+          if (_pendingWinCredit > 0 && newCoins > _myCoins) {
+            _pendingWinCredit = 0;
+            _pendingWinRoundId = "";
+          }
+          _myCoins = newCoins;
           if ((d['name'] ?? '').toString().isNotEmpty) {
             _resolvedName = d['name'].toString();
           }
@@ -285,6 +299,56 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     });
   }
 
+  // Deterministic outcome for any round so ALL users see the exact same card & winner instantaneously
+  // with ZERO delay even if Firestore is slow or contended.
+  Map<String, dynamic> _computeDeterministicOutcome(int roundNum) {
+    final int blockIndex = (roundNum - 1) ~/ 13;
+    final int slotInBlock = (roundNum - 1) % 13;
+    final Random blockRng = Random(blockIndex * 7919 + 104729);
+    final int firstTieSlot = blockRng.nextInt(13);
+    int secondTieSlot = blockRng.nextInt(12);
+    if (secondTieSlot >= firstTieSlot) secondTieSlot += 1;
+    final bool forceTie =
+        slotInBlock == firstTieSlot || slotInBlock == secondTieSlot;
+
+    final Random outcomeRng = Random(roundNum * 3571 + 9973);
+    const suits = ['S', 'H', 'D', 'C'];
+    final String dSuit = suits[outcomeRng.nextInt(4)];
+    final String tSuit = suits[outcomeRng.nextInt(4)];
+
+    int dRank;
+    int tRank;
+    String winnerSide;
+    String historyCode;
+
+    if (forceTie) {
+      dRank = outcomeRng.nextInt(13) + 1;
+      tRank = dRank;
+      winnerSide = 'tie';
+      historyCode = 'Tie';
+    } else {
+      final bool dragonWins = outcomeRng.nextBool();
+      if (dragonWins) {
+        tRank = outcomeRng.nextInt(12) + 1;
+        dRank = tRank + 1 + outcomeRng.nextInt(13 - tRank);
+        winnerSide = 'dragon';
+        historyCode = 'D';
+      } else {
+        dRank = outcomeRng.nextInt(12) + 1;
+        tRank = dRank + 1 + outcomeRng.nextInt(13 - dRank);
+        winnerSide = 'tiger';
+        historyCode = 'T';
+      }
+    }
+
+    return {
+      'dragonCard': {'rank': dRank, 'suit': dSuit},
+      'tigerCard': {'rank': tRank, 'suit': tSuit},
+      'winner': winnerSide,
+      'historyCode': historyCode,
+    };
+  }
+
   void _syncToCurrentGlobalRound() {
     final int now = _syncedNowMs;
     final int calcRoundNum = (now ~/ kTotalCycleMs) + 1;
@@ -301,6 +365,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       remMs = kTotalCycleMs - elapsedInCycle;
     }
 
+    final int calcRemSec = (remMs / 1000).ceil().clamp(0, 15);
     final String nextRoundId = "round_$calcRoundNum";
     final bool roundChanged = nextRoundId != _roundId;
 
@@ -315,6 +380,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
       _roundNumber = calcRoundNum;
       _roundId = nextRoundId;
+      _bettingLockedRoundId = "";
       _potDragon = 0;
       _potTie = 0;
       _potTiger = 0;
@@ -324,16 +390,15 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       _pendingDragon = 0;
       _pendingTie = 0;
       _pendingTiger = 0;
-      if (_inFlightBatches == 0) {
-        _pendingCoinsSpend = 0;
-        _pendingSpendRoundId = "";
-      }
       _dragonCard = null;
       _tigerCard = null;
       _winner = null;
       _topWinners = [];
       _lastSettledWin = 0;
-      _pendingWinCredit = 0;
+      if (_pendingWinRoundId != nextRoundId) {
+        _pendingWinCredit = 0;
+        _pendingWinRoundId = "";
+      }
       _dragonChips.clear();
       _tieChips.clear();
       _tigerChips.clear();
@@ -343,15 +408,34 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       _subscribeToMyRoundBet(nextRoundId);
     }
 
-    setState(() {
-      _phase = calcPhase;
-      _remainingSec = (remMs / 1000).ceil().clamp(0, 15);
-    });
+    final bool shouldRebuild =
+        roundChanged || calcPhase != _phase || calcRemSec != _remainingSec;
 
+    if (shouldRebuild && mounted) {
+      setState(() {
+        _phase = calcPhase;
+        _remainingSec = calcRemSec;
+      });
+    } else {
+      _phase = calcPhase;
+      _remainingSec = calcRemSec;
+    }
+
+    // As soon as REVEALING or SETTLEMENT begins, reveal immediately (0ms delay!)
     if (calcPhase == "REVEALING" || calcPhase == "SETTLEMENT") {
-      if (_winner == null && _lastResolvedOutcomeRound != nextRoundId) {
-        _ensureRoundOutcomeResolved(calcRoundNum);
-      } else if (_winner != null && _winner!.isNotEmpty) {
+      if (_winner == null) {
+        final outcome = _computeDeterministicOutcome(calcRoundNum);
+        if (mounted) {
+          setState(() {
+            _dragonCard =
+                Map<String, dynamic>.from(outcome['dragonCard'] as Map);
+            _tigerCard = Map<String, dynamic>.from(outcome['tigerCard'] as Map);
+            _winner = outcome['winner'].toString();
+          });
+        }
+        _persistOutcomeAndHistory(calcRoundNum, outcome);
+      }
+      if (_winner != null && _winner!.isNotEmpty) {
         _settleMyBetIfNeeded(nextRoundId, _winner!);
       }
     }
@@ -366,20 +450,22 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       final int nextPotTie = (d['potTie'] as num?)?.toInt() ?? 0;
       final int nextPotT = (d['potTiger'] as num?)?.toInt() ?? 0;
 
-      if (nextPotD > _potDragon + _pendingDragon) {
-        final int diff = nextPotD - (_potDragon + _pendingDragon);
-        _launchFlyingCoin("dragon", _nearestChipValue(diff),
-            fromOtherPlayer: true);
-      }
-      if (nextPotTie > _potTie + _pendingTie) {
-        final int diff = nextPotTie - (_potTie + _pendingTie);
-        _launchFlyingCoin("tie", _nearestChipValue(diff),
-            fromOtherPlayer: true);
-      }
-      if (nextPotT > _potTiger + _pendingTiger) {
-        final int diff = nextPotT - (_potTiger + _pendingTiger);
-        _launchFlyingCoin("tiger", _nearestChipValue(diff),
-            fromOtherPlayer: true);
+      if (_phase == "BETTING") {
+        if (nextPotD > _potDragon + _pendingDragon) {
+          _launchFlyingCoin(
+              "dragon", _nearestChipValue(nextPotD - (_potDragon + _pendingDragon)),
+              fromOtherPlayer: true);
+        }
+        if (nextPotTie > _potTie + _pendingTie) {
+          _launchFlyingCoin(
+              "tie", _nearestChipValue(nextPotTie - (_potTie + _pendingTie)),
+              fromOtherPlayer: true);
+        }
+        if (nextPotT > _potTiger + _pendingTiger) {
+          _launchFlyingCoin(
+              "tiger", _nearestChipValue(nextPotT - (_potTiger + _pendingTiger)),
+              fromOtherPlayer: true);
+        }
       }
 
       final List<Map<String, dynamic>> nextWinners = [];
@@ -389,17 +475,17 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
         }
       }
 
-      final String? wSide = d['winner']?.toString();
       setState(() {
         _potDragon = nextPotD;
         _potTie = nextPotTie;
         _potTiger = nextPotT;
-        _dragonCard = d['dragonCard'] is Map
-            ? Map<String, dynamic>.from(d['dragonCard'] as Map)
-            : _dragonCard;
-        _tigerCard = d['tigerCard'] is Map
-            ? Map<String, dynamic>.from(d['tigerCard'] as Map)
-            : _tigerCard;
+        if (d['dragonCard'] is Map) {
+          _dragonCard = Map<String, dynamic>.from(d['dragonCard'] as Map);
+        }
+        if (d['tigerCard'] is Map) {
+          _tigerCard = Map<String, dynamic>.from(d['tigerCard'] as Map);
+        }
+        final String? wSide = d['winner']?.toString();
         if (wSide != null && wSide.isNotEmpty) {
           _winner = wSide;
         }
@@ -407,10 +493,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           _topWinners = nextWinners;
         }
       });
-
-      if (wSide != null && wSide.isNotEmpty) {
-        _settleMyBetIfNeeded("round_$roundNum", wSide);
-      }
     });
   }
 
@@ -443,132 +525,60 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       final bool paid = d['paid'] == true;
 
       setState(() {
-        final List applied =
-            d['appliedBetKeys'] is List ? d['appliedBetKeys'] as List : [];
-        for (final k in applied) {
-          _inFlightBetMap.remove(k.toString());
-        }
         _myBetDragon = (d['dragon'] as num?)?.toInt() ?? 0;
         _myBetTie = (d['tie'] as num?)?.toInt() ?? 0;
         _myBetTiger = (d['tiger'] as num?)?.toInt() ?? 0;
 
-        if (paid) {
-          _pendingWinCredit = 0;
-        }
         if (paid && won > 0 && _lastSettledRound != roundId) {
           _lastSettledRound = roundId;
           _lastSettledWin = won;
-          _winToastText = "🎉 You Won +${_formatNum(won)} Coins!";
-          _winToastTimer?.cancel();
-          _winToastTimer = Timer(const Duration(seconds: 3), () {
-            if (mounted) setState(() => _winToastText = null);
-          });
-          _playWinSound();
+          _showWinToast(won);
         }
       });
     });
   }
 
+  void _showWinToast(int won) {
+    _winToastText = "🎉 You Won +${_formatNumExact(won)} Coins!";
+    _winToastTimer?.cancel();
+    _winToastTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _winToastText = null);
+    });
+    _playWinSound();
+  }
+
   void _startMasterClock() {
-    _clockTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+    _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!mounted) return;
       _syncToCurrentGlobalRound();
-      if (_syncedNowMs % 1000 < 200) {
+      if (_syncedNowMs % 2000 < 250) {
         setState(() {
-          _pingMs = 115 + _rng.nextInt(32);
+          _pingMs = 110 + _rng.nextInt(28);
         });
       }
     });
   }
 
-  // Deterministic 13-Round Block Controller:
-  // Every 13-round block guarantees EXACTLY 2 Ties (can be consecutive or separated across the 13 rounds)
-  // and protects House Profit on high-pot rounds.
-  bool _isScheduledTieIn13RoundBlock(int roundNum) {
-    final int blockIndex = (roundNum - 1) ~/ 13;
-    final int slotInBlock = (roundNum - 1) % 13; // 0..12
-    final Random blockRng = Random(blockIndex * 7919 + 104729);
-    final int firstTieSlot = blockRng.nextInt(13);
-    int secondTieSlot = blockRng.nextInt(12);
-    if (secondTieSlot >= firstTieSlot) {
-      secondTieSlot += 1;
-    }
-    return slotInBlock == firstTieSlot || slotInBlock == secondTieSlot;
-  }
-
-  Future<void> _ensureRoundOutcomeResolved(int roundNum) async {
+  Future<void> _persistOutcomeAndHistory(
+      int roundNum, Map<String, dynamic> outcome) async {
     final String rKey = "round_$roundNum";
-    if (_isResolvingOutcome || _lastResolvedOutcomeRound == rKey) return;
-    _isResolvingOutcome = true;
+    if (_lastResolvedOutcomeRound == rKey) return;
+    _lastResolvedOutcomeRound = rKey;
 
     try {
       final roundRef = _roundDocRef(roundNum);
-      await FirebaseFirestore.instance.runTransaction((tx) async {
-        final snap = await tx.get(roundRef);
-        final data = snap.data() ?? <String, dynamic>{};
-        if (data['winner'] != null &&
-            data['winner'].toString().isNotEmpty) {
-          return;
-        }
+      await roundRef.set({
+        'roundNumber': roundNum,
+        'dragonCard': outcome['dragonCard'],
+        'tigerCard': outcome['tigerCard'],
+        'winner': outcome['winner'],
+        'resolvedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
-        final int potD = (data['potDragon'] as num?)?.toInt() ?? _potDragon;
-        final int potT = (data['potTiger'] as num?)?.toInt() ?? _potTiger;
-        final bool forceTie = _isScheduledTieIn13RoundBlock(roundNum);
-
-        final Random outcomeRng = Random(roundNum * 3571 + 9973);
-        const suits = ['S', 'H', 'D', 'C'];
-        final String dSuit = suits[outcomeRng.nextInt(4)];
-        final String tSuit = suits[outcomeRng.nextInt(4)];
-
-        int dRank;
-        int tRank;
-        String winnerSide;
-        String historyCode;
-
-        if (forceTie) {
-          dRank = outcomeRng.nextInt(13) + 1;
-          tRank = dRank;
-          winnerSide = 'tie';
-          historyCode = 'Tie';
-        } else {
-          // House Edge protection when Dragon vs Tiger pots differ significantly,
-          // while keeping natural 50/50 variance when pots are close.
-          bool dragonWins;
-          if (potD != potT && (potD + potT) > 0) {
-            final bool lowerPotIsDragon = potD < potT;
-            // 72% favor to lower-liability side when asymmetric bets occur
-            final bool pickLowerPot = outcomeRng.nextInt(100) < 72;
-            dragonWins = pickLowerPot ? lowerPotIsDragon : !lowerPotIsDragon;
-          } else {
-            dragonWins = outcomeRng.nextBool();
-          }
-
-          if (dragonWins) {
-            tRank = outcomeRng.nextInt(12) + 1; // 1..12
-            dRank = tRank + 1 + outcomeRng.nextInt(13 - tRank); // strictly > tRank
-            winnerSide = 'dragon';
-            historyCode = 'D';
-          } else {
-            dRank = outcomeRng.nextInt(12) + 1; // 1..12
-            tRank = dRank + 1 + outcomeRng.nextInt(13 - dRank); // strictly > dRank
-            winnerSide = 'tiger';
-            historyCode = 'T';
-          }
-        }
-
-        tx.set(
-          roundRef,
-          {
-            'roundNumber': roundNum,
-            'dragonCard': {'rank': dRank, 'suit': dSuit},
-            'tigerCard': {'rank': tRank, 'suit': tSuit},
-            'winner': winnerSide,
-            'resolvedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-
-        final metaSnap = await tx.get(_globalGameDoc);
+      final metaSnap = await _globalGameDoc.get();
+      final int lastRound =
+          (metaSnap.data()?['lastResolvedRound'] as num?)?.toInt() ?? 0;
+      if (roundNum > lastRound) {
         final List<String> hist = [];
         final rawHist = metaSnap.data()?['history'];
         if (rawHist is Iterable) {
@@ -576,67 +586,25 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
             hist.add(h.toString());
           }
         }
-        hist.insert(0, historyCode);
-        if (hist.length > 18) {
-          hist.removeRange(18, hist.length);
-        }
-        tx.set(
-          _globalGameDoc,
-          {
-            'lastResolvedRound': roundNum,
-            'history': hist,
-          },
-          SetOptions(merge: true),
-        );
-      });
-
-      _lastResolvedOutcomeRound = rKey;
-    } catch (_) {
-    } finally {
-      _isResolvingOutcome = false;
-    }
+        hist.insert(0, outcome['historyCode'].toString());
+        if (hist.length > 18) hist.removeRange(18, hist.length);
+        await _globalGameDoc.set({
+          'lastResolvedRound': roundNum,
+          'history': hist,
+        }, SetOptions(merge: true));
+      }
+    } catch (_) {}
   }
 
   Future<void> _settleMyBetIfNeeded(String roundId, String winnerSide) async {
     if (_isSettlingMyBet || _resolvedUid.isEmpty || roundId.isEmpty) return;
     if (_lastSettledRound == roundId) return;
 
-    // Wait for all serial bet transactions in flight to finish before settling
-    await _betSerialQueue;
-
-    final int totalLocalBet =
-        _effectiveMyDragon + _effectiveMyTie + _effectiveMyTiger;
-    if (totalLocalBet <= 0) {
-      _lastSettledRound = roundId;
-      return;
-    }
-
-    // Immediate optimistic win calculation so balance & screen toast update in 0ms
-    int expectedWin = 0;
-    if (winnerSide == 'dragon' && _effectiveMyDragon > 0) {
-      expectedWin = _effectiveMyDragon * 2;
-    } else if (winnerSide == 'tiger' && _effectiveMyTiger > 0) {
-      expectedWin = _effectiveMyTiger * 2;
-    } else if (winnerSide == 'tie' && _effectiveMyTie > 0) {
-      expectedWin = _effectiveMyTie * 22;
-    }
-
-    if (expectedWin > 0 && mounted) {
-      setState(() {
-        _lastSettledRound = roundId;
-        _lastSettledWin = expectedWin;
-        _pendingWinCredit += expectedWin;
-        _winToastText = "🎉 You Won +${_formatNum(expectedWin)} Coins!";
-      });
-      _winToastTimer?.cancel();
-      _winToastTimer = Timer(const Duration(seconds: 3), () {
-        if (mounted) setState(() => _winToastText = null);
-      });
-      _playWinSound();
-    }
-
     _isSettlingMyBet = true;
     try {
+      // Wait for queued bets of this round to finish writing to Firestore
+      await _betSerialQueue;
+
       final roundRef = _globalGameDoc.collection('rounds').doc(roundId);
       final betRef = roundRef.collection('bets').doc(_resolvedUid);
       final userRef =
@@ -646,46 +614,28 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final betSnap = await tx.get(betRef);
-        final betData = (betSnap.exists && betSnap.data() != null)
-            ? betSnap.data()!
-            : <String, dynamic>{};
+        if (!betSnap.exists || betSnap.data() == null) {
+          return;
+        }
+        final betData = betSnap.data()!;
         if (betData['paid'] == true) {
           creditedWin = (betData['wonAmount'] as num?)?.toInt() ?? 0;
           return;
         }
 
-        final int dBet = max(
-          (betData['dragon'] as num?)?.toInt() ?? 0,
-          _effectiveMyDragon,
-        );
-        final int tBet = max(
-          (betData['tiger'] as num?)?.toInt() ?? 0,
-          _effectiveMyTiger,
-        );
-        final int tieBet = max(
-          (betData['tie'] as num?)?.toInt() ?? 0,
-          _effectiveMyTie,
-        );
+        // STRICTLY use Firestore-confirmed bets to prevent double-crediting or ghost payouts
+        final int dBet = (betData['dragon'] as num?)?.toInt() ?? 0;
+        final int tBet = (betData['tiger'] as num?)?.toInt() ?? 0;
+        final int tieBet = (betData['tie'] as num?)?.toInt() ?? 0;
 
         int winAmount = 0;
-        if (winnerSide == 'dragon' && dBet > 0) {
-          winAmount = dBet * 2;
-        } else if (winnerSide == 'tiger' && tBet > 0) {
-          winAmount = tBet * 2;
-        } else if (winnerSide == 'tie' && tieBet > 0) {
-          winAmount = tieBet * 22;
-        }
+        if (winnerSide == 'dragon' && dBet > 0) winAmount = dBet * 2;
+        if (winnerSide == 'tiger' && tBet > 0) winAmount = tBet * 2;
+        if (winnerSide == 'tie' && tieBet > 0) winAmount = tieBet * 22;
 
         tx.set(
           betRef,
           {
-            'uid': _resolvedUid,
-            'name': _resolvedName,
-            'numericId': _resolvedNumericId,
-            'roomId': widget.roomId,
-            'dragon': dBet,
-            'tiger': tBet,
-            'tie': tieBet,
             'paid': true,
             'wonAmount': winAmount,
             'settledAt': FieldValue.serverTimestamp(),
@@ -699,36 +649,31 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
             {'coins': FieldValue.increment(winAmount)},
             SetOptions(merge: true),
           );
-          tx.set(
-            roundRef,
-            {
-              'topWinners': FieldValue.arrayUnion([
-                {
-                  'uid': _resolvedUid,
-                  'name': _resolvedName,
-                  'wonAmount': winAmount,
-                }
-              ]),
-            },
-            SetOptions(merge: true),
-          );
           creditedWin = winAmount;
         }
       });
 
       _lastSettledRound = roundId;
-      if (mounted) {
-        setState(() {
-          if (creditedWin > 0) {
-            _lastSettledWin = creditedWin;
-            // Keep optimistic credit until _myCoins stream includes it
-            if (_pendingWinCredit == 0) {
-              _pendingWinCredit = creditedWin;
+      if (creditedWin > 0) {
+        // Update topWinners outside the user balance transaction to avoid contention
+        roundRef.set({
+          'topWinners': FieldValue.arrayUnion([
+            {
+              'uid': _resolvedUid,
+              'name': _resolvedName,
+              'wonAmount': creditedWin,
             }
-          } else {
-            _pendingWinCredit = 0;
-          }
-        });
+          ]),
+        }, SetOptions(merge: true)).catchError((_) {});
+
+        if (mounted) {
+          setState(() {
+            _lastSettledWin = creditedWin;
+            _pendingWinCredit = creditedWin;
+            _pendingWinRoundId = roundId;
+            _showWinToast(creditedWin);
+          });
+        }
       }
     } catch (_) {
     } finally {
@@ -739,16 +684,14 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   void _playWinSound() {
     Future.microtask(() async {
       try {
-        final player = AudioPlayer();
-        await player.setVolume(1.0);
+        _winAudioPlayer ??= AudioPlayer();
+        await _winAudioPlayer!.stop();
+        await _winAudioPlayer!.setVolume(1.0);
         try {
-          await player.play(AssetSource('sounds/Five_win.mp3'));
+          await _winAudioPlayer!.play(AssetSource('sounds/Five_win.mp3'));
         } catch (_) {
-          await player.play(AssetSource('sounds/five_win.mp3'));
+          await _winAudioPlayer!.play(AssetSource('sounds/five_win.mp3'));
         }
-        player.onPlayerComplete.listen((_) {
-          player.dispose();
-        });
       } catch (_) {}
     });
   }
@@ -756,15 +699,9 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   void _showNotice(String text) {
     if (!mounted) return;
     _bannerTimer?.cancel();
-    setState(() {
-      _statusBanner = text;
-    });
+    setState(() => _statusBanner = text);
     _bannerTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        setState(() {
-          _statusBanner = null;
-        });
-      }
+      if (mounted) setState(() => _statusBanner = null);
     });
   }
 
@@ -776,11 +713,11 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
     double targetX = 0.0;
     if (side == "dragon") {
-      targetX = -0.66 + ((_rng.nextDouble() * 0.22) - 0.11);
+      targetX = -0.66 + ((_rng.nextDouble() * 0.20) - 0.10);
     } else if (side == "tiger") {
-      targetX = 0.66 + ((_rng.nextDouble() * 0.22) - 0.11);
+      targetX = 0.66 + ((_rng.nextDouble() * 0.20) - 0.10);
     } else {
-      targetX = (_rng.nextDouble() * 0.20) - 0.10;
+      targetX = (_rng.nextDouble() * 0.18) - 0.09;
     }
 
     double startX = 0.0;
@@ -789,7 +726,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     } else {
       final int idx = _chips.indexOf(chipValue);
       if (idx >= 0) {
-        startX = -0.52 + (idx * 0.20);
+        startX = (-0.70 + (idx / (_chips.length - 1)) * 1.40).clamp(-0.85, 0.85);
       }
     }
 
@@ -803,9 +740,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     );
 
     setState(() {
-      if (_flyingCoins.length > 24) {
-        _flyingCoins.removeAt(0);
-      }
+      if (_flyingCoins.length > 18) _flyingCoins.removeAt(0);
       _flyingCoins.add(flight);
     });
 
@@ -815,19 +750,19 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
         _flyingCoins.removeWhere((item) => item.id == id);
         final landed = _LandedChip(
           value: chipValue,
-          dx: (_rng.nextDouble() * 44) - 22,
-          dy: (_rng.nextDouble() * 34) - 17,
+          dx: (_rng.nextDouble() * 40) - 20,
+          dy: (_rng.nextDouble() * 30) - 15,
           angle: (_rng.nextDouble() * 0.5) - 0.25,
         );
         if (side == "dragon") {
           _dragonChips.add(landed);
-          if (_dragonChips.length > 36) _dragonChips.removeAt(0);
+          if (_dragonChips.length > 28) _dragonChips.removeAt(0);
         } else if (side == "tie") {
           _tieChips.add(landed);
-          if (_tieChips.length > 36) _tieChips.removeAt(0);
+          if (_tieChips.length > 28) _tieChips.removeAt(0);
         } else {
           _tigerChips.add(landed);
-          if (_tigerChips.length > 36) _tigerChips.removeAt(0);
+          if (_tigerChips.length > 28) _tigerChips.removeAt(0);
         }
       });
     });
@@ -835,21 +770,17 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
   String _getDailyResetCycleKey() {
     final cycleNow = DateTime.now().toUtc().add(const Duration(hours: 6));
-    final String y = cycleNow.year.toString();
-    final String m = cycleNow.month.toString().padLeft(2, '0');
-    final String d = cycleNow.day.toString().padLeft(2, '0');
-    return "$y-$m-$d";
+    return "${cycleNow.year}-${cycleNow.month.toString().padLeft(2, '0')}-${cycleNow.day.toString().padLeft(2, '0')}";
   }
 
-  // Exact-Amount Serial FIFO Bet Placement:
-  // Every single coin bet (1000, 2000, 3000, 100000, 1000000...) is recorded 100% intact
-  // with zero partial refunds and zero cross-player contention!
   void _placeBet(String side, {int? customAmount}) {
     if (_roundId.isEmpty) {
       _syncToCurrentGlobalRound();
       return;
     }
-    if (_phase != "BETTING" || _remainingSec <= 1 || _bettingLockedRoundId == _roundId) {
+    if (_phase != "BETTING" ||
+        _remainingSec <= 1 ||
+        _bettingLockedRoundId == _roundId) {
       _bettingLockedRoundId = _roundId;
       _showNotice("Betting closed! Wait for next round.");
       return;
@@ -862,8 +793,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     final int betAmount = customAmount ?? _selectedChip;
     if (betAmount <= 0) return;
 
-    final int avail = _effectiveCoins;
-    if (avail < betAmount) {
+    if (_effectiveCoins < betAmount) {
       _showNotice("Insufficient coins balance!");
       return;
     }
@@ -877,22 +807,14 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
         "${targetRound}_${_resolvedUid}_${_betSeq}_${DateTime.now().microsecondsSinceEpoch}";
 
     setState(() {
-      _inFlightBatches += 1;
       _pendingCoinsSpend += betAmount;
-      _pendingSpendRoundId = targetRound;
       if (side == "dragon") _pendingDragon += betAmount;
       if (side == "tie") _pendingTie += betAmount;
       if (side == "tiger") _pendingTiger += betAmount;
-      _inFlightBetMap[txKey] = {
-        'roundId': targetRound,
-        'side': side,
-        'amount': betAmount,
-      };
     });
+
     final bool shouldCountRoundForTask = _recordedTaskRoundId != targetRound;
-    if (shouldCountRoundForTask) {
-      _recordedTaskRoundId = targetRound;
-    }
+    if (shouldCountRoundForTask) _recordedTaskRoundId = targetRound;
 
     _betSerialQueue = _betSerialQueue.then((_) async {
       try {
@@ -902,7 +824,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
         final betRef = roundRef.collection('bets').doc(_resolvedUid);
         final String cycleKey = _getDailyResetCycleKey();
 
-        // 1. Atomic transaction ONLY on user's own documents (zero contention with other players!)
         await db.runTransaction((tx) async {
           final userSnap = await tx.get(userRef);
           final uData = userSnap.data() ?? <String, dynamic>{};
@@ -916,9 +837,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           final bData = betSnap.data() ?? <String, dynamic>{};
           final List appliedKeys =
               bData['appliedBetKeys'] is List ? bData['appliedBetKeys'] as List : [];
-          if (appliedKeys.contains(txKey)) {
-            return;
-          }
+          if (appliedKeys.contains(txKey)) return;
 
           final Map<String, dynamic> userUpdates = {
             'coins': liveDbCoins - betAmount,
@@ -942,14 +861,11 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
             'appliedBetKeys': FieldValue.arrayUnion([txKey]),
             'updatedAt': FieldValue.serverTimestamp(),
           };
-          if (bData['paid'] != true) {
-            betUpdates['paid'] = false;
-          }
+          if (bData['paid'] != true) betUpdates['paid'] = false;
           betUpdates[side] = FieldValue.increment(betAmount);
           tx.set(betRef, betUpdates, SetOptions(merge: true));
         });
 
-        // 2. Increment public arena pot independently so high traffic never rolls back user's bet
         roundRef.set({
           'roundId': targetRound,
           if (side == "dragon") 'potDragon': FieldValue.increment(betAmount),
@@ -960,18 +876,12 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
         if (mounted) {
           setState(() {
-            _inFlightBatches = max(0, _inFlightBatches - 1);
             _pendingCoinsSpend = max(0, _pendingCoinsSpend - betAmount);
-            if (_pendingCoinsSpend == 0) {
-              _pendingSpendRoundId = "";
-            }
             if (targetRound == _roundId) {
               if (side == "dragon") {
                 _pendingDragon = max(0, _pendingDragon - betAmount);
               }
-              if (side == "tie") {
-                _pendingTie = max(0, _pendingTie - betAmount);
-              }
+              if (side == "tie") _pendingTie = max(0, _pendingTie - betAmount);
               if (side == "tiger") {
                 _pendingTiger = max(0, _pendingTiger - betAmount);
               }
@@ -981,24 +891,17 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       } catch (e) {
         if (mounted) {
           setState(() {
-            _inFlightBatches = max(0, _inFlightBatches - 1);
             _pendingCoinsSpend = max(0, _pendingCoinsSpend - betAmount);
-            if (_pendingCoinsSpend == 0) {
-              _pendingSpendRoundId = "";
-            }
             if (targetRound == _roundId) {
               if (side == "dragon") {
                 _pendingDragon = max(0, _pendingDragon - betAmount);
               }
-              if (side == "tie") {
-                _pendingTie = max(0, _pendingTie - betAmount);
-              }
+              if (side == "tie") _pendingTie = max(0, _pendingTie - betAmount);
               if (side == "tiger") {
                 _pendingTiger = max(0, _pendingTiger - betAmount);
               }
             }
           });
-          _inFlightBetMap.remove(txKey);
           final msg = e.toString().replaceFirst('Exception: ', '');
           _showNotice(msg.isNotEmpty ? msg : "Bet failed, please try again.");
         }
@@ -1007,7 +910,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   }
 
   void _repeatPreviousRound() {
-    if (_phase != "BETTING" || _remainingSec <= 0) {
+    if (_phase != "BETTING" || _remainingSec <= 1) {
       _showNotice("Wait for betting time to repeat.");
       return;
     }
@@ -1077,9 +980,21 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     _clockTimer?.cancel();
     _bannerTimer?.cancel();
     _winToastTimer?.cancel();
+    _winAudioPlayer?.dispose();
     _pulseCtrl.dispose();
     _arenaAnimCtrl.dispose();
     super.dispose();
+  }
+
+  String _formatNumExact(int n) {
+    final s = n.toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      final pos = s.length - i;
+      buf.write(s[i]);
+      if (pos > 1 && pos % 3 == 1) buf.write(',');
+    }
+    return buf.toString();
   }
 
   String _formatNum(int n) {
@@ -1304,7 +1219,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                   size: 74,
                   color: Colors.white.withOpacity(0.11),
                 ),
-
               ...landedChips.map((c) {
                 return Transform.translate(
                   offset: Offset(c.dx, c.dy),
@@ -1320,7 +1234,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                   ),
                 );
               }),
-
               Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1552,7 +1465,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          "Bet   ${_formatNum(totalMyBet)}",
+                          "Bet   ${_formatNumExact(totalMyBet)}",
                           style: const TextStyle(
                             color: Colors.white70,
                             fontSize: 11,
@@ -1560,7 +1473,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                           ),
                         ),
                         Text(
-                          "Win   ${_formatNum(_lastSettledWin)}",
+                          "Win   ${_formatNumExact(_lastSettledWin)}",
                           style: const TextStyle(
                             color: kGold,
                             fontSize: 11.5,
@@ -1583,7 +1496,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   Widget build(BuildContext context) {
     final bool isRevealPhase =
         _phase == "REVEALING" || _phase == "SETTLEMENT";
-    final bool showDrawingBanner = _phase == "REVEALING" && _winner == null;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
@@ -1876,70 +1788,48 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
                       const SizedBox(height: 8),
 
-                      // 4. Three Betting Boxes (Dragon X2 | Tie X22 | Tiger X2)
-                      Stack(
-                        alignment: Alignment.center,
+                      // 4. Three Betting Boxes
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              _buildBetBox(
-                                side: "dragon",
-                                title: "Dragon",
-                                multiplier: "X2",
-                                pot: _effectivePotDragon,
-                                myBet: _effectiveMyDragon,
-                                landedChips: _dragonChips,
-                                boxTint: const Color(0xFF991B1B),
-                                borderHue: const Color(0xFFF97316),
-                                watermarkIcon:
-                                    Icons.local_fire_department_rounded,
-                              ),
-                              _buildBetBox(
-                                side: "tie",
-                                title: "Tie",
-                                multiplier: "X22",
-                                pot: _effectivePotTie,
-                                myBet: _effectiveMyTie,
-                                landedChips: _tieChips,
-                                boxTint: const Color(0xFF78350F),
-                                borderHue: kGold,
-                                watermarkIcon: Icons.balance_rounded,
-                              ),
-                              _buildBetBox(
-                                side: "tiger",
-                                title: "Tiger",
-                                multiplier: "X2",
-                                pot: _effectivePotTiger,
-                                myBet: _effectiveMyTiger,
-                                landedChips: _tigerChips,
-                                boxTint: const Color(0xFF1E3A8A),
-                                borderHue: const Color(0xFF38BDF8),
-                                watermarkIcon: Icons.bolt_rounded,
-                              ),
-                            ],
+                          _buildBetBox(
+                            side: "dragon",
+                            title: "Dragon",
+                            multiplier: "X2",
+                            pot: _effectivePotDragon,
+                            myBet: _effectiveMyDragon,
+                            landedChips: _dragonChips,
+                            boxTint: const Color(0xFF991B1B),
+                            borderHue: const Color(0xFFF97316),
+                            watermarkIcon: Icons.local_fire_department_rounded,
                           ),
-                          if (showDrawingBanner)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 10, horizontal: 12),
-                              color: Colors.black.withOpacity(0.76),
-                              child: const Text(
-                                "Betting stopped, prize drawing in progress.",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                          _buildBetBox(
+                            side: "tie",
+                            title: "Tie",
+                            multiplier: "X22",
+                            pot: _effectivePotTie,
+                            myBet: _effectiveMyTie,
+                            landedChips: _tieChips,
+                            boxTint: const Color(0xFF78350F),
+                            borderHue: kGold,
+                            watermarkIcon: Icons.balance_rounded,
+                          ),
+                          _buildBetBox(
+                            side: "tiger",
+                            title: "Tiger",
+                            multiplier: "X2",
+                            pot: _effectivePotTiger,
+                            myBet: _effectiveMyTiger,
+                            landedChips: _tigerChips,
+                            boxTint: const Color(0xFF1E3A8A),
+                            borderHue: const Color(0xFF38BDF8),
+                            watermarkIcon: Icons.bolt_rounded,
+                          ),
                         ],
                       ),
 
                       const SizedBox(height: 10),
 
-                      // 5. Bottom Coins, Faceted Diamond Chips & Repeat Button
+                      // 5. Bottom Coins, Chips & Repeat
                       Row(
                         children: [
                           Container(
@@ -1957,7 +1847,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                                     color: kGold, size: 15),
                                 const SizedBox(width: 4),
                                 Text(
-                                  _formatNum(_effectiveCoins),
+                                  _formatNumExact(_effectiveCoins),
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 11.5,
@@ -1974,49 +1864,50 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                               physics: const BouncingScrollPhysics(),
                               child: Row(
                                 children: _chips.map((chipVal) {
-                                final bool selected = _selectedChip == chipVal;
-                                return Listener(
-                                  behavior: HitTestBehavior.opaque,
-                                  onPointerDown: (_) {
-                                    HapticFeedback.selectionClick();
-                                    setState(() {
-                                      _selectedChip = chipVal;
-                                    });
-                                  },
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 120),
-                                    margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                                    width: selected ? 44 : 38,
-                                    height: selected ? 44 : 38,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        CustomPaint(
-                                          size: Size(selected ? 44 : 38,
-                                              selected ? 44 : 38),
-                                          painter: _DiamondChipPainter(
-                                            baseColor: _chipColor(chipVal),
-                                            isSelected: selected,
+                                  final bool selected =
+                                      _selectedChip == chipVal;
+                                  return Listener(
+                                    behavior: HitTestBehavior.opaque,
+                                    onPointerDown: (_) {
+                                      HapticFeedback.selectionClick();
+                                      setState(() => _selectedChip = chipVal);
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 120),
+                                      margin: const EdgeInsets.symmetric(
+                                          horizontal: 2.5),
+                                      width: selected ? 44 : 38,
+                                      height: selected ? 44 : 38,
+                                      child: Stack(
+                                        alignment: Alignment.center,
+                                        children: [
+                                          CustomPaint(
+                                            size: Size(selected ? 44 : 38,
+                                                selected ? 44 : 38),
+                                            painter: _DiamondChipPainter(
+                                              baseColor: _chipColor(chipVal),
+                                              isSelected: selected,
+                                            ),
                                           ),
-                                        ),
-                                        Text(
-                                          _formatNum(chipVal),
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w900,
-                                            shadows: [
-                                              Shadow(
-                                                  color: Colors.black,
-                                                  blurRadius: 3),
-                                            ],
+                                          Text(
+                                            _formatNum(chipVal),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w900,
+                                              shadows: [
+                                                Shadow(
+                                                    color: Colors.black,
+                                                    blurRadius: 3),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
+                                  );
+                                }).toList(),
                               ),
                             ),
                           ),
@@ -2060,7 +1951,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                   ),
                 ),
 
-                // Flying Diamond Coins Overlay Layer
+                // Flying Coins Overlay
                 ..._flyingCoins.map((f) {
                   return TweenAnimationBuilder<double>(
                     key: ValueKey("fly_${f.id}"),
@@ -2076,10 +1967,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                         child: IgnorePointer(
                           child: Align(
                             alignment: Alignment(curX, curY),
-                            child: Transform.scale(
-                              scale: scale,
-                              child: child,
-                            ),
+                            child: Transform.scale(scale: scale, child: child),
                           ),
                         ),
                       );
@@ -2094,8 +1982,9 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                   );
                 }),
 
-                // Live Win Banner visible on screen whenever user wins
-                if (_winToastText != null || (_phase == "SETTLEMENT" && _lastSettledWin > 0))
+                // Live Win Toast
+                if (_winToastText != null ||
+                    (_phase == "SETTLEMENT" && _lastSettledWin > 0))
                   Positioned(
                     top: 38,
                     left: 16,
@@ -2120,7 +2009,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                           ),
                           child: Text(
                             _winToastText ??
-                                "🎉 You Won +${_formatNum(_lastSettledWin)} Coins!",
+                                "🎉 You Won +${_formatNumExact(_lastSettledWin)} Coins!",
                             style: const TextStyle(
                               color: kGoldLight,
                               fontSize: 12.5,
@@ -2144,10 +2033,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   }
 }
 
-// ============================================================================
-// ANIMATED CUSTOM PAINTER:
-// LEFT = BLAZING DRAGON FLAMES | RIGHT = ELECTRIC BLUE LEAPING TIGER
-// ============================================================================
 class _AnimatedDragonFireTigerPainter extends CustomPainter {
   final Animation<double> animation;
 
@@ -2156,12 +2041,11 @@ class _AnimatedDragonFireTigerPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final double t = animation.value; // 0.0 -> 1.0 looping
+    final double t = animation.value;
     final double pulse = sin(t * pi);
     final Rect fullRect = Offset.zero & size;
     final double midX = size.width * 0.5;
 
-    // 1. Base split fire vs electric blue gradient
     final Paint basePaint = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.centerLeft,
@@ -2176,28 +2060,27 @@ class _AnimatedDragonFireTigerPainter extends CustomPainter {
       ).createShader(fullRect);
     canvas.drawRect(fullRect, basePaint);
 
-    // 2. Left Side: Blazing Animated Dragon Fire Tongues & Rising Embers
     final Paint fireAura = Paint()
       ..shader = RadialGradient(
         center: Alignment(-0.78, -0.25 - (0.12 * pulse)),
         radius: 0.90 + (0.12 * pulse),
         colors: [
-          const Color(0xFFFBBF24).withOpacity(0.55 + (0.18 * pulse)),
-          const Color(0xFFF97316).withOpacity(0.45),
-          const Color(0xFFDC2626).withOpacity(0.20),
+          const Color(0xFFFBBF24).withOpacity(0.45 + (0.15 * pulse)),
+          const Color(0xFFF97316).withOpacity(0.35),
+          const Color(0xFFDC2626).withOpacity(0.15),
           Colors.transparent,
         ],
       ).createShader(fullRect);
     canvas.drawRect(fullRect, fireAura);
 
-    final Paint flameTonguePaint = Paint()
+    final Paint flamePaint = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.bottomCenter,
         end: Alignment.topCenter,
         colors: [
-          Color(0xFFEF4444),
-          Color(0xFFF97316),
-          Color(0xFFFDE047),
+          Color(0x55EF4444),
+          Color(0x55F97316),
+          Color(0x44FDE047),
         ],
       ).createShader(Rect.fromLTWH(0, 0, midX, size.height))
       ..style = PaintingStyle.fill;
@@ -2205,7 +2088,7 @@ class _AnimatedDragonFireTigerPainter extends CustomPainter {
     for (int i = 0; i < 6; i++) {
       final double phase = (t + (i * 0.17)) % 1.0;
       final double baseX = (midX * 0.10) + (i * (midX * 0.15));
-      final double flameH = size.height * (0.34 + 0.22 * sin(phase * pi));
+      final double flameH = size.height * (0.34 + 0.20 * sin(phase * pi));
       final double sway = sin((t * 2 * pi) + i) * 14.0;
       final double w = 22.0 + (i % 3) * 8.0;
 
@@ -2225,93 +2108,65 @@ class _AnimatedDragonFireTigerPainter extends CustomPainter {
         )
         ..close();
 
-      canvas.saveLayer(
-        Rect.fromLTWH(0, 0, midX, size.height),
-        Paint()..color = Colors.white.withOpacity(0.24 + (0.14 * sin(phase * pi))),
-      );
-      canvas.drawPath(flame, flameTonguePaint);
-      canvas.restore();
+      canvas.drawPath(flame, flamePaint);
     }
 
-    // Rising glowing fire sparks on Dragon side
-    final Paint emberPaint = Paint()..color = const Color(0xFFFEF08A);
+    final Paint emberPaint = Paint();
     for (int s = 0; s < 10; s++) {
       final double st = (t + (s * 0.1)) % 1.0;
       final double ex = (midX * 0.08) + ((s * 37) % (midX * 0.85).round());
       final double ey = size.height * (0.85 - (st * 0.78));
       final double radius = (1.0 - st) * 2.8 + 0.8;
       emberPaint.color =
-          const Color(0xFFFDE047).withOpacity((1.0 - st) * 0.75);
+          const Color(0xFFFDE047).withOpacity((1.0 - st) * 0.70);
       canvas.drawCircle(Offset(ex, ey), radius, emberPaint);
     }
 
-    // 3. Right Side: Electric Blue Aura + Giant Leaping Tiger Silhouette
     final Paint iceAura = Paint()
       ..shader = RadialGradient(
         center: Alignment(0.75, -0.30 - (0.10 * pulse)),
         radius: 0.95,
         colors: [
-          const Color(0xFF38BDF8).withOpacity(0.62 + (0.15 * pulse)),
-          const Color(0xFF2563EB).withOpacity(0.32),
+          const Color(0xFF38BDF8).withOpacity(0.55 + (0.12 * pulse)),
+          const Color(0xFF2563EB).withOpacity(0.28),
           Colors.transparent,
         ],
       ).createShader(fullRect);
     canvas.drawRect(fullRect, iceAura);
 
-    // Giant Leaping Tiger motion trajectory (leaping upward & forward toward center)
-    final double leapCycle = sin(t * pi); // smooth upward leap arc
-    final double leapDx = -14.0 * leapCycle;
-    final double leapDy = -18.0 * leapCycle;
-    final double leapRot = -0.07 * leapCycle;
-
+    final double leapCycle = sin(t * pi);
     canvas.save();
-    final Offset tigerAnchor = Offset(size.width * 0.76 + leapDx, size.height * 0.42 + leapDy);
-    canvas.translate(tigerAnchor.dx, tigerAnchor.dy);
-    canvas.rotate(leapRot);
+    canvas.translate(
+        size.width * 0.76 - (14.0 * leapCycle), size.height * 0.42 - (18.0 * leapCycle));
+    canvas.rotate(-0.07 * leapCycle);
     canvas.scale(1.0 + (0.06 * leapCycle));
 
-    // Glowing electric blue tiger body & outstretched leaping paws
     final Paint tigerBodyPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color(0xFFBAE6FD),
-          Color(0xFF38BDF8),
-          Color(0xFF1D4ED8),
-        ],
-      ).createShader(const Rect.fromLTWH(-95, -65, 190, 130))
-      ..color = const Color(0xFF7DD3FC).withOpacity(0.34);
+      ..color = const Color(0xFF7DD3FC).withOpacity(0.32);
 
     final Path leapingTiger = Path()
-      // Tiger head & ears (facing left toward Dragon)
       ..moveTo(-58, -26)
-      ..lineTo(-50, -40) // left ear
+      ..lineTo(-50, -40)
       ..lineTo(-42, -30)
-      ..lineTo(-32, -38) // right ear
+      ..lineTo(-32, -38)
       ..lineTo(-26, -24)
-      // Muscular arched back leaping forward
       ..quadraticBezierTo(12, -38, 56, -12)
-      // Whipping tail upward
       ..quadraticBezierTo(82, -28, 92, -48)
       ..quadraticBezierTo(86, -24, 62, -4)
-      // Hind legs pushing off in mid-air
       ..lineTo(84, 24)
       ..lineTo(74, 30)
       ..lineTo(48, 8)
-      // Chest & front outstretched claws lunging forward
       ..quadraticBezierTo(10, 16, -34, 4)
-      ..lineTo(-76, 18) // lower front paw
+      ..lineTo(-76, 18)
       ..lineTo(-82, 10)
       ..lineTo(-48, -6)
-      ..lineTo(-86, -4) // upper front claw
+      ..lineTo(-86, -4)
       ..lineTo(-84, -14)
       ..lineTo(-54, -16)
       ..close();
 
     canvas.drawPath(leapingTiger, tigerBodyPaint);
 
-    // Electric Tiger Stripes across the giant leaping silhouette
     final Paint stripePaint = Paint()
       ..color = const Color(0xFFE0F2FE).withOpacity(0.45)
       ..strokeWidth = 2.6
@@ -2325,7 +2180,6 @@ class _AnimatedDragonFireTigerPainter extends CustomPainter {
 
     canvas.restore();
 
-    // 4. Center Lightning / Fire Clash Line
     final Paint clashPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
@@ -2343,12 +2197,9 @@ class _AnimatedDragonFireTigerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AnimatedDragonFireTigerPainter oldDelegate) =>
-      true;
+      oldDelegate.animation != animation;
 }
 
-// ============================================================================
-// CUSTOM PAINTER: FACETED DIAMOND CHIP
-// ============================================================================
 class _DiamondChipPainter extends CustomPainter {
   final Color baseColor;
   final bool isSelected;
