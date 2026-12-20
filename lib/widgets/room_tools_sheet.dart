@@ -109,6 +109,106 @@ class RoomToolsSheet extends StatelessWidget {
     return false;
   }
 
+  void _showDenied(BuildContext ctx, String action) {
+    ScaffoldMessenger.of(ctx).showSnackBar(
+      SnackBar(
+        backgroundColor: Colors.redAccent,
+        content: Text("Only the Host or Room Admins can $action."),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _showMicSeatsSheet(BuildContext context) {
+    final options = [9, 16, 20, 24, 25, 30];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.all(20),
+        decoration: const BoxDecoration(
+          color: Color(0xFF130F26),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              "Mic Seats Layout",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              "Choose how many mic seats appear in your room:",
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: options.map((count) {
+                return GestureDetector(
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await FirebaseFirestore.instance
+                        .collection('rooms')
+                        .doc(roomId)
+                        .set({'totalSeats': count}, SetOptions(merge: true));
+                    await _sendSystemChat(
+                        "$userName changed room layout to $count Mic Seats.");
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text("Mic seats updated to $count.")),
+                      );
+                    }
+                  },
+                  child: Container(
+                    width: 90,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFFFD700).withOpacity(0.6),
+                      ),
+                    ),
+                    child: Center(
+                      child: Text(
+                        "$count Seats",
+                        style: const TextStyle(
+                          color: Color(0xFFFFD700),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _sendSystemChat(String text) async {
     await FirebaseFirestore.instance
         .collection('rooms')
@@ -1856,15 +1956,18 @@ class RoomToolsSheet extends StatelessWidget {
                 ),
                 _buildToolItem(
                   icon: Icons.music_note_outlined,
-                  label: "music",
+                  label: "Music",
                   iconColor: musicData?['isPlaying'] == true
                       ? const Color(0xFF1ED7B5)
                       : Colors.white,
                   onTap: () {
                     Navigator.pop(context);
-                    if (parentContext.mounted) {
-                      _showMusicSheet(parentContext);
+                    if (!parentContext.mounted) return;
+                    if (!_canManageRoom) {
+                      _showDenied(parentContext, "control room music");
+                      return;
                     }
+                    _showMusicSheet(parentContext);
                   },
                 ),
                 _buildToolItem(
@@ -1873,17 +1976,20 @@ class RoomToolsSheet extends StatelessWidget {
                   iconColor: Colors.white,
                   onTap: () {
                     Navigator.pop(context);
-                    if (parentContext.mounted) {
-                      Navigator.push(
-                        parentContext,
-                        MaterialPageRoute(
-                          builder: (ctx) => RoomSettingsScreen(
-                            roomId: roomId,
-                            currentRoomTitle: roomTitle,
-                          ),
-                        ),
-                      );
+                    if (!parentContext.mounted) return;
+                    if (!_canManageRoom) {
+                      _showDenied(parentContext, "change room settings");
+                      return;
                     }
+                    Navigator.push(
+                      parentContext,
+                      MaterialPageRoute(
+                        builder: (ctx) => RoomSettingsScreen(
+                          roomId: roomId,
+                          currentRoomTitle: roomTitle,
+                        ),
+                      ),
+                    );
                   },
                 ),
                 _buildToolItem(
@@ -1991,6 +2097,11 @@ class RoomToolsSheet extends StatelessWidget {
                   iconColor: const Color(0xFFA855F7),
                   onTap: () async {
                     Navigator.pop(context);
+                    if (!parentContext.mounted) return;
+                    if (!_canManageRoom) {
+                      _showDenied(parentContext, "change effect settings");
+                      return;
+                    }
                     final roomRef = FirebaseFirestore.instance
                         .collection('rooms')
                         .doc(roomId);
@@ -2009,6 +2120,20 @@ class RoomToolsSheet extends StatelessWidget {
                         ),
                       );
                     }
+                  },
+                ),
+                _buildToolItem(
+                  icon: Icons.grid_view_rounded,
+                  label: "Mic Seats",
+                  iconColor: const Color(0xFFFFD700),
+                  onTap: () {
+                    Navigator.pop(context);
+                    if (!parentContext.mounted) return;
+                    if (!_canManageRoom) {
+                      _showDenied(parentContext, "change mic seats");
+                      return;
+                    }
+                    _showMicSeatsSheet(parentContext);
                   },
                 ),
                 _buildToolItem(
