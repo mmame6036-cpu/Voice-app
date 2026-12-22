@@ -11,8 +11,8 @@ body{background:#F5EFEB;color:#1A1A1A;padding-bottom:44px}
 .top h1{font-size:17px;color:#D49B42}
 .b{padding:6px 10px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0;white-space:nowrap}
 .b:active{transform:scale(0.95);opacity:0.85}
-.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}.tl{background:#0F766E;color:#fff}
-.wrap{max-width:1180px;margin:16px auto;padding:0 12px}
+.g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}.tl{background:#0F766E;color:#fff}.or{background:#EA580C;color:#fff}
+.wrap{max-width:1260px;margin:16px auto;padding:0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
 .stat{background:#fff;padding:12px;border-radius:12px;border:1px solid #E2D6C5}
 .stat small{color:#6B5B4D;font-size:11.5px}
@@ -23,7 +23,7 @@ body{background:#F5EFEB;color:#1A1A1A;padding-bottom:44px}
 .card{background:#fff;border-radius:14px;border:1px solid #E2D6C5;padding:14px;margin-bottom:14px;overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EFE6DE;vertical-align:top}
-th{color:#5D4037;font-size:11.5px}
+th{color:#5D4037;font-size:11.5px;white-space:nowrap}
 .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .row input,.row select{padding:8px 10px;border-radius:8px;border:1px solid #DDD4C2;font-size:12.5px;flex:1;min-width:120px}
 .badge{display:inline-block;padding:2px 6px;border-radius:6px;font-size:10px;font-weight:bold;margin-left:4px}
@@ -36,6 +36,7 @@ th{color:#5D4037;font-size:11.5px}
 .modal-bg.open{display:flex}
 .modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
 .modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
+.val-box{font-weight:bold;margin-bottom:3px;display:block}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1A1A1A;color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:bold;z-index:200;opacity:0;pointer-events:none;transition:opacity 0.2s}
 #toast.show{opacity:0.95}
 </style>
@@ -98,7 +99,7 @@ th{color:#5D4037;font-size:11.5px}
   <!-- 3. USERS & LEVELS -->
   <div id="p-usr" style="display:none">
     <div class="card">
-      <b>Users, Host Levels &amp; Agent Levels</b>
+      <b>Users, Host Center (Still Need), Task Center (Daily Task), Agent Level &amp; Commission</b>
       <div class="row">
         <input id="qUsr" placeholder="Search Numeric ID or Name..."/>
         <select id="fUsr">
@@ -115,11 +116,11 @@ th{color:#5D4037;font-size:11.5px}
             <th>ID</th>
             <th>Coins</th>
             <th>Pts</th>
-            <th>Host Lv</th>
-            <th>Agent Lv</th>
-            <th>Face</th>
-            <th>Status</th>
-            <th>Level &amp; Account Controls</th>
+            <th>Host Lv / Still Need</th>
+            <th>Daily Task</th>
+            <th>Agent Lv / Comm</th>
+            <th>Face / Status</th>
+            <th>Controls</th>
           </tr>
         </thead>
         <tbody id="tb4"></tbody>
@@ -157,7 +158,7 @@ th{color:#5D4037;font-size:11.5px}
     <div class="card">
       <b>Active Host Centers / Agencies</b>
       <table>
-        <thead><tr><th>ID</th><th>Name</th><th>Owner</th><th>Hosts</th><th>Center Lv</th><th>Withdrawn</th><th>Action</th></tr></thead>
+        <thead><tr><th>ID</th><th>Name</th><th>Owner</th><th>Hosts</th><th>Center Lv</th><th>Comm / Points</th><th>Withdrawn</th><th>Action</th></tr></thead>
         <tbody id="tb5"></tbody>
       </table>
     </div>
@@ -249,11 +250,23 @@ document.addEventListener("click",function(e){
   if(fn==="act")act(a1,a2,a3);
   else if(fn==="wdr")wdr(a1,a2);
   else if(fn==="addC")addC(a1);
+  else if(fn==="zeroC")setUserField(a1,"coins",0,"Coins");
+  else if(fn==="addP")addP(a1);
+  else if(fn==="zeroP")setUserField(a1,"points",0,"Points");
+  else if(fn==="editSN")promptUserField(a1,"stillNeed","Still Need");
+  else if(fn==="zeroSN")setUserField(a1,"stillNeed",0,"Still Need");
+  else if(fn==="editDT")promptUserField(a1,"dailyTask","Daily Task (dailyGiftSent)");
+  else if(fn==="zeroDT")setUserField(a1,"dailyTask",0,"Daily Task");
+  else if(fn==="editComm")promptUserField(a1,"commission","Agent Commission Points");
+  else if(fn==="zeroComm")setUserField(a1,"commission",0,"Agent Commission");
+  else if(fn==="resetUsr")resetSingleUser(a1,a2);
   else if(fn==="face")fastToggleUser(a1,"face");
   else if(fn==="ban")fastToggleUser(a1,"ban");
   else if(fn==="hLv")fastHostLevel(a1,nv(a3));
   else if(fn==="aLv")fastAgentLevel(a1,nv(a3));
   else if(fn==="cLv")fastCenterLevel(a1,nv(a3));
+  else if(fn==="editAgnComm")editAgencyComm(a1,a2);
+  else if(fn==="zeroAgnComm")resetAgencyZero(a1,a2);
   else if(fn==="makeAgn")makeUsrAgn(a1,a2,a3);
   else if(fn==="remUsrAgn")remUsrAgn(a1,a2,a3);
   else if(fn==="delUsr")delUsr(a1,a2);
@@ -263,7 +276,6 @@ document.addEventListener("click",function(e){
   else if(fn==="delAgn")delAgn(a1);
 });
 
-// INSTANT (OPTIMISTIC) UI UPDATE FUNCTIONS
 function findUser(uid){
   for(var i=0;i<(DATA.users||[]).length;i++){
     if(sv(DATA.users[i].uid,"")===uid) return DATA.users[i];
@@ -283,7 +295,7 @@ function fastHostLevel(uid,delta){
   if(!u)return;
   var cur=Math.max(1,nv(u.hostLevel||1));
   var next=Math.max(1,cur+delta);
-  if(next===cur){showToast("Already Lv.1 (500/hr)");return;}
+  if(next===cur){showToast("Already Lv.1");return;}
   u.hostLevel=next;
   if(next>1) u.isHost=true;
   drawUsers();
@@ -320,7 +332,7 @@ function fastCenterLevel(aid,delta){
   if(!ag)return;
   var cur=Math.max(1,nv(ag.centerLevel||ag.level||1));
   var next=Math.max(1,cur+delta);
-  if(next===cur){showToast("Already Lv.1 (500/hr)");return;}
+  if(next===cur){showToast("Already Lv.1");return;}
   ag.centerLevel=next;
   ag.level=next;
   drawAgencies();
@@ -344,6 +356,132 @@ function fastToggleUser(uid,type){
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify(payload)
   }).catch(function(){showToast("Save error!");loadAll();});
+}
+
+// Generic single-user field updater (Coins, Points, Still Need, Daily Task, Commission)
+async function setUserField(uid,field,val,label){
+  var u=findUser(uid);
+  if(!u)return;
+  var payload={uid:uid};
+  if(field==="coins"){u.coins=val;payload.setCoins=val;payload.coins=val;}
+  else if(field==="points"){u.points=val;payload.setPoints=val;payload.points=val;}
+  else if(field==="stillNeed"){u.stillNeed=val;payload.stillNeed=val;}
+  else if(field==="dailyTask"){u.dailyGiftSent=val;u.dailyTaskProgress=val;payload.dailyGiftSent=val;payload.dailyTaskProgress=val;}
+  else if(field==="commission"){u.agencyCommissionPoints=val;payload.agencyCommissionPoints=val;payload.commission=val;}
+  drawUsers();
+  showToast(label+" -> "+val);
+  try{
+    await fetch("/api/admin/user-control",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(payload)
+    });
+  }catch(e){showToast("Save error!");loadAll();}
+}
+
+function promptUserField(uid,field,label){
+  var u=findUser(uid);
+  if(!u)return;
+  var cur=0;
+  if(field==="stillNeed") cur=nv(u.stillNeed);
+  else if(field==="dailyTask") cur=nv(u.dailyTaskProgress||u.dailyGiftSent);
+  else if(field==="commission") cur=nv(u.agencyCommissionPoints||u.commission);
+  var raw=prompt("Set "+label+" for "+sv(u.name,"User")+" (current: "+cur+"): ",String(cur));
+  if(raw===null)return;
+  var num=parseInt(raw.trim(),10);
+  if(isNaN(num)||num<0)return alert("Enter a valid number (>= 0)");
+  setUserField(uid,field,num,label);
+}
+
+async function addC(uid){
+  var n=parseInt(sv(prompt("Coins (+ or -):"),"0"),10);
+  if(!n)return;
+  var u=findUser(uid);
+  if(u){u.coins=Math.max(0,nv(u.coins)+n);drawUsers();}
+  await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid,addCoins:n})});
+  showToast("Coins updated");
+}
+
+async function addP(uid){
+  var n=parseInt(sv(prompt("Points (+ or -):"),"0"),10);
+  if(!n)return;
+  var u=findUser(uid);
+  if(u){u.points=Math.max(0,nv(u.points)+n);drawUsers();}
+  await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid,addPoints:n,points:u?u.points:0})});
+  showToast("Points updated");
+}
+
+// Reset ALL stats for ONE user to zero
+async function resetSingleUser(uid,nm){
+  if(!confirm("Reset Coins, Points, Still Need, Daily Task, Agent Level & Commission for "+nm+" to 0?"))return;
+  var u=findUser(uid);
+  if(u){
+    u.coins=0;u.points=0;u.stillNeed=0;
+    u.dailyGiftSent=0;u.dailyTaskProgress=0;
+    u.agentLevel=0;u.sellerLevelNum=0;u.isAgent=false;u.isCoinSeller=false;u.sellerLevel="None";
+    u.agencyCommissionPoints=0;u.combinedAgencyPoints=0;
+    drawUsers();
+  }
+  await fetch("/api/admin/user-control",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      uid:uid,
+      coins:0,setCoins:0,
+      points:0,setPoints:0,
+      stillNeed:0,
+      dailyGiftSent:0,dailyTaskProgress:0,
+      agentLevel:0,
+      agencyCommissionPoints:0,combinedAgencyPoints:0,
+      resetAll:true
+    })
+  });
+  showToast(nm+" reset to 0!");
+}
+
+async function editAgencyComm(aid,anm){
+  var ag=findAgency(aid);
+  if(!ag)return;
+  var cur=nv(ag.bonusCommissionPoints||ag.combinedAgencyPoints||0);
+  var raw=prompt("Set Commission / Agency Points for "+anm+" (ID: "+aid+"): ",String(cur));
+  if(raw===null)return;
+  var num=parseInt(raw.trim(),10);
+  if(isNaN(num)||num<0)return alert("Enter valid number (>= 0)");
+  ag.bonusCommissionPoints=num;
+  ag.combinedAgencyPoints=num;
+  drawAgencies();
+  await fetch("/api/admin/update-agency",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({agencyId:aid,bonusCommissionPoints:num,combinedAgencyPoints:num})
+  });
+  showToast("Agency comm -> "+num);
+}
+
+async function resetAgencyZero(aid,anm){
+  if(!confirm("Reset Commission, Points & Withdrawn for agency "+anm+" ("+aid+") to 0?"))return;
+  var ag=findAgency(aid);
+  if(ag){
+    ag.bonusCommissionPoints=0;
+    ag.combinedAgencyPoints=0;
+    ag.totalHostPoints=0;
+    ag.withdrawnCommissionPoints=0;
+    ag.creditedToUserPoints=0;
+    drawAgencies();
+  }
+  await fetch("/api/admin/update-agency",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      agencyId:aid,
+      bonusCommissionPoints:0,
+      combinedAgencyPoints:0,
+      totalHostPoints:0,
+      withdrawnCommissionPoints:0,
+      creditedToUserPoints:0
+    })
+  });
+  showToast("Agency "+aid+" reset to 0");
 }
 
 async function loadAll(){
@@ -422,6 +560,9 @@ function drawUsers(){
     var nm=esc(sv(u.name,"User"));
     var hLv=Math.max(1,nv(u.hostLevel||1));
     var aLv=Math.max(0,nv(u.agentLevel||0));
+    var sn=nv(u.stillNeed);
+    var dt=nv(u.dailyTaskProgress||u.dailyGiftSent);
+    var comm=nv(u.agencyCommissionPoints||u.commission);
     var fc=u.isFaceVerified?"Yes":"No";
     var st=u.isBanned?"BANNED":"ACTIVE";
     var bn=u.isBanned?"Unban":"Ban";
@@ -429,23 +570,33 @@ function drawUsers(){
     if(u.isHost||hLv>1) badges+='<span class="badge b-host">HOST</span>';
     if(u.isAgent||aLv>0) badges+='<span class="badge b-agent">'+esc(sv(u.sellerLevel,"AGENT"))+'</span>';
     var agBtn=(u.isAgent)
-      ?' <button class="b r" data-fn="remUsrAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">Remove Agent</button>'
+      ?' <button class="b r" data-fn="remUsrAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">-Agent</button>'
       :' <button class="b bl" data-fn="makeAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">+Agent</button>';
     return "<tr>"
       +"<td>"+nm+badges+"</td>"
       +"<td>"+esc(sv(u.numericId,"-"))+"</td>"
-      +"<td>"+nv(u.coins)+"</td>"
-      +"<td>"+nv(u.points)+"</td>"
-      +"<td><b>Lv."+hLv+"</b></td>"
-      +"<td><b>Lv."+aLv+"</b></td>"
-      +"<td>"+fc+"</td>"
-      +"<td>"+st+"</td>"
+      +"<td><span class='val-box'>"+nv(u.coins)+"</span>"
+        +'<button class="b y" data-fn="addC" data-a1="'+uid+'">±</button>'
+        +'<button class="b d" data-fn="zeroC" data-a1="'+uid+'">0</button></td>'
+      +"<td><span class='val-box'>"+nv(u.points)+"</span>"
+        +'<button class="b y" data-fn="addP" data-a1="'+uid+'">±</button>'
+        +'<button class="b d" data-fn="zeroP" data-a1="'+uid+'">0</button></td>'
+      +"<td><span class='val-box'>Lv."+hLv+" | SN: "+sn+"</span>"
+        +'<button class="b y" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="1">Lv+</button>'
+        +'<button class="b d" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="-1">Lv-</button>'
+        +'<button class="b or" data-fn="editSN" data-a1="'+uid+'">SN</button>'
+        +'<button class="b d" data-fn="zeroSN" data-a1="'+uid+'">0</button></td>'
+      +"<td><span class='val-box'>"+dt+"</span>"
+        +'<button class="b tl" data-fn="editDT" data-a1="'+uid+'">Edit</button>'
+        +'<button class="b d" data-fn="zeroDT" data-a1="'+uid+'">0</button></td>'
+      +"<td><span class='val-box'>Lv."+aLv+" | C: "+comm+"</span>"
+        +'<button class="b tl" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="1">Lv+</button>'
+        +'<button class="b d" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="-1">Lv-</button>'
+        +'<button class="b pu" data-fn="editComm" data-a1="'+uid+'">Comm</button>'
+        +'<button class="b d" data-fn="zeroComm" data-a1="'+uid+'">0</button></td>'
+      +"<td>"+fc+" / <b>"+st+"</b></td>"
       +"<td>"
-        +'<button class="b y" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="1">Host Lv+</button>'
-        +'<button class="b d" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="-1">Host Lv-</button>'
-        +'<button class="b tl" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="1">Agent Lv+</button>'
-        +'<button class="b d" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="-1">Agent Lv-</button>'
-        +'<button class="b y" data-fn="addC" data-a1="'+uid+'">+Coins</button>'
+        +'<button class="b r" data-fn="resetUsr" data-a1="'+uid+'" data-a2="'+nm+'">Reset 0</button>'
         +'<button class="b d" data-fn="face" data-a1="'+uid+'">Face</button>'
         +'<button class="b r" data-fn="ban" data-a1="'+uid+'">'+bn+"</button>"
         +agBtn
@@ -478,18 +629,22 @@ function drawAgencies(){
     var anm=esc(sv(a.name,"Agency"));
     var curOwn=esc(sv(a.ownerNumericId,"-"));
     var cLv=Math.max(1,nv(a.centerLevel||a.level||1));
+    var comm=nv(a.bonusCommissionPoints||a.combinedAgencyPoints||0);
     return "<tr>"
       +"<td><b>"+aid+"</b></td>"
       +"<td>"+anm+'<span class="badge b-center">Lv.'+cLv+"</span></td>"
       +"<td>"+curOwn+"</td>"
       +"<td>"+nv(a.totalHosts)+"</td>"
       +"<td><b>Lv."+cLv+"</b></td>"
+      +"<td><b>"+comm+"</b></td>"
       +"<td>"+nv(a.withdrawnCommissionPoints)+"</td>"
       +"<td>"
-        +'<button class="b pu" data-fn="cLv" data-a1="'+aid+'" data-a2="'+cLv+'" data-a3="1">Center Lv+</button> '
-        +'<button class="b d" data-fn="cLv" data-a1="'+aid+'" data-a2="'+cLv+'" data-a3="-1">Center Lv-</button> '
+        +'<button class="b pu" data-fn="cLv" data-a1="'+aid+'" data-a2="'+cLv+'" data-a3="1">Lv+</button> '
+        +'<button class="b d" data-fn="cLv" data-a1="'+aid+'" data-a2="'+cLv+'" data-a3="-1">Lv-</button> '
+        +'<button class="b tl" data-fn="editAgnComm" data-a1="'+aid+'" data-a2="'+anm+'">Comm</button> '
+        +'<button class="b or" data-fn="zeroAgnComm" data-a1="'+aid+'" data-a2="'+anm+'">Reset 0</button> '
         +'<button class="b bl" data-fn="xferAgn" data-a1="'+aid+'" data-a2="'+anm+'" data-a3="'+curOwn+'">Transfer</button> '
-        +'<button class="b y" data-fn="remAgn" data-a1="'+aid+'" data-a2="'+anm+'">Remove Agent</button> '
+        +'<button class="b y" data-fn="remAgn" data-a1="'+aid+'" data-a2="'+anm+'">Remove</button> '
         +'<button class="b r" data-fn="delAgn" data-a1="'+aid+'">Delete</button>'
       +"</td></tr>";
   }).join("");
@@ -520,7 +675,6 @@ function drawActivities(){
 
 async function act(u,ref,a){if(!confirm(a+" "+ref+"?"))return;await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderRef:ref,action:a})});loadAll();}
 async function wdr(id,a){if(!confirm(a+" withdrawal?"))return;await fetch("/api/admin/withdrawal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:id,action:a})});loadAll();}
-async function addC(uid){var n=parseInt(sv(prompt("Coins (+ or -):"),"0"),10);if(!n)return;var u=findUser(uid);if(u){u.coins=nv(u.coins)+n;drawUsers();}await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid,addCoins:n})});showToast("Coins updated");}
 
 async function mkAgn(){
   var id=g("aId").value.trim(),nm=g("aName").value.trim(),ow=g("aOwn").value.trim(),lv=Math.max(1,nv(g("aLv").value||1));
