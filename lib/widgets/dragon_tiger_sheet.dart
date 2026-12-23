@@ -46,18 +46,10 @@ class DragonTigerSheet extends StatefulWidget {
   State<DragonTigerSheet> createState() => _DragonTigerSheetState();
 }
 
-class _DragonTigerSheetState extends State<DragonTigerSheet>
-    with TickerProviderStateMixin {
-  // Espresso & Gold NILE Live palette matching the design mockup
-  static const Color kBgDark = Color(0xFF140D0A);
-  static const Color kHeaderBg = Color(0xFF1C130F);
-  static const Color kBottomBarBg = Color(0xFF130D0A);
+class _DragonTigerSheetState extends State<DragonTigerSheet> {
   static const Color kGold = Color(0xFFD49B42);
   static const Color kGoldBright = Color(0xFFFFD700);
   static const Color kGoldLight = Color(0xFFFEF08A);
-  static const Color kDragonRed = Color(0xFFDC2626);
-  static const Color kTigerBlue = Color(0xFF2563EB);
-  static const Color kTieGreen = Color(0xFF16A34A);
 
   // 22s total cycle: 0-15s BETTING | 15-18s REVEALING | 18-22s SETTLEMENT
   static const int kBettingDurationMs = 15000;
@@ -78,7 +70,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   int _selectedChip = 100;
   final Random _rng = Random();
 
-  // Game clock and video start once the user taps PLAY or a wheel section
+  // Game only runs when the user taps
   bool _gameStarted = false;
 
   String _resolvedUid = "";
@@ -116,13 +108,14 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   String _pendingWinRoundId = "";
   String _lastSettledRound = "";
   String? _statusBanner;
+  String? _winToastText;
+  String? _flashSide;
+  Timer? _flashTimer;
+  Timer? _winToastTimer;
   bool _isSettlingMyBet = false;
 
   VideoPlayerController? _videoCtrl;
   bool _videoReady = false;
-
-  late final AnimationController _spinCtrl;
-  late final AnimationController _pulseCtrl;
 
   StreamSubscription? _roundDocSub;
   StreamSubscription? _userSub;
@@ -145,20 +138,10 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
   int get _effectiveMyDragon => _myBetDragon + _pendingDragon;
   int get _effectiveMyTie => _myBetTie + _pendingTie;
   int get _effectiveMyTiger => _myBetTiger + _pendingTiger;
-  int get _totalMyBetThisRound =>
-      _effectiveMyDragon + _effectiveMyTie + _effectiveMyTiger;
 
   @override
   void initState() {
     super.initState();
-    _spinCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1100),
-    );
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
     _initVideoAsset();
     _initPlayerIdentity();
   }
@@ -319,15 +302,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
       _subscribeToMyRoundBet(nextRoundId);
     }
 
-    if (calcPhase == "REVEALING") {
-      if (!_spinCtrl.isAnimating) {
-        _spinCtrl.repeat();
-      }
-    } else if (_spinCtrl.isAnimating) {
-      _spinCtrl.stop();
-      _spinCtrl.value = 0;
-    }
-
     if (mounted &&
         (roundChanged || calcPhase != _phase || calcRemSec != _remainingSec)) {
       setState(() {
@@ -400,10 +374,19 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
         if (paid && won > 0 && _lastSettledRound != roundId) {
           _lastSettledRound = roundId;
           _lastSettledWin = won;
-          _playWinSound();
+          _showWinToast(won);
         }
       });
     });
+  }
+
+  void _showWinToast(int won) {
+    _winToastText = "+${_formatNumExact(won)}";
+    _winToastTimer?.cancel();
+    _winToastTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _winToastText = null);
+    });
+    _playWinSound();
   }
 
   void _startMasterClock() {
@@ -423,7 +406,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     final bool hasPlacedBet =
         _myBetDragon > 0 || _myBetTie > 0 || _myBetTiger > 0 || hasPending;
 
-    // Wait for first bet snapshot before deciding round has no bet
     if (!_betSnapLoaded && !hasPending) return;
     if (!hasPlacedBet) {
       _lastSettledRound = roundId;
@@ -485,8 +467,8 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
           _lastSettledWin = creditedWin;
           _pendingWinCredit = creditedWin;
           _pendingWinRoundId = roundId;
+          _showWinToast(creditedWin);
         });
-        _playWinSound();
       }
     } catch (_) {
     } finally {
@@ -510,6 +492,14 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     setState(() => _statusBanner = text);
     _bannerTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _statusBanner = null);
+    });
+  }
+
+  void _triggerTapFlash(String side) {
+    _flashTimer?.cancel();
+    setState(() => _flashSide = side);
+    _flashTimer = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _flashSide = null);
     });
   }
 
@@ -538,6 +528,7 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
 
     final String targetRound = _roundId;
     HapticFeedback.lightImpact();
+    _triggerTapFlash(side);
 
     _betSeq += 1;
     final String txKey =
@@ -639,33 +630,6 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     });
   }
 
-  /// Exact 120-degree sector hit-testing matching the 3-section wheel:
-  /// - Top green arc  (TIE):    -150 deg .. -30 deg
-  /// - Right blue arc (TIGER):   -30 deg ..  90 deg
-  /// - Left red arc   (DRAGON):   90 deg .. 180 deg & -180 deg .. -150 deg
-  void _handleWheelTap(TapUpDetails details, double wheelSize) {
-    final Offset center = Offset(wheelSize / 2, wheelSize / 2);
-    final Offset delta = details.localPosition - center;
-    final double dist = delta.distance;
-    final double outerR = wheelSize / 2;
-
-    if (dist > outerR) return;
-    if (!_gameStarted) {
-      _startGameOnTap();
-      return;
-    }
-    if (dist < outerR * 0.24) return;
-
-    final double angleDeg = atan2(delta.dy, delta.dx) * (180.0 / pi);
-    if (angleDeg >= -150.0 && angleDeg < -30.0) {
-      _placeBet("tie");
-    } else if (angleDeg >= -30.0 && angleDeg < 90.0) {
-      _placeBet("tiger");
-    } else {
-      _placeBet("dragon");
-    }
-  }
-
   @override
   void dispose() {
     _roundDocSub?.cancel();
@@ -673,8 +637,8 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     _myBetSub?.cancel();
     _clockTimer?.cancel();
     _bannerTimer?.cancel();
-    _spinCtrl.dispose();
-    _pulseCtrl.dispose();
+    _winToastTimer?.cancel();
+    _flashTimer?.cancel();
     _winAudioPlayer?.dispose();
     _videoCtrl?.dispose();
     super.dispose();
@@ -691,824 +655,436 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
     return buf.toString();
   }
 
-  String _formatPot(int n) {
-    if (n >= 1000000) {
-      final m = n / 1000000.0;
-      return "${m == m.roundToDouble() ? m.toInt() : m.toStringAsFixed(1)}M";
-    }
+  String _formatNum(int n) {
     if (n >= 1000) {
-      final k = n / 1000.0;
-      return "${k == k.roundToDouble() ? k.toInt() : k.toStringAsFixed(1)}K";
+      if (n % 1000 == 0) return "${n ~/ 1000}K";
+      return "${(n / 1000).toStringAsFixed(1)}K";
     }
     return "$n";
   }
 
-  String _formatChipLabel(int val) {
-    if (val >= 1000) {
-      if (val % 1000 == 0) return "${val ~/ 1000}K";
-      return "${(val / 1000).toStringAsFixed(1)}K";
-    }
-    return "$val";
-  }
-
   Color _chipColor(int val) {
     if (val >= 10000) return const Color(0xFF7C3AED);
-    if (val >= 5000) return const Color(0xFF0891B2);
-    if (val >= 2000) return const Color(0xFF059669);
-    if (val >= 1000) return const Color(0xFF2563EB);
-    if (val >= 500) return const Color(0xFFD97706);
-    return const Color(0xFF16A34A);
+    if (val >= 5000) return const Color(0xFF06B6D4);
+    if (val >= 2000) return const Color(0xFF10B981);
+    if (val >= 1000) return const Color(0xFF3B82F6);
+    if (val >= 500) return const Color(0xFFF59E0B);
+    return const Color(0xFF22C55E);
   }
 
-  Color _winnerAccentColor(String? side) {
-    if (side == 'dragon') return kDragonRed;
-    if (side == 'tiger') return kTigerBlue;
-    if (side == 'tie') return kTieGreen;
-    return kGoldBright;
-  }
-
-  String _winnerTitle(String? side) {
-    if (side == 'dragon') return "DRAGON";
-    if (side == 'tiger') return "TIGER";
-    if (side == 'tie') return "TIE";
-    return "-";
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final Size screenSize = MediaQuery.of(context).size;
-    final double sheetH = (screenSize.height * 0.56)
-        .clamp(390.0, max(410.0, screenSize.width * 1.18));
-
-    final bool isSettlement = _phase == "SETTLEMENT" && _winner != null;
-    final bool isRevealing = _phase == "REVEALING";
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        width: double.infinity,
-        height: sheetH,
-        decoration: BoxDecoration(
-          color: kBgDark,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          border: Border(
-            top: BorderSide(color: kGold.withOpacity(0.55), width: 1.4),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.75),
-              blurRadius: 24,
-              offset: const Offset(0, -6),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          child: Column(
-            children: [
-              // 1. HEADER BAR ("Dragon vs Tiger" + Close X)
-              _buildHeader(),
-
-              // 2. PHASE & TIMER STRIP ("14s • BETTING" / "0s • SETTLEMENT")
-              _buildPhaseBar(),
-
-              // 3. MAIN ARENA (Red vs Blue Glow + Deragon.mp4 + 3-Section Golden Wheel)
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _buildSplitArenaBackground(),
-
-                    if (_videoReady &&
-                        _videoCtrl != null &&
-                        _videoCtrl!.value.isInitialized &&
-                        _videoCtrl!.value.size.width > 0 &&
-                        _videoCtrl!.value.size.height > 0)
-                      IgnorePointer(
-                        child: Opacity(
-                          opacity: isSettlement ? 0.25 : 0.42,
-                          child: FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: _videoCtrl!.value.size.width,
-                              height: _videoCtrl!.value.size.height,
-                              child: VideoPlayer(_videoCtrl!),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                    IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: Alignment.center,
-                            radius: 0.92,
-                            colors: [
-                              Colors.black
-                                  .withOpacity(isSettlement ? 0.58 : 0.20),
-                              Colors.black.withOpacity(0.55),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final double maxWheelByH = constraints.maxHeight - 52;
-                        final double maxWheelByW = constraints.maxWidth * 0.62;
-                        final double wheelSize =
-                            min(maxWheelByW, maxWheelByH).clamp(150.0, 255.0);
-
-                        return Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Spacer(),
-                            Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Opacity(
-                                  opacity: isSettlement ? 0.22 : 1.0,
-                                  child: _buildBettingWheel(
-                                    wheelSize,
-                                    isRevealing: isRevealing,
-                                    isSettlement: isSettlement,
-                                  ),
-                                ),
-
-                                if (!_gameStarted)
-                                  GestureDetector(
-                                    onTap: _startGameOnTap,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 22,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFFF59E0B),
-                                            Color(0xFFB45309),
-                                          ],
-                                        ),
-                                        borderRadius: BorderRadius.circular(28),
-                                        border: Border.all(
-                                          color: kGoldLight,
-                                          width: 1.8,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black.withOpacity(0.6),
-                                            blurRadius: 12,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.play_arrow_rounded,
-                                            color: Colors.white,
-                                            size: 20,
-                                          ),
-                                          SizedBox(width: 4),
-                                          Text(
-                                            "PLAY",
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w900,
-                                              letterSpacing: 0.8,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-
-                                if (isSettlement)
-                                  _buildSettlementCard(constraints.maxWidth),
-                              ],
-                            ),
-                            const Spacer(),
-
-                            if (isSettlement && _lastSettledWin > 0)
-                              _buildCreditedToast(_lastSettledWin)
-                            else
-                              _buildInstructionPill(),
-                            const SizedBox(height: 8),
-                          ],
-                        );
-                      },
-                    ),
-
-                    if (_statusBanner != null)
-                      Positioned(
-                        top: 8,
-                        left: 16,
-                        right: 16,
-                        child: Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFB91C1C).withOpacity(0.95),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: kGoldLight.withOpacity(0.5),
-                                width: 1,
-                              ),
-                            ),
-                            child: Text(
-                              _statusBanner!,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-
-              // 4. BOTTOM BAR: Balance + 6 Chips (100 - 10K) / Next Round Countdown
-              _buildBottomBar(isSettlement: isSettlement),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
+  Widget _buildMyBetBadge(int amount, Color accent) {
+    if (amount <= 0) return const SizedBox.shrink();
     return Container(
-      height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: kHeaderBg,
-        border: Border(
-          bottom: BorderSide(color: Colors.white.withOpacity(0.08), width: 1),
-        ),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          const Text(
-            "Dragon vs Tiger",
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.3,
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: InkWell(
-              onTap: () => Navigator.pop(context),
-              borderRadius: BorderRadius.circular(20),
-              child: const Padding(
-                padding: EdgeInsets.all(6),
-                child: Icon(Icons.close, color: Colors.white70, size: 20),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPhaseBar() {
-    final bool isBetting = _phase == "BETTING";
-    final bool isRevealing = _phase == "REVEALING";
-    final Color labelColor = isBetting
-        ? kGoldBright
-        : (isRevealing ? const Color(0xFFFB923C) : kGoldLight);
-    final String displaySec =
-        _phase == "SETTLEMENT" ? "0s" : "${_remainingSec}s";
-
-    return Container(
-      width: double.infinity,
-      color: kBgDark,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.timer_outlined, color: labelColor, size: 15),
-          const SizedBox(width: 5),
-          Text(
-            "$displaySec • $_phase",
-            style: TextStyle(
-              color: labelColor,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.7,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSplitArenaBackground() {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [
-                Color(0xFF4A100D),
-                Color(0xFF280D0B),
-                Color(0xFF0E1B30),
-                Color(0xFF0D2E5E),
-              ],
-              stops: [0.0, 0.44, 0.56, 1.0],
-            ),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            width: 150,
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(-0.85, 0.0),
-                radius: 1.05,
-                colors: [
-                  const Color(0xFFEA580C).withOpacity(0.50),
-                  const Color(0xFFDC2626).withOpacity(0.25),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            width: 150,
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0.85, 0.0),
-                radius: 1.05,
-                colors: [
-                  const Color(0xFF38BDF8).withOpacity(0.42),
-                  const Color(0xFF2563EB).withOpacity(0.28),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBettingWheel(
-    double size, {
-    required bool isRevealing,
-    required bool isSettlement,
-  }) {
-    final double labelW = size * 0.36;
-    final double labelH = size * 0.22;
-
-    return GestureDetector(
-      onTapUp: (details) => _handleWheelTap(details, size),
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_spinCtrl, _pulseCtrl]),
-        builder: (context, _) {
-          final double spinAngle =
-              isRevealing ? _spinCtrl.value * 2.0 * pi : 0.0;
-          final double pulseValue = _pulseCtrl.value;
-
-          return SizedBox(
-            width: size,
-            height: size,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                CustomPaint(
-                  size: Size(size, size),
-                  painter: _DragonTigerWheelPainter(
-                    highlightSide:
-                        (isRevealing || isSettlement) ? _winner : null,
-                    pulse: pulseValue,
-                    spinAngle: spinAngle,
-                    isRevealing: isRevealing,
-                  ),
-                ),
-
-                // TOP SLICE LABEL: TIE (22x) centered at (0.50, 0.20)
-                Positioned(
-                  left: (size * 0.50) - (labelW / 2),
-                  top: (size * 0.20) - (labelH / 2),
-                  width: labelW,
-                  height: labelH,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: _WheelSliceLabel(
-                        title: "TIE (22x)",
-                        pot: "POT: ${_formatPot(_potTie)}",
-                        me: "ME: ${_formatNumExact(_effectiveMyTie)}",
-                      ),
-                    ),
-                  ),
-                ),
-
-                // BOTTOM-LEFT SLICE LABEL: DRAGON (2x) centered at (0.24, 0.64)
-                Positioned(
-                  left: (size * 0.24) - (labelW / 2),
-                  top: (size * 0.64) - (labelH / 2),
-                  width: labelW,
-                  height: labelH,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: _WheelSliceLabel(
-                        title: "DRAGON (2x)",
-                        pot: "POT: ${_formatPot(_potDragon)}",
-                        me: "ME: ${_formatNumExact(_effectiveMyDragon)}",
-                      ),
-                    ),
-                  ),
-                ),
-
-                // BOTTOM-RIGHT SLICE LABEL: TIGER (2x) centered at (0.76, 0.64)
-                Positioned(
-                  left: (size * 0.76) - (labelW / 2),
-                  top: (size * 0.64) - (labelH / 2),
-                  width: labelW,
-                  height: labelH,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: _WheelSliceLabel(
-                        title: "TIGER (2x)",
-                        pot: "POT: ${_formatPot(_potTiger)}",
-                        me: "ME: ${_formatNumExact(_effectiveMyTiger)}",
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Center ornate golden medallion
-                IgnorePointer(
-                  child: Container(
-                    width: size * 0.27,
-                    height: size * 0.27,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const RadialGradient(
-                        colors: [
-                          Color(0xFF4A2E14),
-                          Color(0xFF26160B),
-                        ],
-                      ),
-                      border: Border.all(
-                        color: kGoldBright,
-                        width: 3.0,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.75),
-                          blurRadius: 10,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                    child: CustomPaint(
-                      painter: _CenterEmblemPainter(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildSettlementCard(double maxWidth) {
-    final String sideText = _winnerTitle(_winner);
-    final Color accent = _winnerAccentColor(_winner);
-    final int myBet = _totalMyBetThisRound;
-    final int wonAmt = _lastSettledWin;
-    final double cardW = min(maxWidth * 0.80, 290.0);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: cardW,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                const Color(0xFFB45309).withOpacity(0.95),
-                accent.withOpacity(0.92),
-                const Color(0xFFB45309).withOpacity(0.95),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kGoldLight, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: accent.withOpacity(0.55),
-                blurRadius: 16,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.auto_awesome, color: kGoldLight, size: 17),
-              const SizedBox(width: 6),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    "$sideText WINS!",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.0,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black54,
-                          blurRadius: 4,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.auto_awesome, color: kGoldLight, size: 17),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          width: cardW * 0.90,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1F1610).withOpacity(0.92),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kGold.withOpacity(0.85), width: 1.3),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.65),
-                blurRadius: 14,
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Text(
-                "Winning Side: $sideText",
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                "Your Bet: ${_formatNumExact(myBet)}",
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    wonAmt > 0
-                        ? "Won: +${_formatNumExact(wonAmt)} Coins"
-                        : (myBet > 0 ? "Won: 0 Coins" : "Round Finished"),
-                    style: TextStyle(
-                      color: wonAmt > 0 ? kGoldLight : Colors.white70,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  if (wonAmt > 0) ...[
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.monetization_on,
-                      color: kGoldBright,
-                      size: 15,
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCreditedToast(int wonAmt) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xFF14532D).withOpacity(0.92),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kGoldBright, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: kTieGreen.withOpacity(0.45),
-            blurRadius: 10,
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.auto_awesome, color: kGoldLight, size: 13),
-          const SizedBox(width: 5),
-          Text(
-            "+${_formatNumExact(wonAmt)} Coins credited!",
-            style: const TextStyle(
-              color: kGoldLight,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(width: 5),
-          const Icon(Icons.auto_awesome, color: kGoldLight, size: 13),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInstructionPill() {
-    final String text;
-    if (!_gameStarted) {
-      text = "Tap PLAY to join the live round";
-    } else if (_phase == "REVEALING") {
-      text = "Revealing winner...";
-    } else {
-      text =
-          "Tap a section to place bet • ${_formatChipLabel(_selectedChip)} Chip Selected";
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.68),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kGold.withOpacity(0.45), width: 1),
+        color: Colors.black.withOpacity(0.72),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: accent, width: 1.0),
       ),
       child: Text(
-        text,
+        "ME: ${_formatNum(amount)}",
         style: const TextStyle(
-          color: Color(0xFFF3E8DC),
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
+          color: kGoldLight,
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
         ),
       ),
     );
   }
 
-  Widget _buildBottomBar({required bool isSettlement}) {
+  Widget _buildPotChip(int pot) {
+    if (pot <= 0) return const SizedBox.shrink();
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: kBottomBarBg,
-        border: Border(
-          top: BorderSide(color: Colors.white.withOpacity(0.08), width: 1),
+        color: Colors.black.withOpacity(0.55),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        _formatNum(pot),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 9,
+          fontWeight: FontWeight.w700,
         ),
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.45),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: kGold.withOpacity(0.35), width: 1),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MediaQueryData mq = MediaQuery.of(context);
+    final double screenW = mq.size.width;
+    final double screenH = mq.size.height;
+    final double bottomSafe = mq.viewPadding.bottom;
+
+    // Compact square-ish box kept well above Android navigation buttons
+    final double boxMaxW = min(screenW * 0.90, 390.0);
+    final double videoAreaMaxH = min(screenH * 0.44, 340.0);
+    final double videoAR =
+        (_videoReady && _videoCtrl != null && _videoCtrl!.value.size.height > 0)
+            ? _videoCtrl!.value.aspectRatio.clamp(0.75, 1.45).toDouble()
+            : 1.0;
+
+    // Keep box width tightly matched to the video so nothing crops or stretches
+    final double contentW = min(boxMaxW, videoAreaMaxH * videoAR);
+    final double videoH = contentW / videoAR;
+
+    final bool isSettlement = _phase == "SETTLEMENT" && _winner != null;
+    final bool tieWin = isSettlement && _winner == 'tie';
+    final bool dragonWin = isSettlement && _winner == 'dragon';
+    final bool tigerWin = isSettlement && _winner == 'tiger';
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(8, 0, 8, bottomSafe + 10),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          width: contentW,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0E0B08),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: kGold.withOpacity(0.85),
+              width: 1.2,
             ),
-            child: Row(
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.7),
+                blurRadius: 14,
+                offset: const Offset(0, -2),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.monetization_on,
-                  color: kGoldBright,
-                  size: 16,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  _formatNumExact(_effectiveCoins),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (isSettlement)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(
-                "Next round in ${_remainingSec}s...",
-                style: const TextStyle(
-                  color: Color(0xFFD6C7B9),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: _chips.map((val) {
-                    final bool sel = _selectedChip == val;
-                    final Color baseColor = _chipColor(val);
-                    return GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _selectedChip = val);
-                      },
-                      child: Opacity(
-                        opacity: isSettlement ? 0.35 : 1.0,
-                        child: AnimatedScale(
-                          scale: sel && !isSettlement ? 1.08 : 1.0,
-                          duration: const Duration(milliseconds: 140),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: RadialGradient(
-                                colors: [
-                                  Color.lerp(baseColor, Colors.white, 0.20)!,
-                                  baseColor,
-                                  Color.lerp(baseColor, Colors.black, 0.28)!,
-                                ],
-                              ),
-                              border: Border.all(
-                                color: sel ? kGoldLight : Colors.white70,
-                                width: sel ? 2.5 : 1.4,
-                              ),
-                              boxShadow: sel && !isSettlement
-                                  ? [
-                                      BoxShadow(
-                                        color: kGoldBright.withOpacity(0.55),
-                                        blurRadius: 8,
-                                        spreadRadius: 0.5,
+                // 1. PURE Deragon.mp4 VIDEO + TRANSPARENT HITBOXES
+                // (NO fake wheel, NO Yin-Yang, NO dark scrim blocking the video)
+                SizedBox(
+                  width: contentW,
+                  height: videoH,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_videoReady &&
+                          _videoCtrl != null &&
+                          _videoCtrl!.value.isInitialized)
+                        VideoPlayer(_videoCtrl!)
+                      else
+                        Container(color: Colors.black),
+
+                      // Hitbox Layer aligned strictly to the video's layout:
+                      // - 0..24%: Dragon / VS / Tiger video artwork (untouched)
+                      // - 24..44%: Green TIE area in video center
+                      // - 44..84%: Left Blue DRAGON 1:2 | Right Yellow TIGER 1:2
+                      // - 84..100%: Video bottom chip decoration
+                      Column(
+                        children: [
+                          // Top clear zone (24%) — small timer pill (left) + close X (right) only
+                          Expanded(
+                            flex: 24,
+                            child: Stack(
+                              children: [
+                                Positioned(
+                                  top: 5,
+                                  left: 5,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withOpacity(0.62),
+                                      borderRadius: BorderRadius.circular(3),
+                                      border: Border.all(
+                                        color: kGold.withOpacity(0.7),
+                                        width: 0.8,
                                       ),
-                                    ]
-                                  : null,
+                                    ),
+                                    child: Text(
+                                      _gameStarted
+                                          ? "${_phase == 'SETTLEMENT' ? 0 : _remainingSec}s • $_phase"
+                                          : "READY",
+                                      style: const TextStyle(
+                                        color: kGoldLight,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  right: 4,
+                                  child: GestureDetector(
+                                    onTap: () => Navigator.pop(context),
+                                    child: Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withOpacity(0.65),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                      child: const Icon(
+                                        Icons.close,
+                                        color: Colors.white,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
+                          ),
+
+                          // Transparent Hitbox: TIE (Top green wedge in video)
+                          Expanded(
+                            flex: 20,
+                            child: Row(
+                              children: [
+                                const Spacer(flex: 2),
+                                Expanded(
+                                  flex: 6,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _placeBet("tie"),
+                                    child: Container(
+                                      decoration: (tieWin ||
+                                              _flashSide == "tie")
+                                          ? BoxDecoration(
+                                              color: const Color(0xFF22C55E)
+                                                  .withOpacity(
+                                                      tieWin ? 0.25 : 0.16),
+                                              border: Border.all(
+                                                color: kGoldLight,
+                                                width: tieWin ? 2.0 : 1.2,
+                                              ),
+                                            )
+                                          : null,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          _buildPotChip(_potTie),
+                                          if (_effectiveMyTie > 0) ...[
+                                            const SizedBox(height: 2),
+                                            _buildMyBetBadge(
+                                              _effectiveMyTie,
+                                              const Color(0xFF22C55E),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const Spacer(flex: 2),
+                              ],
+                            ),
+                          ),
+
+                          // Transparent Hitboxes: DRAGON (Left blue) & TIGER (Right yellow/orange)
+                          Expanded(
+                            flex: 40,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _placeBet("dragon"),
+                                    child: Container(
+                                      decoration: (dragonWin ||
+                                              _flashSide == "dragon")
+                                          ? BoxDecoration(
+                                              color: const Color(0xFF3B82F6)
+                                                  .withOpacity(
+                                                      dragonWin ? 0.25 : 0.16),
+                                              border: Border.all(
+                                                color: kGoldLight,
+                                                width: dragonWin ? 2.0 : 1.2,
+                                              ),
+                                            )
+                                          : null,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          _buildPotChip(_potDragon),
+                                          if (_effectiveMyDragon > 0) ...[
+                                            const SizedBox(height: 3),
+                                            _buildMyBetBadge(
+                                              _effectiveMyDragon,
+                                              const Color(0xFF60A5FA),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _placeBet("tiger"),
+                                    child: Container(
+                                      decoration: (tigerWin ||
+                                              _flashSide == "tiger")
+                                          ? BoxDecoration(
+                                              color: const Color(0xFFF59E0B)
+                                                  .withOpacity(
+                                                      tigerWin ? 0.25 : 0.16),
+                                              border: Border.all(
+                                                color: kGoldLight,
+                                                width: tigerWin ? 2.0 : 1.2,
+                                              ),
+                                            )
+                                          : null,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          _buildPotChip(_potTiger),
+                                          if (_effectiveMyTiger > 0) ...[
+                                            const SizedBox(height: 3),
+                                            _buildMyBetBadge(
+                                              _effectiveMyTiger,
+                                              const Color(0xFFFBBF24),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // Bottom video padding (16%)
+                          const Spacer(flex: 16),
+                        ],
+                      ),
+
+                      // Compact Winner Result Pill during Settlement
+                      if (isSettlement)
+                        Positioned(
+                          top: 34,
+                          left: 0,
+                          right: 0,
+                          child: Center(
                             child: Container(
-                              margin: const EdgeInsets.all(2.5),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
                               decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.5),
-                                  width: 0.9,
+                                color: Colors.black.withOpacity(0.80),
+                                borderRadius: BorderRadius.circular(4),
+                                border:
+                                    Border.all(color: kGoldBright, width: 1.2),
+                              ),
+                              child: Text(
+                                _lastSettledWin > 0
+                                    ? "${_winner!.toUpperCase()} WINS!  +${_formatNumExact(_lastSettledWin)}"
+                                    : "${_winner!.toUpperCase()} WINS!",
+                                style: const TextStyle(
+                                  color: kGoldLight,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
                                 ),
                               ),
+                            ),
+                          ),
+                        ),
+
+                      // Notice Toast (Insufficient coins / Betting closed)
+                      if (_statusBanner != null)
+                        Positioned(
+                          top: 34,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFB91C1C),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: Text(
+                                _statusBanner!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // Win Credit Toast
+                      if (_winToastText != null && !isSettlement)
+                        Positioned(
+                          top: 34,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF15803D),
+                                borderRadius: BorderRadius.circular(4),
+                                border:
+                                    Border.all(color: kGoldLight, width: 1.0),
+                              ),
+                              child: Text(
+                                _winToastText!,
+                                style: const TextStyle(
+                                  color: kGoldLight,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // Tap-to-Start button (Only before first tap)
+                      if (!_gameStarted)
+                        Positioned.fill(
+                          child: GestureDetector(
+                            onTap: _startGameOnTap,
+                            child: Container(
+                              color: Colors.black.withOpacity(0.35),
                               child: Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    _formatChipLabel(val),
-                                    style: const TextStyle(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFD97706),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: kGoldLight,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    "▶ START",
+                                    style: TextStyle(
                                       color: Colors.white,
-                                      fontSize: 9.5,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w900,
-                                      shadows: [
-                                        Shadow(
-                                          color: Colors.black54,
-                                          blurRadius: 2,
-                                        ),
-                                      ],
                                     ),
                                   ),
                                 ),
@@ -1516,270 +1092,99 @@ class _DragonTigerSheetState extends State<DragonTigerSheet>
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  }).toList(),
+                    ],
+                  ),
                 ),
-              ),
+
+                // 2. COMPACT BOTTOM BAR: Live Balance + 6 Chips (100 - 10K)
+                Container(
+                  width: double.infinity,
+                  color: const Color(0xFF14100D),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.monetization_on,
+                        color: kGoldBright,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 3),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 88),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            _formatNumExact(_effectiveCoins),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: _chips.map((val) {
+                                final bool sel = _selectedChip == val;
+                                return GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _selectedChip = val);
+                                  },
+                                  child: Container(
+                                    width: sel ? 34 : 30,
+                                    height: sel ? 34 : 30,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: _chipColor(val),
+                                      border: Border.all(
+                                        color:
+                                            sel ? kGoldLight : Colors.white54,
+                                        width: sel ? 2.0 : 1.0,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          _formatNum(val),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
-}
-
-class _WheelSliceLabel extends StatelessWidget {
-  final String title;
-  final String pot;
-  final String me;
-
-  const _WheelSliceLabel({
-    required this.title,
-    required this.pot,
-    required this.me,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12.0,
-              fontWeight: FontWeight.w900,
-              shadows: [
-                Shadow(
-                  color: Colors.black87,
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 1),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            pot,
-            style: const TextStyle(
-              color: Color(0xFFE5E7EB),
-              fontSize: 9.2,
-              fontWeight: FontWeight.w700,
-              shadows: [
-                Shadow(color: Colors.black87, blurRadius: 3),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 1),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            me,
-            style: const TextStyle(
-              color: Color(0xFFFEF08A),
-              fontSize: 9.6,
-              fontWeight: FontWeight.w900,
-              shadows: [
-                Shadow(color: Colors.black87, blurRadius: 3),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DragonTigerWheelPainter extends CustomPainter {
-  final String? highlightSide;
-  final double pulse;
-  final double spinAngle;
-  final bool isRevealing;
-
-  _DragonTigerWheelPainter({
-    required this.highlightSide,
-    required this.pulse,
-    required this.spinAngle,
-    required this.isRevealing,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Offset center = Offset(size.width / 2, size.height / 2);
-    final double outerRadius = size.width / 2;
-    final double wheelRadius = outerRadius - 6.0;
-    final Rect wheelRect = Rect.fromCircle(center: center, radius: wheelRadius);
-
-    // Outer metallic gold bevel ring
-    final Paint bezelPaint = Paint()
-      ..shader = const SweepGradient(
-        colors: [
-          Color(0xFF92400E),
-          Color(0xFFFFD700),
-          Color(0xFFB45309),
-          Color(0xFFFEF08A),
-          Color(0xFFD49B42),
-          Color(0xFF92400E),
-        ],
-      ).createShader(Rect.fromCircle(center: center, radius: outerRadius));
-    canvas.drawCircle(center, outerRadius, bezelPaint);
-
-    // 3 equal 120-degree sectors matching the mockup
-    const double degToRad = pi / 180.0;
-    const double tieStart = -150.0 * degToRad;
-    const double tigerStart = -30.0 * degToRad;
-    const double dragonStart = 90.0 * degToRad;
-    const double sweep = 120.0 * degToRad;
-
-    _drawSlice(
-      canvas,
-      wheelRect,
-      tieStart,
-      sweep,
-      const Color(0xFF22C55E),
-      const Color(0xFF15803D),
-      const Color(0xFF14532D),
-      isHighlighted: highlightSide == 'tie',
-    );
-    _drawSlice(
-      canvas,
-      wheelRect,
-      dragonStart,
-      sweep,
-      const Color(0xFFEF4444),
-      const Color(0xFFB91C1C),
-      const Color(0xFF7F1D1D),
-      isHighlighted: highlightSide == 'dragon',
-    );
-    _drawSlice(
-      canvas,
-      wheelRect,
-      tigerStart,
-      sweep,
-      const Color(0xFF3B82F6),
-      const Color(0xFF1D4ED8),
-      const Color(0xFF1E3A8A),
-      isHighlighted: highlightSide == 'tiger',
-    );
-
-    // Gold divider spokes between slices
-    final Paint spokePaint = Paint()
-      ..color = const Color(0xFFFFD700)
-      ..strokeWidth = 3.2
-      ..strokeCap = StrokeCap.round;
-
-    for (final deg in [-150.0, -30.0, 90.0]) {
-      final rad = deg * degToRad;
-      final Offset p = Offset(
-        center.dx + cos(rad) * wheelRadius,
-        center.dy + sin(rad) * wheelRadius,
-      );
-      canvas.drawLine(center, p, spokePaint);
-    }
-
-    // Inner gold rim stroke
-    final Paint rimStroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
-      ..color = const Color(0xFFFEF08A);
-    canvas.drawCircle(center, wheelRadius, rimStroke);
-
-    // Animated reveal arc sweeping around the outer rim
-    if (isRevealing) {
-      final Paint arcPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.0
-        ..strokeCap = StrokeCap.round
-        ..color = Colors.white.withOpacity(0.85);
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: outerRadius - 2.5),
-        spinAngle,
-        pi * 0.55,
-        false,
-        arcPaint,
-      );
-    }
-  }
-
-  void _drawSlice(
-    Canvas canvas,
-    Rect rect,
-    double startAngle,
-    double sweepAngle,
-    Color light,
-    Color mid,
-    Color dark, {
-    required bool isHighlighted,
-  }) {
-    final Paint fill = Paint()
-      ..shader = RadialGradient(
-        center: Alignment.center,
-        radius: 1.0,
-        colors: isHighlighted
-            ? [
-                Color.lerp(light, Colors.white, 0.25 + 0.2 * pulse)!,
-                light,
-                mid,
-              ]
-            : [light, mid, dark],
-      ).createShader(rect);
-
-    canvas.drawArc(rect, startAngle, sweepAngle, true, fill);
-
-    if (isHighlighted) {
-      final Paint glow = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0 + (pulse * 2.0)
-        ..color = const Color(0xFFFEF08A);
-      canvas.drawArc(rect, startAngle, sweepAngle, true, glow);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DragonTigerWheelPainter oldDelegate) {
-    return oldDelegate.highlightSide != highlightSide ||
-        oldDelegate.pulse != pulse ||
-        oldDelegate.spinAngle != spinAngle ||
-        oldDelegate.isRevealing != isRevealing;
-  }
-}
-
-class _CenterEmblemPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Offset c = Offset(size.width / 2, size.height / 2);
-    final double r = size.width * 0.36;
-
-    // Stylized Yin-Yang emblem representing Dragon (Red) vs Tiger (Blue)
-    final Rect oval = Rect.fromCircle(center: c, radius: r);
-    final Paint redHalf = Paint()..color = const Color(0xFFDC2626);
-    final Paint blueHalf = Paint()..color = const Color(0xFF2563EB);
-    canvas.drawArc(oval, pi / 2, pi, true, redHalf);
-    canvas.drawArc(oval, -pi / 2, pi, true, blueHalf);
-
-    final double smallR = r / 2;
-    canvas.drawCircle(Offset(c.dx, c.dy - smallR), smallR, redHalf);
-    canvas.drawCircle(Offset(c.dx, c.dy + smallR), smallR, blueHalf);
-
-    final Paint goldDot = Paint()..color = const Color(0xFFFEF08A);
-    canvas.drawCircle(Offset(c.dx, c.dy - smallR), smallR * 0.28, goldDot);
-    canvas.drawCircle(Offset(c.dx, c.dy + smallR), smallR * 0.28, goldDot);
-
-    final Paint ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = const Color(0xFFFFD700);
-    canvas.drawCircle(c, r, ring);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
