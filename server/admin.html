@@ -11,6 +11,7 @@ body{background:#F5EFEB;color:#1A1A1A;padding-bottom:44px}
 .top h1{font-size:17px;color:#D49B42}
 .b{padding:6px 10px;border:none;border-radius:8px;font-weight:bold;cursor:pointer;font-size:11.5px;margin:2px 2px 2px 0;white-space:nowrap}
 .b:active{transform:scale(0.95);opacity:0.85}
+.b:disabled{opacity:0.45;cursor:not-allowed}
 .g{background:#107C41;color:#fff}.r{background:#D32F2F;color:#fff}.d{background:#4A3528;color:#fff}.y{background:#D49B42;color:#1A1A1A}.bl{background:#1D4ED8;color:#fff}.pu{background:#6D28D9;color:#fff}.tl{background:#0F766E;color:#fff}.or{background:#EA580C;color:#fff}
 .wrap{max-width:1260px;margin:16px auto;padding:0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
@@ -38,6 +39,7 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
 .modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
 .val-box{font-weight:bold;margin-bottom:3px;display:block}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1A1A1A;color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:bold;z-index:200;opacity:0;pointer-events:none;transition:opacity 0.2s}
+#toast.err{background:#B91C1C}
 #toast.show{opacity:0.95}
 </style>
 </head>
@@ -101,7 +103,7 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
     <div class="card">
       <b>Users, Host Center (Still Need), Task Center (Daily Task), Agent Level &amp; Commission</b>
       <div class="row">
-        <input id="qUsr" placeholder="Search Numeric ID or Name..."/>
+        <input id="qUsr" placeholder="Search Numeric ID, Name, or UID..."/>
         <select id="fUsr">
           <option value="ALL">All Users</option>
           <option value="HOSTS">Hosts Only</option>
@@ -198,23 +200,114 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
 <div id="toast"></div>
 
 <script>
-var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[],activities:[]};
+var DATA={userOrders:[],sellerOrders:[],withdrawals:[],users:[],agencies:[],activities:[],stats:{}};
 var toastTimer=null;
+var inFlight={};
+
 function sv(v,d){return (v===undefined||v===null||v==="")?d:String(v);}
 function nv(v){var n=Number(sv(v,"0"));return isNaN(n)?0:n;}
+function pickNum(arr,fallback){
+  for(var i=0;i<arr.length;i++){
+    var v=arr[i];
+    if(v!==undefined&&v!==null&&v!==""){
+      var n=Number(v);
+      if(!isNaN(n)) return n;
+    }
+  }
+  return fallback;
+}
+function parseStrictInt(raw,allowNegative){
+  if(raw===null||raw===undefined) return null;
+  var s=String(raw).trim();
+  if(s==="") return null;
+  var re=allowNegative?/^-?\d+$/:/^\d+$/;
+  if(!re.test(s)) return NaN;
+  return parseInt(s,10);
+}
 function g(id){return document.getElementById(id);}
-function esc(s){return sv(s,"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function esc(s){return sv(s,"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/'/g,"&#39;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 
-function showToast(msg){
+function showToast(msg,isErr){
   var t=g("toast");
   t.innerText=msg;
+  if(isErr) t.classList.add("err");
+  else t.classList.remove("err");
   t.classList.add("show");
   if(toastTimer) clearTimeout(toastTimer);
-  toastTimer=setTimeout(function(){t.classList.remove("show");},1200);
+  toastTimer=setTimeout(function(){t.classList.remove("show");},isErr?2600:1300);
 }
 
-function openImgModal(src){if(!src)return;g("modalImg").src=src;g("imgModal").classList.add("open");}
-function closeImgModal(){g("imgModal").classList.remove("open");g("modalImg").src="";}
+function formatTime(v){
+  if(v===undefined||v===null||v==="") return "-";
+  if(typeof v==="object"){
+    var sec=(v._seconds!==undefined)?v._seconds:v.seconds;
+    if(typeof sec==="number"&&!isNaN(sec)){
+      return new Date(sec*1000).toISOString().replace("T"," ").slice(0,19);
+    }
+    return "-";
+  }
+  if(typeof v==="number"&&isFinite(v)){
+    var ms=(v<1e12)?v*1000:v;
+    return new Date(ms).toISOString().replace("T"," ").slice(0,19);
+  }
+  var s=String(v);
+  if(/^\d+$/.test(s)){
+    var n=Number(s);
+    if(isFinite(n)&&n>1e9){
+      return new Date(n<1e12?n*1000:n).toISOString().replace("T"," ").slice(0,19);
+    }
+  }
+  return s.replace("T"," ").slice(0,19);
+}
+
+function safeProofSrc(shot){
+  var s=sv(shot,"").trim();
+  if(/^https?:\/\//i.test(s)) return s;
+  if(/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(s)) return s;
+  return "";
+}
+
+async function apiPost(url,payload){
+  var r=await fetch(url,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(payload)
+  });
+  var txt=await r.text();
+  var d={};
+  if(txt){
+    try{d=JSON.parse(txt);}catch(_){d={error:txt.slice(0,160)};}
+  }
+  if(!r.ok){
+    var msg=sv(d.error,sv(d.message,"HTTP "+r.status));
+    throw new Error(msg);
+  }
+  return d;
+}
+
+function updateStatsLocal(){
+  var coins=0,pts=0;
+  var users=DATA.users||[];
+  for(var i=0;i<users.length;i++){
+    coins+=nv(users[i].coins);
+    pts+=nv(users[i].points);
+  }
+  var ags=DATA.agencies||[];
+  g("s2").innerText=coins;
+  g("s3").innerText=pts;
+  g("s4").innerText=users.length+" / "+ags.length;
+}
+
+function openImgModal(src){
+  var clean=safeProofSrc(src);
+  if(!clean) return;
+  g("modalImg").src=clean;
+  g("imgModal").classList.add("open");
+}
+function closeImgModal(){
+  g("imgModal").classList.remove("open");
+  g("modalImg").src="";
+}
 
 var tabEls=document.querySelectorAll(".tab");
 for(var ti=0;ti<tabEls.length;ti++){
@@ -240,227 +333,307 @@ g("modalBox").addEventListener("click",function(e){e.stopPropagation();});
 g("btnCloseModal").addEventListener("click",closeImgModal);
 
 document.addEventListener("click",function(e){
-  var el=e.target;
-  if(el.classList.contains("proof-img")){openImgModal(el.getAttribute("src"));return;}
+  var target=e.target;
+  if(!target||!target.closest) return;
+  if(target.classList&&target.classList.contains("proof-img")){
+    openImgModal(target.getAttribute("src"));
+    return;
+  }
+  var el=target.closest("[data-fn]");
+  if(!el) return;
   var fn=el.getAttribute("data-fn");
-  if(!fn)return;
+  if(!fn) return;
   var a1=sv(el.getAttribute("data-a1"),"");
   var a2=sv(el.getAttribute("data-a2"),"");
   var a3=sv(el.getAttribute("data-a3"),"");
-  if(fn==="act")act(a1,a2,a3);
-  else if(fn==="wdr")wdr(a1,a2);
-  else if(fn==="addC")addC(a1);
-  else if(fn==="zeroC")setUserField(a1,"coins",0,"Coins");
-  else if(fn==="addP")addP(a1);
-  else if(fn==="zeroP")setUserField(a1,"points",0,"Points");
-  else if(fn==="editSN")promptUserField(a1,"stillNeed","Still Need");
-  else if(fn==="zeroSN")setUserField(a1,"stillNeed",0,"Still Need");
-  else if(fn==="editDT")promptUserField(a1,"dailyTask","Daily Task (dailyGiftSent)");
-  else if(fn==="zeroDT")setUserField(a1,"dailyTask",0,"Daily Task");
-  else if(fn==="editComm")promptUserField(a1,"commission","Agent Commission Points");
-  else if(fn==="zeroComm")setUserField(a1,"commission",0,"Agent Commission");
-  else if(fn==="resetUsr")resetSingleUser(a1,a2);
-  else if(fn==="face")fastToggleUser(a1,"face");
-  else if(fn==="ban")fastToggleUser(a1,"ban");
-  else if(fn==="hLv")fastHostLevel(a1,nv(a3));
-  else if(fn==="aLv")fastAgentLevel(a1,nv(a3));
-  else if(fn==="cLv")fastCenterLevel(a1,nv(a3));
-  else if(fn==="editAgnComm")editAgencyComm(a1,a2);
-  else if(fn==="zeroAgnComm")resetAgencyZero(a1,a2);
-  else if(fn==="makeAgn")makeUsrAgn(a1,a2,a3);
-  else if(fn==="remUsrAgn")remUsrAgn(a1,a2,a3);
-  else if(fn==="delUsr")delUsr(a1,a2);
-  else if(fn==="respAgn")respAgn(a1,a2==="1");
-  else if(fn==="xferAgn")xferAgnBtn(a1,a2,a3);
-  else if(fn==="remAgn")remAgn(a1,a2);
-  else if(fn==="delAgn")delAgn(a1);
+  if(fn==="act") act(a1,a2,a3);
+  else if(fn==="wdr") wdr(a1,a2);
+  else if(fn==="addC") addC(a1);
+  else if(fn==="zeroC") setUserField(a1,"coins",0,"Coins");
+  else if(fn==="addP") addP(a1);
+  else if(fn==="zeroP") setUserField(a1,"points",0,"Points");
+  else if(fn==="editSN") promptUserField(a1,"stillNeed","Still Need");
+  else if(fn==="zeroSN") setUserField(a1,"stillNeed",0,"Still Need");
+  else if(fn==="editDT") promptUserField(a1,"dailyTask","Daily Task (dailyGiftSent)");
+  else if(fn==="zeroDT") setUserField(a1,"dailyTask",0,"Daily Task");
+  else if(fn==="editComm") promptUserField(a1,"commission","Agent Commission Points");
+  else if(fn==="zeroComm") setUserField(a1,"commission",0,"Agent Commission");
+  else if(fn==="resetUsr") resetSingleUser(a1,a2);
+  else if(fn==="face") fastToggleUser(a1,"face");
+  else if(fn==="ban") fastToggleUser(a1,"ban");
+  else if(fn==="hLv") fastHostLevel(a1,nv(a3));
+  else if(fn==="aLv") fastAgentLevel(a1,nv(a3));
+  else if(fn==="cLv") fastCenterLevel(a1,nv(a3));
+  else if(fn==="editAgnComm") editAgencyComm(a1,a2);
+  else if(fn==="zeroAgnComm") resetAgencyZero(a1,a2);
+  else if(fn==="makeAgn") makeUsrAgn(a1,a2,a3);
+  else if(fn==="remUsrAgn") remUsrAgn(a1,a2,a3);
+  else if(fn==="delUsr") delUsr(a1,a2);
+  else if(fn==="respAgn") respAgn(a1,a2==="1");
+  else if(fn==="xferAgn") xferAgnBtn(a1,a2,a3);
+  else if(fn==="remAgn") remAgn(a1,a2);
+  else if(fn==="delAgn") delAgn(a1);
 });
 
 function findUser(uid){
-  for(var i=0;i<(DATA.users||[]).length;i++){
-    if(sv(DATA.users[i].uid,"")===uid) return DATA.users[i];
+  var list=DATA.users||[];
+  for(var i=0;i<list.length;i++){
+    if(sv(list[i].uid,"")===uid) return list[i];
   }
   return null;
 }
 function findAgency(aid){
-  for(var i=0;i<(DATA.agencies||[]).length;i++){
-    var ag=DATA.agencies[i];
+  var list=DATA.agencies||[];
+  for(var i=0;i<list.length;i++){
+    var ag=list[i];
     if(sv(ag.agencyId,ag.id)===aid) return ag;
   }
   return null;
 }
 
-function fastHostLevel(uid,delta){
+async function fastHostLevel(uid,delta){
+  var lock="hLv_"+uid;
+  if(inFlight[lock]) return;
   var u=findUser(uid);
-  if(!u)return;
-  var cur=Math.max(1,nv(u.hostLevel||1));
+  if(!u) return;
+  var cur=Math.max(1,pickNum([u.hostLevel],1));
   var next=Math.max(1,cur+delta);
   if(next===cur){showToast("Already Lv.1");return;}
+  var prevLv=u.hostLevel,prevHost=u.isHost;
+  inFlight[lock]=true;
   u.hostLevel=next;
   if(next>1) u.isHost=true;
   drawUsers();
-  showToast("Host Lv -> Lv."+next);
-  fetch("/api/admin/user-control",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({uid:uid,hostLevel:next})
-  }).catch(function(){showToast("Save error!");loadAll();});
+  try{
+    await apiPost("/api/admin/user-control",{uid:uid,hostLevel:next,isHost:u.isHost});
+    showToast("Host Lv -> Lv."+next);
+  }catch(e){
+    u.hostLevel=prevLv;u.isHost=prevHost;drawUsers();
+    showToast("Error: "+e.message,true);
+  }finally{delete inFlight[lock];}
 }
 
-function fastAgentLevel(uid,delta){
+async function fastAgentLevel(uid,delta){
+  var lock="aLv_"+uid;
+  if(inFlight[lock]) return;
   var u=findUser(uid);
-  if(!u)return;
-  var cur=Math.max(0,nv(u.agentLevel||0));
+  if(!u) return;
+  var cur=Math.max(0,pickNum([u.agentLevel],0));
   var next=Math.max(0,Math.min(3,cur+delta));
   if(next===cur){showToast("Agent Lv limit (0-3)");return;}
+  var prev={agentLevel:u.agentLevel,sellerLevelNum:u.sellerLevelNum,isAgent:u.isAgent,isCoinSeller:u.isCoinSeller,sellerLevel:u.sellerLevel};
+  var label=(next===1?"Beginner Seller":(next===2?"Standard Seller":(next>=3?"Senior Seller":"None")));
+  inFlight[lock]=true;
   u.agentLevel=next;
   u.sellerLevelNum=next;
   u.isAgent=next>0;
   u.isCoinSeller=next>0;
-  u.sellerLevel=(next===1?"Beginner Seller":(next===2?"Standard Seller":(next>=3?"Senior Seller":"None")));
+  u.sellerLevel=label;
   drawUsers();
-  showToast("Agent Lv -> Lv."+next);
-  fetch("/api/admin/user-control",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({uid:uid,agentLevel:next})
-  }).catch(function(){showToast("Save error!");loadAll();});
+  try{
+    await apiPost("/api/admin/user-control",{
+      uid:uid,
+      agentLevel:next,
+      sellerLevelNum:next,
+      isAgent:next>0,
+      isCoinSeller:next>0,
+      sellerLevel:label
+    });
+    showToast("Agent Lv -> Lv."+next);
+  }catch(e){
+    u.agentLevel=prev.agentLevel;
+    u.sellerLevelNum=prev.sellerLevelNum;
+    u.isAgent=prev.isAgent;
+    u.isCoinSeller=prev.isCoinSeller;
+    u.sellerLevel=prev.sellerLevel;
+    drawUsers();
+    showToast("Error: "+e.message,true);
+  }finally{delete inFlight[lock];}
 }
 
-function fastCenterLevel(aid,delta){
+async function fastCenterLevel(aid,delta){
+  var lock="cLv_"+aid;
+  if(inFlight[lock]) return;
   var ag=findAgency(aid);
-  if(!ag)return;
-  var cur=Math.max(1,nv(ag.centerLevel||ag.level||1));
+  if(!ag) return;
+  var cur=Math.max(1,pickNum([ag.centerLevel,ag.level],1));
   var next=Math.max(1,cur+delta);
   if(next===cur){showToast("Already Lv.1");return;}
+  var prevC=ag.centerLevel,prevL=ag.level;
+  inFlight[lock]=true;
   ag.centerLevel=next;
   ag.level=next;
   drawAgencies();
-  showToast("Center Lv -> Lv."+next);
-  fetch("/api/admin/update-agency",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({agencyId:aid,centerLevel:next})
-  }).catch(function(){showToast("Save error!");loadAll();});
+  try{
+    await apiPost("/api/admin/update-agency",{agencyId:aid,centerLevel:next,level:next});
+    showToast("Center Lv -> Lv."+next);
+  }catch(e){
+    ag.centerLevel=prevC;ag.level=prevL;drawAgencies();
+    showToast("Error: "+e.message,true);
+  }finally{delete inFlight[lock];}
 }
 
-function fastToggleUser(uid,type){
+async function fastToggleUser(uid,type){
+  var lock="tog_"+type+"_"+uid;
+  if(inFlight[lock]) return;
   var u=findUser(uid);
-  if(!u)return;
+  if(!u) return;
+  var prevFace=u.isFaceVerified,prevBan=u.isBanned;
   var payload={uid:uid};
-  if(type==="face"){u.isFaceVerified=!u.isFaceVerified;payload.toggleFace=true;showToast("Face: "+(u.isFaceVerified?"Yes":"No"));}
-  if(type==="ban"){u.isBanned=!u.isBanned;payload.toggleBan=true;showToast(u.isBanned?"BANNED":"ACTIVE");}
+  if(type==="face"){
+    u.isFaceVerified=!u.isFaceVerified;
+    payload.toggleFace=true;
+    payload.isFaceVerified=u.isFaceVerified;
+  }else if(type==="ban"){
+    u.isBanned=!u.isBanned;
+    payload.toggleBan=true;
+    payload.isBanned=u.isBanned;
+  }else{
+    return;
+  }
+  inFlight[lock]=true;
   drawUsers();
-  fetch("/api/admin/user-control",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify(payload)
-  }).catch(function(){showToast("Save error!");loadAll();});
+  try{
+    await apiPost("/api/admin/user-control",payload);
+    if(type==="face") showToast("Face: "+(u.isFaceVerified?"Yes":"No"));
+    else showToast(u.isBanned?"BANNED":"ACTIVE");
+  }catch(e){
+    u.isFaceVerified=prevFace;u.isBanned=prevBan;drawUsers();
+    showToast("Error: "+e.message,true);
+  }finally{delete inFlight[lock];}
 }
 
-// Generic single-user field updater (Coins, Points, Still Need, Daily Task, Commission)
 async function setUserField(uid,field,val,label){
   var u=findUser(uid);
-  if(!u)return;
+  if(!u) return;
+  var prev=Object.assign({},u);
   var payload={uid:uid};
   if(field==="coins"){u.coins=val;payload.setCoins=val;payload.coins=val;}
   else if(field==="points"){u.points=val;payload.setPoints=val;payload.points=val;}
   else if(field==="stillNeed"){u.stillNeed=val;payload.stillNeed=val;}
   else if(field==="dailyTask"){u.dailyGiftSent=val;u.dailyTaskProgress=val;payload.dailyGiftSent=val;payload.dailyTaskProgress=val;}
-  else if(field==="commission"){u.agencyCommissionPoints=val;payload.agencyCommissionPoints=val;payload.commission=val;}
+  else if(field==="commission"){u.agencyCommissionPoints=val;u.commission=val;payload.agencyCommissionPoints=val;payload.commission=val;}
+  else{return;}
   drawUsers();
-  showToast(label+" -> "+val);
+  updateStatsLocal();
   try{
-    await fetch("/api/admin/user-control",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify(payload)
-    });
-  }catch(e){showToast("Save error!");loadAll();}
+    await apiPost("/api/admin/user-control",payload);
+    showToast(label+" -> "+val);
+  }catch(e){
+    Object.assign(u,prev);drawUsers();updateStatsLocal();
+    showToast("Error: "+e.message,true);
+  }
 }
 
 function promptUserField(uid,field,label){
   var u=findUser(uid);
-  if(!u)return;
+  if(!u) return;
   var cur=0;
-  if(field==="stillNeed") cur=nv(u.stillNeed);
-  else if(field==="dailyTask") cur=nv(u.dailyTaskProgress||u.dailyGiftSent);
-  else if(field==="commission") cur=nv(u.agencyCommissionPoints||u.commission);
+  if(field==="stillNeed") cur=pickNum([u.stillNeed],0);
+  else if(field==="dailyTask") cur=pickNum([u.dailyTaskProgress,u.dailyGiftSent],0);
+  else if(field==="commission") cur=pickNum([u.agencyCommissionPoints,u.commission],0);
   var raw=prompt("Set "+label+" for "+sv(u.name,"User")+" (current: "+cur+"): ",String(cur));
-  if(raw===null)return;
-  var num=parseInt(raw.trim(),10);
-  if(isNaN(num)||num<0)return alert("Enter a valid number (>= 0)");
+  var num=parseStrictInt(raw,false);
+  if(num===null) return;
+  if(isNaN(num)){alert("Enter a valid whole number (>= 0)");return;}
   setUserField(uid,field,num,label);
 }
 
 async function addC(uid){
-  var n=parseInt(sv(prompt("Coins (+ or -):"),"0"),10);
-  if(!n)return;
+  var raw=prompt("Coins (+ or -):");
+  var n=parseStrictInt(raw,true);
+  if(n===null||n===0) return;
+  if(isNaN(n)){alert("Enter a valid whole number (e.g. 500 or -200)");return;}
   var u=findUser(uid);
-  if(u){u.coins=Math.max(0,nv(u.coins)+n);drawUsers();}
-  await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid,addCoins:n})});
-  showToast("Coins updated");
+  var prevCoins=u?u.coins:0;
+  if(u){u.coins=Math.max(0,nv(u.coins)+n);drawUsers();updateStatsLocal();}
+  try{
+    await apiPost("/api/admin/user-control",{uid:uid,addCoins:n});
+    showToast("Coins updated ("+(n>0?"+":"")+n+")");
+  }catch(e){
+    if(u){u.coins=prevCoins;drawUsers();updateStatsLocal();}
+    showToast("Error: "+e.message,true);
+  }
 }
 
 async function addP(uid){
-  var n=parseInt(sv(prompt("Points (+ or -):"),"0"),10);
-  if(!n)return;
+  var raw=prompt("Points (+ or -):");
+  var n=parseStrictInt(raw,true);
+  if(n===null||n===0) return;
+  if(isNaN(n)){alert("Enter a valid whole number (e.g. 500 or -200)");return;}
   var u=findUser(uid);
-  if(u){u.points=Math.max(0,nv(u.points)+n);drawUsers();}
-  await fetch("/api/admin/user-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid,addPoints:n,points:u?u.points:0})});
-  showToast("Points updated");
+  var prevPts=u?u.points:0;
+  var payload={uid:uid,addPoints:n};
+  if(u){
+    u.points=Math.max(0,nv(u.points)+n);
+    payload.points=u.points;
+    drawUsers();
+    updateStatsLocal();
+  }
+  try{
+    await apiPost("/api/admin/user-control",payload);
+    showToast("Points updated ("+(n>0?"+":"")+n+")");
+  }catch(e){
+    if(u){u.points=prevPts;drawUsers();updateStatsLocal();}
+    showToast("Error: "+e.message,true);
+  }
 }
 
-// Reset ALL stats for ONE user to zero
 async function resetSingleUser(uid,nm){
-  if(!confirm("Reset Coins, Points, Still Need, Daily Task, Agent Level & Commission for "+nm+" to 0?"))return;
+  if(!confirm("Reset Coins, Points, Still Need, Daily Task, Agent Level & Commission for "+nm+" to 0?")) return;
   var u=findUser(uid);
+  var prev=u?Object.assign({},u):null;
   if(u){
     u.coins=0;u.points=0;u.stillNeed=0;
     u.dailyGiftSent=0;u.dailyTaskProgress=0;
     u.agentLevel=0;u.sellerLevelNum=0;u.isAgent=false;u.isCoinSeller=false;u.sellerLevel="None";
-    u.agencyCommissionPoints=0;u.combinedAgencyPoints=0;
+    u.agencyCommissionPoints=0;u.combinedAgencyPoints=0;u.commission=0;
     drawUsers();
+    updateStatsLocal();
   }
-  await fetch("/api/admin/user-control",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({
+  try{
+    await apiPost("/api/admin/user-control",{
       uid:uid,
       coins:0,setCoins:0,
       points:0,setPoints:0,
       stillNeed:0,
       dailyGiftSent:0,dailyTaskProgress:0,
-      agentLevel:0,
-      agencyCommissionPoints:0,combinedAgencyPoints:0,
+      agentLevel:0,sellerLevelNum:0,isAgent:false,isCoinSeller:false,sellerLevel:"None",
+      agencyCommissionPoints:0,combinedAgencyPoints:0,commission:0,
       resetAll:true
-    })
-  });
-  showToast(nm+" reset to 0!");
+    });
+    showToast(nm+" reset to 0!");
+  }catch(e){
+    if(u&&prev){Object.assign(u,prev);drawUsers();updateStatsLocal();}
+    showToast("Error: "+e.message,true);
+  }
 }
 
 async function editAgencyComm(aid,anm){
   var ag=findAgency(aid);
-  if(!ag)return;
-  var cur=nv(ag.bonusCommissionPoints||ag.combinedAgencyPoints||0);
+  if(!ag) return;
+  var cur=pickNum([ag.bonusCommissionPoints,ag.combinedAgencyPoints],0);
   var raw=prompt("Set Commission / Agency Points for "+anm+" (ID: "+aid+"): ",String(cur));
-  if(raw===null)return;
-  var num=parseInt(raw.trim(),10);
-  if(isNaN(num)||num<0)return alert("Enter valid number (>= 0)");
+  var num=parseStrictInt(raw,false);
+  if(num===null) return;
+  if(isNaN(num)){alert("Enter a valid whole number (>= 0)");return;}
+  var prevB=ag.bonusCommissionPoints,prevC=ag.combinedAgencyPoints;
   ag.bonusCommissionPoints=num;
   ag.combinedAgencyPoints=num;
   drawAgencies();
-  await fetch("/api/admin/update-agency",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({agencyId:aid,bonusCommissionPoints:num,combinedAgencyPoints:num})
-  });
-  showToast("Agency comm -> "+num);
+  try{
+    await apiPost("/api/admin/update-agency",{agencyId:aid,bonusCommissionPoints:num,combinedAgencyPoints:num});
+    showToast("Agency comm -> "+num);
+  }catch(e){
+    ag.bonusCommissionPoints=prevB;ag.combinedAgencyPoints=prevC;drawAgencies();
+    showToast("Error: "+e.message,true);
+  }
 }
 
 async function resetAgencyZero(aid,anm){
-  if(!confirm("Reset Commission, Points & Withdrawn for agency "+anm+" ("+aid+") to 0?"))return;
+  if(!confirm("Reset Commission, Points & Withdrawn for agency "+anm+" ("+aid+") to 0?")) return;
   var ag=findAgency(aid);
+  var prev=ag?Object.assign({},ag):null;
   if(ag){
     ag.bonusCommissionPoints=0;
     ag.combinedAgencyPoints=0;
@@ -469,43 +642,56 @@ async function resetAgencyZero(aid,anm){
     ag.creditedToUserPoints=0;
     drawAgencies();
   }
-  await fetch("/api/admin/update-agency",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({
+  try{
+    await apiPost("/api/admin/update-agency",{
       agencyId:aid,
       bonusCommissionPoints:0,
       combinedAgencyPoints:0,
       totalHostPoints:0,
       withdrawnCommissionPoints:0,
       creditedToUserPoints:0
-    })
-  });
-  showToast("Agency "+aid+" reset to 0");
+    });
+    showToast("Agency "+aid+" reset to 0");
+  }catch(e){
+    if(ag&&prev){Object.assign(ag,prev);drawAgencies();}
+    showToast("Error: "+e.message,true);
+  }
 }
 
 async function loadAll(){
   var m=g("msg");m.innerText="Loading data...";
   try{
     var r=await fetch("/api/admin/overview");
-    var d=await r.json();
-    if(!r.ok){m.innerText=sv(d.error,"Load failed");return;}
-    m.innerText="";DATA=d;
-    g("s1").innerText="$"+nv(d.stats.totalRevenueUsd);
-    g("s2").innerText=nv(d.stats.totalUserCoins);
-    g("s3").innerText=nv(d.stats.totalUnpaidPoints);
-    g("s4").innerText=nv(d.stats.totalUsers)+" / "+nv(d.stats.totalAgencies);
-    g("s5").innerText=nv(d.stats.dtNetProfit);
-    g("s6").innerText=nv(d.stats.totalActivities || (d.activities?d.activities.length:0));
+    var txt=await r.text();
+    var d={};
+    try{d=txt?JSON.parse(txt):{};}catch(_){m.innerText="Invalid server JSON (HTTP "+r.status+")";return;}
+    if(!r.ok){m.innerText=sv(d.error,"Load failed (HTTP "+r.status+")");return;}
+    m.innerText="";
+    DATA={
+      userOrders:Array.isArray(d.userOrders)?d.userOrders:[],
+      sellerOrders:Array.isArray(d.sellerOrders)?d.sellerOrders:[],
+      withdrawals:Array.isArray(d.withdrawals)?d.withdrawals:[],
+      users:Array.isArray(d.users)?d.users:[],
+      agencies:Array.isArray(d.agencies)?d.agencies:[],
+      activities:Array.isArray(d.activities)?d.activities:[],
+      stats:d.stats||{}
+    };
+    var st=DATA.stats;
+    g("s1").innerText="$"+nv(st.totalRevenueUsd);
+    g("s2").innerText=pickNum([st.totalUserCoins],0);
+    g("s3").innerText=pickNum([st.totalUnpaidPoints],0);
+    g("s4").innerText=pickNum([st.totalUsers],DATA.users.length)+" / "+pickNum([st.totalAgencies],DATA.agencies.length);
+    g("s5").innerText=nv(st.dtNetProfit);
+    g("s6").innerText=pickNum([st.totalActivities],DATA.activities.length);
     drawAll();
   }catch(e){m.innerText="Error: "+e.message;}
 }
 
 function renderProofCell(o){
   var tx=esc(sv(o.binanceTxId,sv(o.transactionId,"-")));
-  var shot=sv(o.proofScreenshot,sv(o.screenshotUrl,""));
+  var shot=safeProofSrc(sv(o.proofScreenshot,sv(o.screenshotUrl,"")));
   var html="<div><small>Tx: "+tx+"</small></div>";
-  if(shot.indexOf("data:image")===0||shot.indexOf("http")===0){
+  if(shot){
     html+='<img class="proof-img" src="'+esc(shot)+'"/>';
   }
   return html;
@@ -545,31 +731,33 @@ function drawAll(){
 }
 
 function drawUsers(){
-  var q=sv(g("qUsr").value,"").toLowerCase();
+  var q=sv(g("qUsr").value,"").trim().toLowerCase();
   var flt=g("fUsr").value;
   var list=(DATA.users||[]).filter(function(u){
-    if(flt==="HOSTS" && !u.isHost && nv(u.hostLevel)<=1) return false;
-    if(flt==="AGENTS" && !u.isAgent && nv(u.agentLevel)<=0) return false;
-    if(flt==="BANNED" && !u.isBanned) return false;
-    if(q && sv(u.numericId,"").indexOf(q)===-1 && sv(u.name,"").toLowerCase().indexOf(q)===-1) return false;
+    var isA=Boolean(u.isAgent)||pickNum([u.agentLevel],0)>0;
+    if(flt==="HOSTS"&&!u.isHost&&pickNum([u.hostLevel],1)<=1) return false;
+    if(flt==="AGENTS"&&!isA) return false;
+    if(flt==="BANNED"&&!u.isBanned) return false;
+    if(q&&sv(u.numericId,"").toLowerCase().indexOf(q)===-1&&sv(u.name,"").toLowerCase().indexOf(q)===-1&&sv(u.uid,"").toLowerCase().indexOf(q)===-1) return false;
     return true;
   });
   g("tb4").innerHTML=list.map(function(u){
     var uid=esc(sv(u.uid,""));
     var numId=esc(sv(u.numericId,""));
     var nm=esc(sv(u.name,"User"));
-    var hLv=Math.max(1,nv(u.hostLevel||1));
-    var aLv=Math.max(0,nv(u.agentLevel||0));
-    var sn=nv(u.stillNeed);
-    var dt=nv(u.dailyTaskProgress||u.dailyGiftSent);
-    var comm=nv(u.agencyCommissionPoints||u.commission);
+    var hLv=Math.max(1,pickNum([u.hostLevel],1));
+    var aLv=Math.max(0,pickNum([u.agentLevel],0));
+    var isA=Boolean(u.isAgent)||aLv>0;
+    var sn=pickNum([u.stillNeed],0);
+    var dt=pickNum([u.dailyTaskProgress,u.dailyGiftSent],0);
+    var comm=pickNum([u.agencyCommissionPoints,u.commission],0);
     var fc=u.isFaceVerified?"Yes":"No";
     var st=u.isBanned?"BANNED":"ACTIVE";
     var bn=u.isBanned?"Unban":"Ban";
     var badges="";
     if(u.isHost||hLv>1) badges+='<span class="badge b-host">HOST</span>';
-    if(u.isAgent||aLv>0) badges+='<span class="badge b-agent">'+esc(sv(u.sellerLevel,"AGENT"))+'</span>';
-    var agBtn=(u.isAgent)
+    if(isA) badges+='<span class="badge b-agent">'+esc(sv(u.sellerLevel,"AGENT"))+'</span>';
+    var agBtn=isA
       ?' <button class="b r" data-fn="remUsrAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">-Agent</button>'
       :' <button class="b bl" data-fn="makeAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">+Agent</button>';
     return "<tr>"
@@ -610,7 +798,7 @@ function drawAgencies(){
   (DATA.agencies||[]).forEach(function(ag){
     var st=sv(ag.status,"APPROVED").toUpperCase();
     if(st==="PENDING"||st==="PENDING_PARENT") pending.push(ag);
-    else if(st!=="REJECTED") active.push(ag);
+    else if(st!=="REJECTED"&&st!=="REMOVED") active.push(ag);
   });
   if(pending.length>0){
     g("pend-card").style.display="block";
@@ -621,15 +809,15 @@ function drawAgencies(){
         +'<button class="b r" data-fn="respAgn" data-a1="'+aid+'" data-a2="0">Reject</button> '
         +'<button class="b d" data-fn="delAgn" data-a1="'+aid+'">Delete</button></td></tr>';
     }).join("");
-  } else {
+  }else{
     g("pend-card").style.display="none";
   }
   g("tb5").innerHTML=active.map(function(a){
     var aid=esc(sv(a.agencyId,a.id));
     var anm=esc(sv(a.name,"Agency"));
     var curOwn=esc(sv(a.ownerNumericId,"-"));
-    var cLv=Math.max(1,nv(a.centerLevel||a.level||1));
-    var comm=nv(a.bonusCommissionPoints||a.combinedAgencyPoints||0);
+    var cLv=Math.max(1,pickNum([a.centerLevel,a.level],1));
+    var comm=pickNum([a.bonusCommissionPoints,a.combinedAgencyPoints],0);
     return "<tr>"
       +"<td><b>"+aid+"</b></td>"
       +"<td>"+anm+'<span class="badge b-center">Lv.'+cLv+"</span></td>"
@@ -651,10 +839,10 @@ function drawAgencies(){
 }
 
 function drawActivities(){
-  var q=sv(g("qAct").value,"").toLowerCase();
+  var q=sv(g("qAct").value,"").trim().toLowerCase();
   var flt=g("fAct").value;
   var list=(DATA.activities||[]).filter(function(x){
-    if(flt!=="ALL" && sv(x.cat,"")!==flt) return false;
+    if(flt!=="ALL"&&sv(x.cat,"")!==flt) return false;
     if(q){
       var hay=(sv(x.cat,"")+" "+sv(x.actor,"")+" "+sv(x.target,"")+" "+sv(x.val,"")+" "+sv(x.status,"")).toLowerCase();
       if(hay.indexOf(q)===-1) return false;
@@ -668,51 +856,127 @@ function drawActivities(){
       +"<td>"+esc(sv(x.target,"-"))+"</td>"
       +"<td><b>"+esc(sv(x.val,"-"))+"</b></td>"
       +"<td>"+esc(sv(x.status,"-"))+"</td>"
-      +"<td><small>"+esc(sv(x.time,"-").replace("T"," ").slice(0,19))+"</small></td>"
+      +"<td><small>"+esc(formatTime(x.time))+"</small></td>"
       +"</tr>";
   }).join("");
 }
 
-async function act(u,ref,a){if(!confirm(a+" "+ref+"?"))return;await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderRef:ref,action:a})});loadAll();}
-async function wdr(id,a){if(!confirm(a+" withdrawal?"))return;await fetch("/api/admin/withdrawal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:id,action:a})});loadAll();}
+async function act(u,ref,a){
+  if(!confirm(a+" "+ref+"?")) return;
+  try{
+    await apiPost(u,{orderRef:ref,action:a});
+    showToast(ref+" -> "+a);
+    loadAll();
+  }catch(e){alert("Order error: "+e.message);}
+}
+
+async function wdr(id,a){
+  if(!confirm(a+" withdrawal?")) return;
+  try{
+    await apiPost("/api/admin/withdrawal",{requestId:id,action:a});
+    showToast("Withdrawal -> "+a);
+    loadAll();
+  }catch(e){alert("Withdrawal error: "+e.message);}
+}
 
 async function mkAgn(){
-  var id=g("aId").value.trim(),nm=g("aName").value.trim(),ow=g("aOwn").value.trim(),lv=Math.max(1,nv(g("aLv").value||1));
-  if(id==="")return alert("Enter Agency ID");
-  if(nm==="")return alert("Enter Agency Name");
-  await fetch("/api/admin/create-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id,agencyName:nm,ownerNumericId:ow,centerLevel:lv})});
-  g("aId").value="";g("aName").value="";g("aOwn").value="";g("aLv").value="1";loadAll();
+  var id=g("aId").value.trim(),nm=g("aName").value.trim(),ow=g("aOwn").value.trim();
+  var lv=Math.max(1,pickNum([g("aLv").value],1));
+  if(id===""){alert("Enter Agency ID");return;}
+  if(nm===""){alert("Enter Agency Name");return;}
+  if(ow!==""&&!/^\d+$/.test(ow)){alert("Enter a valid Owner Numeric ID");return;}
+  try{
+    await apiPost("/api/admin/create-agency",{agencyId:id,agencyName:nm,ownerNumericId:ow,centerLevel:lv});
+    g("aId").value="";g("aName").value="";g("aOwn").value="";g("aLv").value="1";
+    showToast("Agency "+id+" created");
+    loadAll();
+  }catch(e){alert("Create agency failed: "+e.message);}
 }
 
 async function xferAgnBtn(aid,anm,curOwn){
   var newOwn=sv(prompt("Transfer "+anm+" (ID: "+aid+", Owner: "+curOwn+") to New Owner Numeric ID:"),"").trim();
-  if(!newOwn)return;
+  if(!newOwn) return;
+  if(!/^\d+$/.test(newOwn)){alert("Enter a valid Numeric ID");return;}
   await submitTransferAgency(aid,newOwn);
 }
 async function xferAgnForm(){
   var aid=g("tAgnId").value.trim(),newOwn=g("tNewOwn").value.trim();
-  if(aid==="")return alert("Enter Agency ID");
-  if(newOwn==="")return alert("Enter New Owner Numeric ID");
-  if(!confirm("Transfer Agency "+aid+" to Owner ID "+newOwn+"?"))return;
-  await submitTransferAgency(aid,newOwn);
-  g("tAgnId").value="";g("tNewOwn").value="";
+  if(aid===""){alert("Enter Agency ID");return;}
+  if(newOwn===""||!/^\d+$/.test(newOwn)){alert("Enter a valid New Owner Numeric ID");return;}
+  if(!confirm("Transfer Agency "+aid+" to Owner ID "+newOwn+"?")) return;
+  var ok=await submitTransferAgency(aid,newOwn);
+  if(ok){g("tAgnId").value="";g("tNewOwn").value="";}
 }
 async function submitTransferAgency(aid,newOwn){
   var m=g("msg");
   try{
-    var r=await fetch("/api/admin/transfer-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:aid,newOwnerNumericId:newOwn})});
-    var d=await r.json();
-    if(!r.ok){alert(sv(d.error,"Transfer failed"));return;}
+    var d=await apiPost("/api/admin/transfer-agency",{agencyId:aid,newOwnerNumericId:newOwn});
     alert(sv(d.message,"Agency "+aid+" transferred to "+newOwn+"!"));
     loadAll();
-  }catch(e){m.innerText="Transfer error: "+e.message;}
+    return true;
+  }catch(e){
+    m.innerText="Transfer error: "+e.message;
+    alert("Transfer failed: "+e.message);
+    return false;
+  }
 }
-async function respAgn(id,approve){if(!confirm((approve?"Approve":"Reject")+" agency request "+id+"?"))return;await fetch("/api/admin/respond-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id,approve:approve})});loadAll();}
-async function remAgn(id,nm){if(!confirm("Remove "+nm+" (ID: "+id+") from Agent status?"))return;await fetch("/api/admin/remove-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id})});loadAll();}
-async function delAgn(id){if(!confirm("Permanently DELETE agency "+id+"?"))return;await fetch("/api/admin/delete-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:id})});loadAll();}
-async function makeUsrAgn(uid,numId,nm){if(!confirm("Promote "+nm+" (ID: "+numId+") to Agent?"))return;var agId=numId?numId:uid.slice(0,6);await fetch("/api/admin/create-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:agId,agencyName:nm+" Agency",ownerNumericId:numId,ownerUid:uid,centerLevel:1})});loadAll();}
-async function remUsrAgn(uid,numId,nm){if(!confirm("Remove Agent status from "+nm+" (ID: "+numId+")?"))return;await fetch("/api/admin/remove-agency",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agencyId:numId,ownerUid:uid})});loadAll();}
-async function delUsr(uid,nm){if(!confirm("Permanently DELETE user account "+nm+" ("+uid+")?"))return;await fetch("/api/admin/delete-user",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:uid})});loadAll();}
+
+async function respAgn(id,approve){
+  if(!id){alert("Missing Agency ID");return;}
+  if(!confirm((approve?"Approve":"Reject")+" agency request "+id+"?")) return;
+  try{
+    await apiPost("/api/admin/respond-agency",{agencyId:id,approve:approve});
+    showToast(approve?"Approved":"Rejected");
+    loadAll();
+  }catch(e){alert("Agency response failed: "+e.message);}
+}
+
+async function remAgn(id,nm){
+  if(!confirm("Remove "+nm+" (ID: "+id+") from Agent status?")) return;
+  try{
+    await apiPost("/api/admin/remove-agency",{agencyId:id});
+    showToast("Removed "+id);
+    loadAll();
+  }catch(e){alert("Remove failed: "+e.message);}
+}
+
+async function delAgn(id){
+  if(!id){alert("Missing Agency ID");return;}
+  if(!confirm("Permanently DELETE agency "+id+"?")) return;
+  try{
+    await apiPost("/api/admin/delete-agency",{agencyId:id});
+    showToast("Deleted "+id);
+    loadAll();
+  }catch(e){alert("Delete agency failed: "+e.message);}
+}
+
+async function makeUsrAgn(uid,numId,nm){
+  if(!confirm("Promote "+nm+" (ID: "+sv(numId,"-")+") to Agent?")) return;
+  var agId=(numId&&numId!=="0")?numId:uid.slice(0,6);
+  try{
+    await apiPost("/api/admin/create-agency",{agencyId:agId,agencyName:nm+" Agency",ownerNumericId:numId,ownerUid:uid,centerLevel:1});
+    showToast(nm+" promoted");
+    loadAll();
+  }catch(e){alert("Promote failed: "+e.message);}
+}
+
+async function remUsrAgn(uid,numId,nm){
+  if(!confirm("Remove Agent status from "+nm+" (ID: "+sv(numId,"-")+")?")) return;
+  try{
+    await apiPost("/api/admin/remove-agency",{agencyId:numId,ownerUid:uid});
+    showToast("Agent removed");
+    loadAll();
+  }catch(e){alert("Remove agent failed: "+e.message);}
+}
+
+async function delUsr(uid,nm){
+  if(!confirm("Permanently DELETE user account "+nm+" ("+uid+")?")) return;
+  try{
+    await apiPost("/api/admin/delete-user",{uid:uid});
+    showToast("Deleted "+nm);
+    loadAll();
+  }catch(e){alert("Delete user failed: "+e.message);}
+}
 
 loadAll();
 </script>
