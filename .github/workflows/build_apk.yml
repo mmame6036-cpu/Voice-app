@@ -128,6 +128,38 @@ jobs:
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
 
+      - name: Force Replace Android App Icon from nile.jpg
+        run: |
+          python3 - << 'EOF'
+          import pathlib, shutil, subprocess
+
+          src = pathlib.Path("assets/images/nile.jpg")
+          if not src.exists():
+              raise SystemExit("Missing assets/images/nile.jpg")
+
+          res = pathlib.Path("android/app/src/main/res")
+          for xml in res.glob("mipmap-anydpi-v26/*.xml"):
+              xml.unlink()
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              dst_dir = res / folder
+              dst_dir.mkdir(parents=True, exist_ok=True)
+              out_png = dst_dir / "ic_launcher.png"
+              subprocess.run(
+                  ["ffmpeg", "-y", "-i", str(src), "-vf", f"scale={px}:{px}", str(out_png)],
+                  check=True,
+              )
+              shutil.copyfile(out_png, dst_dir / "ic_launcher_round.png")
+          print("Replaced all Android launcher icons with nile.jpg")
+          EOF
+
       - name: Get Dependencies
         run: flutter pub get
 
