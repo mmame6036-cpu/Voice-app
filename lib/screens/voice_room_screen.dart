@@ -5624,7 +5624,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
           Expanded(
             child: Container(
               height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.11),
                 borderRadius: BorderRadius.circular(22),
@@ -5641,24 +5641,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: const InputDecoration(
                         hintText: "Say Hello",
-                        hintStyle:
-                            TextStyle(color: Colors.white60, fontSize: 13),
+                        hintStyle: TextStyle(
+                          color: Colors.white38,
+                          fontSize: 13,
+                        ),
                         border: InputBorder.none,
                         isDense: true,
                         contentPadding: EdgeInsets.zero,
                       ),
                       onSubmitted: (_) => _sendMessage(),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _showSeatEmojiPicker,
-                    child: const Padding(
-                      padding: EdgeInsets.only(right: 6),
-                      child: Icon(
-                        Icons.emoji_emotions_rounded,
-                        color: kGoldBright,
-                        size: 20,
-                      ),
                     ),
                   ),
                   GestureDetector(
@@ -5670,6 +5661,27 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: _showSeatEmojiPicker,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withOpacity(0.12),
+                border: Border.all(
+                  color: kGoldBright.withOpacity(0.45),
+                  width: 1,
+                ),
+              ),
+              child: const Icon(
+                Icons.emoji_emotions_rounded,
+                color: kGoldBright,
+                size: 20,
               ),
             ),
           ),
@@ -5756,14 +5768,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          GreenSupportRoomButton(
-            currentRoomId: widget.roomId,
-            userName: _effectiveUserName,
-            userUid: _resolvedUid,
-            userNumericId: _myAgoraUid > 0 ? _myAgoraUid : widget.userNumericId,
-            onBeforeNavigate: _cleanupAndLeaveAsync,
-          ),
+
           const SizedBox(width: 6),
           GestureDetector(
             onTap: _openRoomToolsMenu,
@@ -6175,21 +6180,28 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         children: [
                           Padding(
                             padding: const EdgeInsets.only(left: 8, bottom: 10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 5, horizontal: 3),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withOpacity(0.35),
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _buildChatFilterPill("All", 0),
-                                  _buildChatFilterPill("Room", 1),
-                                  _buildChatFilterPill("Chat", 2),
-                                ],
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const GreenSupportRoomButton(),
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 5, horizontal: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.35),
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _buildChatFilterPill("All", 0),
+                                      _buildChatFilterPill("Room", 1),
+                                      _buildChatFilterPill("Chat", 2),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           Expanded(
@@ -6786,19 +6798,17 @@ class GreenSupportRoomButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _enterSupportRoom(context),
+    return IgnorePointer(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             colors: [Color(0xFF16A34A), Color(0xFF15803D)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFF86EFAC), width: 1.2),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF86EFAC), width: 1.1),
           boxShadow: [
             BoxShadow(
               color: const Color(0xFF16A34A).withOpacity(0.45),
@@ -6806,16 +6816,16 @@ class GreenSupportRoomButton extends StatelessWidget {
             ),
           ],
         ),
-        child: const Row(
+        child: const Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.support_agent_rounded, color: Colors.white, size: 15),
-            SizedBox(width: 3),
+            Icon(Icons.support_agent_rounded, color: Colors.white, size: 14),
+            SizedBox(height: 1),
             Text(
-              "Support",
+              "100089",
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 10.5,
+                fontSize: 8.5,
                 fontWeight: FontWeight.w900,
               ),
             ),
