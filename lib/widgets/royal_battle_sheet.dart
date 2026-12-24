@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,8 +12,6 @@ class _RbCard {
   final String suit; // 'S', 'H', 'D', 'C'
 
   const _RbCard({required this.rank, required this.suit});
-
-  Map<String, dynamic> toMap() => {'rank': rank, 'suit': suit};
 }
 
 class _RbHandEval {
@@ -32,28 +31,58 @@ class _RbLandedChip {
   final double dx;
   final double dy;
   final double angle;
+  final int landedAtMs;
 
   const _RbLandedChip({
     required this.value,
     required this.dx,
     required this.dy,
     required this.angle,
+    required this.landedAtMs,
   });
 }
 
 class _RbFlyingChip {
   final int id;
   final int value;
-  final double startX;
-  final double targetX;
-  final double targetY;
+  final String key;
+  final Offset start;
+  final Offset control;
+  final Offset end;
+  final double startSize;
+  final double endSize;
+  final double startRot;
+  final double endRot;
+  final int startMs;
+  final int durationMs;
+  final bool addOnLand;
+  final bool fadeOut;
+  final bool isCoin;
+  final bool triggerBalancePop;
+  final double landDx;
+  final double landDy;
+  final double landAngle;
 
   const _RbFlyingChip({
     required this.id,
     required this.value,
-    required this.startX,
-    required this.targetX,
-    required this.targetY,
+    required this.key,
+    required this.start,
+    required this.control,
+    required this.end,
+    required this.startSize,
+    required this.endSize,
+    required this.startRot,
+    required this.endRot,
+    required this.startMs,
+    required this.durationMs,
+    required this.addOnLand,
+    required this.fadeOut,
+    required this.isCoin,
+    required this.triggerBalancePop,
+    this.landDx = 0,
+    this.landDy = 0,
+    this.landAngle = 0,
   });
 }
 
@@ -98,11 +127,14 @@ class RoyalBattleSheet extends StatefulWidget {
 
 class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     with TickerProviderStateMixin {
+  static const String kBgAsset = 'assets/emojis/royal_battle_bg.jpg';
+  static const double kBgAspectRatio = 4.0 / 3.0;
+
   static const Color kGold = Color(0xFFFFD700);
   static const Color kGoldLight = Color(0xFFFEF08A);
-  static const Color kBgDark = Color(0xFF0B1328);
-  static const Color kBlueBox = Color(0xFF2563EB);
-  static const Color kRedBox = Color(0xFFDC2626);
+  static const Color kBgDark = Color(0xFF0A101E);
+  static const Color kBlueBox = Color(0xFF1D4ED8);
+  static const Color kRedBox = Color(0xFFB91C1C);
 
   // 25s total cycle: 0-15s BETTING | 15-20s REVEALING | 20-25s SETTLEMENT
   static const int kBettingMs = 15000;
@@ -110,67 +142,72 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   static const int kSettlementMs = 5000;
   static const int kTotalCycleMs = kBettingMs + kRevealMs + kSettlementMs;
 
+  static const List<String> kBetKeys = [
+    'blue',
+    'red',
+    'pair',
+    'color',
+    'sequence',
+    'pure_seq',
+    'set',
+  ];
+
   final List<int> _chips = const [10, 100, 1000, 10000, 100000];
   int _selectedChip = 10;
   bool _soundOn = true;
   final Random _rng = Random();
 
-  // Betting keys: 'blue', 'red', 'pair', 'color', 'sequence', 'pure_seq', 'set'
-  final Map<String, int> _pots = {
-    'blue': 0,
-    'red': 0,
-    'pair': 0,
-    'color': 0,
-    'sequence': 0,
-    'pure_seq': 0,
-    'set': 0,
+  final GlobalKey _rootKey = GlobalKey();
+  final GlobalKey _balanceKey = GlobalKey();
+  late final Map<String, GlobalKey> _zoneKeys = {
+    for (final k in kBetKeys) k: GlobalKey(),
   };
-  final Map<String, int> _myBets = {
-    'blue': 0,
-    'red': 0,
-    'pair': 0,
-    'color': 0,
-    'sequence': 0,
-    'pure_seq': 0,
-    'set': 0,
+  late final Map<int, GlobalKey> _chipKeys = {
+    for (final v in const [10, 100, 1000, 10000, 100000]) v: GlobalKey(),
   };
-  final Map<String, int> _pendingBets = {
-    'blue': 0,
-    'red': 0,
-    'pair': 0,
-    'color': 0,
-    'sequence': 0,
-    'pure_seq': 0,
-    'set': 0,
-  };
+
+  final Map<String, int> _pots = {for (final k in kBetKeys) k: 0};
+  final Map<String, int> _prevPots = {for (final k in kBetKeys) k: 0};
+  final Map<String, int> _localPotSent = {for (final k in kBetKeys) k: 0};
+  bool _hasInitialPotSnap = false;
+
+  final Map<String, int> _myBets = {for (final k in kBetKeys) k: 0};
+  final Map<String, int> _pendingBets = {for (final k in kBetKeys) k: 0};
   final Map<String, List<_RbLandedChip>> _landedChips = {
-    'blue': [],
-    'red': [],
-    'pair': [],
-    'color': [],
-    'sequence': [],
-    'pure_seq': [],
-    'set': [],
+    for (final k in kBetKeys) k: <_RbLandedChip>[],
   };
-  final List<_RbFlyingChip> _flyingChips = [];
+
+  final List<_RbFlyingChip> _flyingChips = <_RbFlyingChip>[];
   int _flightSeq = 0;
+  final List<Timer> _fxTimers = <Timer>[];
+  late final Ticker _flightTicker;
+  bool _tickerActive = false;
 
   String _resolvedUid = "";
   String _resolvedName = "Player";
   int _myCoins = 0;
   int _pendingCoinsSpend = 0;
+  int _pendingWinCredit = 0;
+  int _pendingWinRound = -1;
   int _serverOffsetMs = 0;
 
   int _roundNumber = 1;
   String _phase = "BETTING";
   int _remainingSec = 15;
-  int _revealedSideCount = 0; // 0 -> 1 (blue) -> 2 (both)
+  int _revealedSideCount = 0;
+  int _lastTickSec = -1;
+  int _lastRemoteChipSoundMs = 0;
+  String _closedSoundRound = "";
+  String _cardSoundRound = "";
+  String _settlementFxRound = "";
+  String? _tapFlashKey;
+  Timer? _flashTimer;
 
   List<_RbCard> _blueCards = [];
   List<_RbCard> _redCards = [];
   _RbHandEval? _blueEval;
   _RbHandEval? _redEval;
-  String _winnerSide = ""; // 'blue' or 'red'
+  String _winnerSide = "";
   Set<String> _winningKeys = {};
 
   List<String> _history = [];
@@ -178,7 +215,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   int _lastSettledWin = 0;
   int _lastSettledRound = -1;
   bool _isSettling = false;
-  String _tickerText = "Welcome to Royal Battle! Pick BLUE, RED or Bonus Hands!";
+  String _tickerText = "Royal Battle • Tap BLUE, RED or Bonus Hands!";
 
   StreamSubscription? _userSub;
   StreamSubscription? _metaSub;
@@ -187,8 +224,14 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   Timer? _clockTimer;
   Timer? _revealTimer;
   Future<void> _betQueue = Future.value();
+
+  final List<AudioPlayer> _sfxPool = <AudioPlayer>[];
+  int _sfxCursor = 0;
   AudioPlayer? _winAudioPlayer;
-  late AnimationController _glowCtrl;
+
+  late final AnimationController _glowCtrl;
+  late final AnimationController _balancePopCtrl;
+  late final AnimationController _cardFlipCtrl;
 
   DocumentReference<Map<String, dynamic>> get _globalDoc =>
       FirebaseFirestore.instance.collection('games').doc('royal_battle_global');
@@ -198,7 +241,8 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
   int get _syncedNowMs =>
       DateTime.now().millisecondsSinceEpoch + _serverOffsetMs;
-  int get _effectiveCoins => max(0, _myCoins - _pendingCoinsSpend);
+  int get _effectiveCoins =>
+      max(0, _myCoins - _pendingCoinsSpend + _pendingWinCredit);
   int _effectivePot(String key) =>
       (_pots[key] ?? 0) + (_pendingBets[key] ?? 0);
   int _effectiveMyBet(String key) =>
@@ -214,11 +258,20 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       vsync: this,
       duration: const Duration(milliseconds: 650),
     )..repeat(reverse: true);
+    _balancePopCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    );
+    _cardFlipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+    _flightTicker = createTicker(_onFlightTick);
 
     _initIdentity();
     _syncServerTimeOffset();
     _listenGlobalMeta();
-    _syncToCurrentRound();
+    _syncToCurrentRound(notify: false);
     _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (mounted) _syncToCurrentRound();
     });
@@ -228,13 +281,349 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   void dispose() {
     _clockTimer?.cancel();
     _revealTimer?.cancel();
+    _flashTimer?.cancel();
+    _cancelFxTimers();
     _userSub?.cancel();
     _metaSub?.cancel();
     _roundSub?.cancel();
     _myBetSub?.cancel();
+    _flightTicker.dispose();
     _winAudioPlayer?.dispose();
+    for (final p in _sfxPool) {
+      p.dispose();
+    }
+    _sfxPool.clear();
     _glowCtrl.dispose();
+    _balancePopCtrl.dispose();
+    _cardFlipCtrl.dispose();
     super.dispose();
+  }
+
+  void _scheduleFx(int delayMs, VoidCallback action) {
+    late final Timer t;
+    t = Timer(Duration(milliseconds: delayMs), () {
+      _fxTimers.remove(t);
+      if (!mounted) return;
+      action();
+    });
+    _fxTimers.add(t);
+  }
+
+  void _cancelFxTimers() {
+    for (final t in _fxTimers) {
+      t.cancel();
+    }
+    _fxTimers.clear();
+  }
+
+  Future<void> _playSfx(
+    String assetRelPath, {
+    double volume = 0.85,
+    bool clickFallback = false,
+  }) async {
+    if (!_soundOn) return;
+    Future.microtask(() async {
+      try {
+        if (_sfxPool.length < 4) _sfxPool.add(AudioPlayer());
+        final player = _sfxPool[_sfxCursor % _sfxPool.length];
+        _sfxCursor += 1;
+        await player.stop();
+        await player.setVolume(volume);
+        await player.play(AssetSource(assetRelPath));
+      } catch (_) {
+        if (clickFallback) {
+          try {
+            await SystemSound.play(SystemSoundType.click);
+          } catch (_) {}
+        }
+      }
+    });
+  }
+
+  void _playChipSfx({bool remote = false}) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (remote) {
+      if (now - _lastRemoteChipSoundMs < 200) return;
+      _lastRemoteChipSoundMs = now;
+      _playSfx('sounds/dt_chip.wav', volume: 0.40);
+    } else {
+      _playSfx('sounds/dt_chip.wav', volume: 0.90, clickFallback: true);
+    }
+  }
+
+  void _playCardSfx() => _playSfx('sounds/dt_card.wav', volume: 0.88);
+  void _playTickSfx() => _playSfx('sounds/dt_tick.wav', volume: 0.68);
+  void _playCloseSfx() => _playSfx('sounds/dt_close.wav', volume: 0.78);
+  void _playCoinsSfx() => _playSfx('sounds/dt_coins.wav', volume: 0.92);
+
+  void _playWinSound() {
+    if (!_soundOn) return;
+    Future.microtask(() async {
+      try {
+        _winAudioPlayer ??= AudioPlayer();
+        await _winAudioPlayer!.stop();
+        await _winAudioPlayer!.setVolume(1.0);
+        await _winAudioPlayer!.play(AssetSource('sounds/Five_win.mp3'));
+      } catch (_) {}
+    });
+  }
+
+  void _ensureFlightTicker() {
+    if (!mounted) return;
+    if (!_tickerActive && _flyingChips.isNotEmpty) {
+      _tickerActive = true;
+      _flightTicker.start();
+    }
+  }
+
+  void _onFlightTick(Duration elapsed) {
+    if (!mounted) {
+      _flightTicker.stop();
+      _tickerActive = false;
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    bool changed = false;
+    bool popBalance = false;
+
+    for (int i = _flyingChips.length - 1; i >= 0; i--) {
+      final f = _flyingChips[i];
+      if (now - f.startMs >= f.durationMs) {
+        _flyingChips.removeAt(i);
+        changed = true;
+        if (f.addOnLand && _phase == "BETTING") {
+          final bucket = _landedChips[f.key];
+          if (bucket != null) {
+            bucket.add(_RbLandedChip(
+              value: f.value,
+              dx: f.landDx,
+              dy: f.landDy,
+              angle: f.landAngle,
+              landedAtMs: now,
+            ));
+            if (bucket.length > 24) bucket.removeAt(0);
+          }
+        }
+        if (f.triggerBalancePop) popBalance = true;
+      }
+    }
+
+    if (popBalance && mounted) _balancePopCtrl.forward(from: 0);
+
+    if (_flyingChips.isEmpty) {
+      bool bouncing = false;
+      for (final list in _landedChips.values) {
+        for (final c in list) {
+          if (now - c.landedAtMs < 180) {
+            bouncing = true;
+            break;
+          }
+        }
+        if (bouncing) break;
+      }
+      if (!bouncing) {
+        _flightTicker.stop();
+        _tickerActive = false;
+      }
+    }
+
+    if (changed || _tickerActive) setState(() {});
+  }
+
+  Offset? _centerOf(GlobalKey key) {
+    final rootCtx = _rootKey.currentContext;
+    final targetCtx = key.currentContext;
+    if (rootCtx == null || targetCtx == null) return null;
+    final rootBox = rootCtx.findRenderObject();
+    final targetBox = targetCtx.findRenderObject();
+    if (rootBox is! RenderBox || targetBox is! RenderBox) return null;
+    if (!rootBox.hasSize || !targetBox.hasSize) return null;
+    final globalPt = targetBox.localToGlobal(targetBox.size.center(Offset.zero));
+    return rootBox.globalToLocal(globalPt);
+  }
+
+  void _launchUserChip(String key, int chipVal) {
+    final keyRef = _chipKeys[chipVal];
+    final start = keyRef != null ? _centerOf(keyRef) : null;
+    final end = _centerOf(_zoneKeys[key] ?? _rootKey);
+    if (start == null || end == null) return;
+
+    final isSide = key != 'blue' && key != 'red';
+    final jx = (_rng.nextDouble() - 0.5) * (isSide ? 24.0 : 54.0);
+    final jy = (_rng.nextDouble() - 0.5) * (isSide ? 12.0 : 28.0);
+    final dest = Offset(end.dx + jx, end.dy + jy);
+    final mid = Offset((start.dx + dest.dx) * 0.5, min(start.dy, dest.dy) - 48);
+
+    _flightSeq += 1;
+    _flyingChips.add(_RbFlyingChip(
+      id: _flightSeq,
+      value: chipVal,
+      key: key,
+      start: start,
+      control: mid,
+      end: dest,
+      startSize: 38,
+      endSize: isSide ? 15 : 21,
+      startRot: 0,
+      endRot: (_rng.nextBool() ? 1 : -1) * (pi * 2.0 + _rng.nextDouble()),
+      startMs: DateTime.now().millisecondsSinceEpoch,
+      durationMs: 320,
+      addOnLand: true,
+      fadeOut: false,
+      isCoin: false,
+      triggerBalancePop: false,
+      landDx: jx * 0.55,
+      landDy: jy * 0.55,
+      landAngle: (_rng.nextDouble() - 0.5) * 0.9,
+    ));
+    _ensureFlightTicker();
+    setState(() {});
+  }
+
+  void _launchRemoteChip(String key, int delta) {
+    if (_phase != "BETTING" || delta <= 0) return;
+    final end = _centerOf(_zoneKeys[key] ?? _rootKey);
+    final rootBox = _rootKey.currentContext?.findRenderObject();
+    if (end == null || rootBox is! RenderBox || !rootBox.hasSize) return;
+
+    final w = rootBox.size.width;
+    final h = rootBox.size.height;
+    final count = delta >= 10000 ? 3 : (delta >= 500 ? 2 : 1);
+    final chipVal = delta >= 100000
+        ? 100000
+        : (delta >= 10000
+            ? 10000
+            : (delta >= 1000 ? 1000 : (delta >= 100 ? 100 : 10)));
+
+    for (int i = 0; i < count; i++) {
+      _scheduleFx(i * 65, () {
+        if (_phase != "BETTING") return;
+        final fromLeft = key == 'blue' || (key != 'red' && _rng.nextBool());
+        final start = Offset(fromLeft ? -24 : w + 24, h * 0.35);
+        final jx = (_rng.nextDouble() - 0.5) * 38;
+        final jy = (_rng.nextDouble() - 0.5) * 20;
+        final dest = Offset(end.dx + jx, end.dy + jy);
+        final mid = Offset((start.dx + dest.dx) * 0.5, min(start.dy, dest.dy) - 36);
+
+        _flightSeq += 1;
+        _flyingChips.add(_RbFlyingChip(
+          id: _flightSeq,
+          value: chipVal,
+          key: key,
+          start: start,
+          control: mid,
+          end: dest,
+          startSize: 24,
+          endSize: 18,
+          startRot: 0,
+          endRot: (_rng.nextBool() ? 1 : -1) * pi * 1.5,
+          startMs: DateTime.now().millisecondsSinceEpoch,
+          durationMs: 360,
+          addOnLand: true,
+          fadeOut: false,
+          isCoin: false,
+          triggerBalancePop: false,
+          landDx: jx * 0.5,
+          landDy: jy * 0.5,
+          landAngle: (_rng.nextDouble() - 0.5) * 0.8,
+        ));
+        _ensureFlightTicker();
+        _playChipSfx(remote: true);
+        setState(() {});
+      });
+    }
+  }
+
+  void _runSettlementCoinSweep(int roundNum) {
+    if (_settlementFxRound == "$roundNum") return;
+    _settlementFxRound = "$roundNum";
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final bankCenter = _centerOf(_rootKey);
+    final bankPos = bankCenter != null
+        ? Offset(bankCenter.dx, bankCenter.dy * 0.42)
+        : Offset.zero;
+
+    for (final k in kBetKeys) {
+      if (_winningKeys.contains(k)) continue;
+      final list = List<_RbLandedChip>.from(_landedChips[k] ?? const []);
+      _landedChips[k]?.clear();
+      final src = _centerOf(_zoneKeys[k] ?? _rootKey);
+      if (src == null) continue;
+      for (int i = 0; i < min(list.length, 6); i++) {
+        final c = list[i];
+        final start = Offset(src.dx + c.dx, src.dy + c.dy);
+        _flightSeq += 1;
+        _flyingChips.add(_RbFlyingChip(
+          id: _flightSeq,
+          value: c.value,
+          key: k,
+          start: start,
+          control: Offset((start.dx + bankPos.dx) * 0.5, min(start.dy, bankPos.dy) - 24),
+          end: bankPos,
+          startSize: 18,
+          endSize: 12,
+          startRot: c.angle,
+          endRot: c.angle + pi,
+          startMs: now + i * 25,
+          durationMs: 360,
+          addOnLand: false,
+          fadeOut: true,
+          isCoin: false,
+          triggerBalancePop: false,
+        ));
+      }
+    }
+    _ensureFlightTicker();
+
+    _scheduleFx(380, () {
+      if (_roundNumber != roundNum) return;
+      final balPos = _centerOf(_balanceKey);
+      if (balPos == null) return;
+      final userWon = _lastSettledWin > 0 ||
+          _winningKeys.any((k) => _effectiveMyBet(k) > 0);
+      if (!userWon) return;
+
+      _playCoinsSfx();
+      final winKey = _winningKeys.contains(_winnerSide)
+          ? _winnerSide
+          : (_winningKeys.isNotEmpty ? _winningKeys.first : 'blue');
+      final src = _centerOf(_zoneKeys[winKey] ?? _rootKey) ?? balPos;
+
+      final coinsCount = _lastSettledWin >= 10000 ? 16 : 11;
+      final t0 = DateTime.now().millisecondsSinceEpoch;
+      for (int i = 0; i < coinsCount; i++) {
+        final start = Offset(
+          src.dx + (_rng.nextDouble() - 0.5) * 60,
+          src.dy + (_rng.nextDouble() - 0.5) * 24,
+        );
+        final mid = Offset(
+          (start.dx + balPos.dx) * 0.5 + (_rng.nextDouble() - 0.5) * 55,
+          min(start.dy, balPos.dy) - 42,
+        );
+        _flightSeq += 1;
+        _flyingChips.add(_RbFlyingChip(
+          id: _flightSeq,
+          value: _selectedChip,
+          key: winKey,
+          start: start,
+          control: mid,
+          end: balPos,
+          startSize: 22,
+          endSize: 16,
+          startRot: 0,
+          endRot: (_rng.nextBool() ? 1 : -1) * pi * 2.2,
+          startMs: t0 + i * 32,
+          durationMs: 460,
+          addOnLand: false,
+          fadeOut: false,
+          isCoin: true,
+          triggerBalancePop: i % 3 == 0 || i == coinsCount - 1,
+        ));
+      }
+      _ensureFlightTicker();
+      setState(() {});
+    });
   }
 
   void _initIdentity() {
@@ -256,8 +645,13 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           .listen((snap) {
         if (!mounted || !snap.exists || snap.data() == null) return;
         final d = snap.data()!;
+        final nextCoins = (d['coins'] as num?)?.toInt() ?? 0;
         setState(() {
-          _myCoins = (d['coins'] as num?)?.toInt() ?? 0;
+          if (_pendingWinCredit > 0 && nextCoins > _myCoins) {
+            _pendingWinCredit = 0;
+            _pendingWinRound = -1;
+          }
+          _myCoins = nextCoins;
           final n = (d['name'] ?? '').toString().trim();
           if (n.isNotEmpty) _resolvedName = n;
         });
@@ -267,15 +661,15 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
   Future<void> _syncServerTimeOffset() async {
     try {
-      final int t0 = DateTime.now().millisecondsSinceEpoch;
+      final t0 = DateTime.now().millisecondsSinceEpoch;
       final tag = _resolvedUid.isNotEmpty
           ? _resolvedUid
           : "anon_${_rng.nextInt(999999)}";
       final probe = _globalDoc.collection('clock_probes').doc(tag);
       await probe.set({'ts': FieldValue.serverTimestamp()});
       final snap = await probe.get();
-      final int t1 = DateTime.now().millisecondsSinceEpoch;
-      final Timestamp? serverTs = snap.data()?['ts'] as Timestamp?;
+      final t1 = DateTime.now().millisecondsSinceEpoch;
+      final serverTs = snap.data()?['ts'] as Timestamp?;
       if (serverTs != null && mounted) {
         _serverOffsetMs =
             (serverTs.millisecondsSinceEpoch + ((t1 - t0) ~/ 2)) - t1;
@@ -288,7 +682,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     _metaSub = _globalDoc.snapshots().listen((snap) {
       if (!mounted || !snap.exists || snap.data() == null) return;
       final raw = snap.data()!['history'];
-      final List<String> next = [];
+      final next = <String>[];
       if (raw is Iterable) {
         for (final h in raw) {
           next.add(h.toString());
@@ -303,8 +697,8 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     final r0 = sorted[0].rank;
     final r1 = sorted[1].rank;
     final r2 = sorted[2].rank;
-    final isFlush = sorted[0].suit == sorted[1].suit &&
-        sorted[1].suit == sorted[2].suit;
+    final isFlush =
+        sorted[0].suit == sorted[1].suit && sorted[1].suit == sorted[2].suit;
     final isSeq = (r0 - 1 == r1 && r1 - 1 == r2) ||
         (r0 == 14 && r1 == 3 && r2 == 2);
     final seqTop = (r0 == 14 && r1 == 3 && r2 == 2) ? 13 : r0;
@@ -322,9 +716,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     }
     if (isFlush) {
       return _RbHandEval(
-          category: 3,
-          label: "Color",
-          score: 3000000 + r0 * 400 + r1 * 20 + r2);
+          category: 3, label: "Color", score: 3000000 + r0 * 400 + r1 * 20 + r2);
     }
     if (r0 == r1) {
       return _RbHandEval(
@@ -375,7 +767,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     };
   }
 
-  void _syncToCurrentRound() {
+  void _syncToCurrentRound({bool notify = true}) {
     final now = _syncedNowMs;
     final calcRound = (now ~/ kTotalCycleMs) + 1;
     final elapsed = now % kTotalCycleMs;
@@ -396,9 +788,15 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
     if (isNewRound) {
       _revealTimer?.cancel();
+      _cancelFxTimers();
       _roundNumber = calcRound;
-      for (final k in _pots.keys) {
+      _hasInitialPotSnap = false;
+      _lastTickSec = -1;
+      _cardFlipCtrl.value = 0;
+      for (final k in kBetKeys) {
         _pots[k] = 0;
+        _prevPots[k] = 0;
+        _localPotSent[k] = 0;
         _myBets[k] = 0;
         _pendingBets[k] = 0;
         _landedChips[k]?.clear();
@@ -413,12 +811,26 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       _revealedSideCount = 0;
       _topWinners = [];
       _lastSettledWin = 0;
+      if (_pendingWinRound != calcRound) {
+        _pendingWinCredit = 0;
+        _pendingWinRound = -1;
+      }
 
       _subscribeRoundDoc(calcRound);
       _subscribeMyBetDoc(calcRound);
     }
 
-    if (mounted &&
+    if (notify &&
+        calcPhase == "BETTING" &&
+        calcSec <= 3 &&
+        calcSec >= 1 &&
+        calcSec != _lastTickSec) {
+      _lastTickSec = calcSec;
+      _playTickSfx();
+    }
+
+    if (notify &&
+        mounted &&
         (isNewRound || calcPhase != _phase || calcSec != _remainingSec)) {
       setState(() {
         _phase = calcPhase;
@@ -432,6 +844,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     if (enteringReveal ||
         ((calcPhase == "REVEALING" || calcPhase == "SETTLEMENT") &&
             _blueCards.isEmpty)) {
+      if (notify && enteringReveal && _closedSoundRound != "$calcRound") {
+        _closedSoundRound = "$calcRound";
+        _playCloseSfx();
+      }
       final out = _computeDeterministicOutcome(calcRound);
       setState(() {
         _blueCards = out['blueCards'] as List<_RbCard>;
@@ -445,18 +861,31 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           out['winKeys'] as Set<String>);
       _persistHistory(calcRound, out['winner'] as String);
     }
+
+    if (notify && calcPhase == "SETTLEMENT" && _winnerSide.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _roundNumber == calcRound && _phase == "SETTLEMENT") {
+          _runSettlementCoinSweep(calcRound);
+        }
+      });
+    }
   }
 
   void _triggerSequentialReveal(
       int roundNum, String winner, Set<String> winKeys) {
     _revealTimer?.cancel();
     setState(() => _revealedSideCount = 1);
-    _revealTimer = Timer(const Duration(milliseconds: 650), () {
+    _cardFlipCtrl.forward(from: 0);
+    if (_cardSoundRound != "$roundNum") {
+      _cardSoundRound = "$roundNum";
+      _playCardSfx();
+    }
+    _revealTimer = Timer(const Duration(milliseconds: 520), () {
       if (!mounted || _roundNumber != roundNum) return;
+      _playCardSfx();
       setState(() {
         _revealedSideCount = 2;
-        _tickerText =
-            "Congratulations to ${winner.toUpperCase()} winners this round!";
+        _tickerText = "Congratulations to ${winner.toUpperCase()} winners!";
       });
       if (_lastSettledRound != roundNum) {
         _lastSettledRound = roundNum;
@@ -470,13 +899,23 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     _roundSub = _roundDoc(roundNum).snapshots().listen((snap) {
       if (!mounted || !snap.exists || snap.data() == null) return;
       final d = snap.data()!;
-      for (final k in _pots.keys) {
+      final firstSnap = !_hasInitialPotSnap;
+
+      for (final k in kBetKeys) {
         final nextVal = (d['pot_$k'] as num?)?.toInt() ?? 0;
-        if (_phase == "BETTING" && nextVal > _effectivePot(k)) {
-          _launchChipVisual(k, _selectedChip, fromOther: true);
-        }
+        final diff = nextVal - (_prevPots[k] ?? 0);
         _pots[k] = nextVal;
+        _prevPots[k] = nextVal;
+
+        if (!firstSnap && _phase == "BETTING" && diff > 0) {
+          final sent = _localPotSent[k] ?? 0;
+          final ext = diff - sent;
+          _localPotSent[k] = max(0, sent - diff);
+          if (ext > 0) _launchRemoteChip(k, ext);
+        }
       }
+      _hasInitialPotSnap = true;
+
       final nextWinners = <Map<String, dynamic>>[];
       if (d['topWinners'] is Iterable) {
         for (final w in (d['topWinners'] as Iterable)) {
@@ -502,7 +941,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
       if (!mounted || !snap.exists || snap.data() == null) return;
       final d = snap.data()!;
       setState(() {
-        for (final k in _myBets.keys) {
+        for (final k in kBetKeys) {
           _myBets[k] = (d[k] as num?)?.toInt() ?? 0;
         }
       });
@@ -540,8 +979,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     return 0.0;
   }
 
-  Future<void> _settleFromFirestore(
-      int roundNum, Set<String> winKeys) async {
+  Future<void> _settleFromFirestore(int roundNum, Set<String> winKeys) async {
     if (_isSettling || _resolvedUid.isEmpty) return;
     _isSettling = true;
     try {
@@ -563,9 +1001,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
         int totalWin = 0;
         for (final k in winKeys) {
           final amt = (bData[k] as num?)?.toInt() ?? 0;
-          if (amt > 0) {
-            totalWin += (amt * _multiplierForKey(k)).round();
-          }
+          if (amt > 0) totalWin += (amt * _multiplierForKey(k)).round();
         }
         tx.set(
             bRef,
@@ -589,8 +1025,12 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           ]),
         }, SetOptions(merge: true)).catchError((_) {});
         if (mounted) {
-          setState(() => _lastSettledWin = credited);
-          if (_soundOn) _playWinSound();
+          setState(() {
+            _lastSettledWin = credited;
+            _pendingWinCredit = credited;
+            _pendingWinRound = roundNum;
+          });
+          _playWinSound();
         }
       }
     } catch (_) {
@@ -599,64 +1039,11 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     }
   }
 
-  void _playWinSound() {
-    Future.microtask(() async {
-      try {
-        _winAudioPlayer ??= AudioPlayer();
-        await _winAudioPlayer!.stop();
-        await _winAudioPlayer!.play(AssetSource('sounds/Five_win.mp3'));
-      } catch (_) {}
-    });
-  }
-
-  void _launchChipVisual(String key, int chipVal,
-      {bool fromOther = false}) {
-    if (!mounted) return;
-    _flightSeq += 1;
-    final id = _flightSeq;
-
-    double targetX = 0.0;
-    double targetY = 0.42;
-    if (key == 'blue') {
-      targetX = -0.45 + (_rng.nextDouble() * 0.28 - 0.14);
-      targetY = 0.34;
-    } else if (key == 'red') {
-      targetX = 0.45 + (_rng.nextDouble() * 0.28 - 0.14);
-      targetY = 0.34;
-    } else {
-      final order = ['pair', 'color', 'sequence', 'pure_seq', 'set'];
-      final idx = order.indexOf(key);
-      targetX = -0.78 + (idx * 0.39);
-      targetY = 0.60;
-    }
-
-    final startX = fromOther ? (_rng.nextBool() ? -0.95 : 0.95) : 0.0;
-    setState(() {
-      if (_flyingChips.length > 18) _flyingChips.removeAt(0);
-      _flyingChips.add(_RbFlyingChip(
-        id: id,
-        value: chipVal,
-        startX: startX,
-        targetX: targetX,
-        targetY: targetY,
-      ));
-    });
-
-    Future.delayed(const Duration(milliseconds: 240), () {
-      if (!mounted) return;
-      setState(() {
-        _flyingChips.removeWhere((c) => c.id == id);
-        final list = _landedChips[key];
-        if (list != null) {
-          list.add(_RbLandedChip(
-            value: chipVal,
-            dx: (_rng.nextDouble() * 44) - 22,
-            dy: (_rng.nextDouble() * 20) - 10,
-            angle: (_rng.nextDouble() * 0.6) - 0.3,
-          ));
-          if (list.length > 26) list.removeAt(0);
-        }
-      });
+  void _triggerTapFlash(String key) {
+    _flashTimer?.cancel();
+    setState(() => _tapFlashKey = key);
+    _flashTimer = Timer(const Duration(milliseconds: 200), () {
+      if (mounted) setState(() => _tapFlashKey = null);
     });
   }
 
@@ -682,11 +1069,14 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
     final targetRound = _roundNumber;
     HapticFeedback.lightImpact();
-    _launchChipVisual(key, betVal);
+    _playChipSfx(remote: false);
+    _triggerTapFlash(key);
+    _launchUserChip(key, betVal);
 
     setState(() {
       _pendingCoinsSpend += betVal;
       _pendingBets[key] = (_pendingBets[key] ?? 0) + betVal;
+      _localPotSent[key] = (_localPotSent[key] ?? 0) + betVal;
     });
 
     _betQueue = _betQueue.then((_) async {
@@ -730,6 +1120,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
             _pendingCoinsSpend = max(0, _pendingCoinsSpend - betVal);
             if (targetRound == _roundNumber) {
               _pendingBets[key] = max(0, (_pendingBets[key] ?? 0) - betVal);
+              _localPotSent[key] = max(0, (_localPotSent[key] ?? 0) - betVal);
             }
           });
         }
@@ -752,47 +1143,89 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   String _suitStr(String s) =>
       s == 'H' ? "♥" : (s == 'D' ? "♦" : (s == 'C' ? "♣" : "♠"));
 
-  Color _chipColor(int val) {
-    if (val >= 100000) return const Color(0xFF1D4ED8);
-    if (val >= 10000) return const Color(0xFF7C3AED);
-    if (val >= 1000) return const Color(0xFFDB2777);
-    if (val >= 100) return const Color(0xFF9333EA);
-    return const Color(0xFFF59E0B);
+  List<Color> _chipPalette(int val) {
+    if (val >= 100000) {
+      return const [Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF1E3A8A)];
+    }
+    if (val >= 10000) {
+      return const [Color(0xFFC084FC), Color(0xFF7C3AED), Color(0xFF4C1D95)];
+    }
+    if (val >= 1000) {
+      return const [Color(0xFFF472B6), Color(0xFFDB2777), Color(0xFF831843)];
+    }
+    if (val >= 100) {
+      return const [Color(0xFFA855F7), Color(0xFF7E22CE), Color(0xFF3B0764)];
+    }
+    return const [Color(0xFFFBBF24), Color(0xFFD97706), Color(0xFF78350F)];
   }
 
-  Widget _buildChipBadge(int value,
-      {double size = 46, bool selected = false, bool compact = false}) {
-    final c = _chipColor(value);
+  Widget _build3dChip(int value,
+      {double size = 46, bool selected = false, bool mini = false}) {
+    final pal = _chipPalette(value);
+    return Container(
+      width: size,
+      height: size,
+      decoration: selected && !mini
+          ? BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: kGold.withOpacity(0.85),
+                  blurRadius: 11,
+                  spreadRadius: 1,
+                ),
+              ],
+            )
+          : null,
+      child: CustomPaint(
+        painter: _RbChipPainter(palette: pal, selected: selected, mini: mini),
+        child: Center(
+          child: mini
+              ? const SizedBox.shrink()
+              : Text(
+                  _fmtShort(value),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: size * 0.24,
+                    fontWeight: FontWeight.w900,
+                    shadows: const [Shadow(color: Colors.black, blurRadius: 2.5)],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _build3dGoldCoin({double size = 18}) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [Colors.white.withOpacity(0.8), c, Color.lerp(c, Colors.black, 0.45)!],
-          center: const Alignment(-0.2, -0.25),
+        gradient: const RadialGradient(
+          center: Alignment(-0.3, -0.35),
+          colors: [
+            Color(0xFFFFF7B2),
+            Color(0xFFFFD700),
+            Color(0xFFD97706),
+            Color(0xFF78350F),
+          ],
         ),
-        border: Border.all(
-          color: selected ? kGoldLight : Colors.white70,
-          width: selected ? 2.6 : 1.4,
-        ),
-        boxShadow: [
-          if (selected)
-            BoxShadow(color: kGold.withOpacity(0.85), blurRadius: 10),
+        border: Border.all(color: kGoldLight, width: size * 0.08),
+        boxShadow: const [
+          BoxShadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 1)),
         ],
       ),
       child: Center(
-        child: compact
-            ? const SizedBox.shrink()
-            : Text(
-                _fmtShort(value),
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: size * 0.24,
-                  fontWeight: FontWeight.w900,
-                  shadows: const [Shadow(color: Colors.black, blurRadius: 2)],
-                ),
-              ),
+        child: Text(
+          "\$",
+          style: TextStyle(
+            color: const Color(0xFF78350F),
+            fontSize: (size * 0.50).clamp(7.0, 13.0).toDouble(),
+            fontWeight: FontWeight.w900,
+            height: 1.0,
+          ),
+        ),
       ),
     );
   }
@@ -816,13 +1249,20 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                       height: 52,
                       margin: const EdgeInsets.symmetric(horizontal: 1.5),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1E3A8A),
+                        gradient: LinearGradient(
+                          colors: isBlue
+                              ? const [Color(0xFF1D4ED8), Color(0xFF0F172A)]
+                              : const [Color(0xFF991B1B), Color(0xFF2A0A0A)],
+                        ),
                         borderRadius: BorderRadius.circular(5),
-                        border: Border.all(color: Colors.white70, width: 1.1),
+                        border: Border.all(color: kGoldLight, width: 1.1),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2)),
+                        ],
                       ),
                       child: const Center(
                         child: Icon(Icons.auto_awesome,
-                            color: Color(0xFF60A5FA), size: 14),
+                            color: kGoldLight, size: 14),
                       ),
                     );
                   }
@@ -835,13 +1275,16 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                     height: 54,
                     margin: const EdgeInsets.symmetric(horizontal: 1.5),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: const Color(0xFFFFFBF2),
                       borderRadius: BorderRadius.circular(5),
                       border: Border.all(
                           color: isBlue
                               ? const Color(0xFF38BDF8)
                               : const Color(0xFFF87171),
-                          width: 1.2),
+                          width: 1.4),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black54, blurRadius: 5, offset: Offset(0, 2)),
+                      ],
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -867,7 +1310,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF111827).withOpacity(0.9),
+                      color: const Color(0xFF111827).withOpacity(0.92),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: kGoldLight, width: 1),
                     ),
@@ -890,8 +1333,12 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   Widget _buildMainBetBox(String key, String label, Color tint) {
     final isWin = (_phase == "REVEALING" || _phase == "SETTLEMENT") &&
         _winningKeys.contains(key);
+    final isFlash = _tapFlashKey == key;
     final chips = _landedChips[key] ?? [];
+    final now = DateTime.now().millisecondsSinceEpoch;
+
     return Expanded(
+      key: _zoneKeys[key],
       child: GestureDetector(
         onTap: () => _placeBet(key),
         child: AnimatedBuilder(
@@ -902,46 +1349,60 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  tint.withOpacity(isWin ? 0.95 : 0.78),
-                  Color.lerp(tint, Colors.black, 0.35)!,
+                  tint.withOpacity(isWin ? 0.90 : 0.62),
+                  Color.lerp(tint, Colors.black, 0.45)!.withOpacity(0.84),
                 ],
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
               ),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(11),
               border: Border.all(
-                color: isWin ? kGoldLight : Colors.white24,
-                width: isWin ? 2.6 : 1.0,
+                color: (isWin || isFlash)
+                    ? kGoldLight
+                    : kGold.withOpacity(0.55),
+                width: (isWin || isFlash) ? 2.5 : 1.1,
               ),
-              boxShadow: isWin
-                  ? [
-                      BoxShadow(
-                        color:
-                            kGold.withOpacity(0.45 + _glowCtrl.value * 0.4),
-                        blurRadius: 12,
-                      )
-                    ]
-                  : [],
+              boxShadow: [
+                const BoxShadow(
+                    color: Colors.black54, blurRadius: 6, offset: Offset(0, 3)),
+                if (isWin || isFlash)
+                  BoxShadow(
+                    color: kGold.withOpacity(0.45 + _glowCtrl.value * 0.35),
+                    blurRadius: 12,
+                  ),
+              ],
             ),
             child: child,
           ),
           child: Stack(
             alignment: Alignment.center,
             children: [
-              ...chips.map((c) => Transform.translate(
-                    offset: Offset(c.dx, c.dy + 6),
-                    child: _buildChipBadge(c.value, size: 18, compact: true),
-                  )),
+              ...chips.map((c) {
+                final age = now - c.landedAtMs;
+                final bounce = age >= 0 && age < 170
+                    ? 1.0 + sin((age / 170.0) * pi) * 0.22
+                    : 1.0;
+                return Transform.translate(
+                  offset: Offset(c.dx, c.dy + 6),
+                  child: Transform.scale(
+                    scale: bounce,
+                    child: Transform.rotate(
+                      angle: c.angle,
+                      child: _build3dChip(c.value, size: 19, mini: true),
+                    ),
+                  ),
+                );
+              }),
               Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    padding: const EdgeInsets.symmetric(vertical: 2.5),
                     decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.32),
+                      color: Colors.black.withOpacity(0.42),
                       borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(9)),
+                          top: Radius.circular(10)),
                     ),
                     child: Text(
                       "${_fmtShort(_effectiveMyBet(key))}/${_fmtShort(_effectivePot(key))}",
@@ -957,9 +1418,9 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                     label,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 17,
+                      fontSize: 17.5,
                       fontWeight: FontWeight.w900,
-                      shadows: [Shadow(color: Colors.black87, blurRadius: 4)],
+                      shadows: [Shadow(color: Colors.black87, blurRadius: 5)],
                     ),
                   ),
                   const Padding(
@@ -985,29 +1446,46 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
   Widget _buildSideBetBox(String key, String label, String mult) {
     final isWin = (_phase == "REVEALING" || _phase == "SETTLEMENT") &&
         _winningKeys.contains(key);
+    final isFlash = _tapFlashKey == key;
     final chips = _landedChips[key] ?? [];
     return Expanded(
+      key: _zoneKeys[key],
       child: GestureDetector(
         onTap: () => _placeBet(key),
         child: Container(
           height: 68,
           margin: const EdgeInsets.symmetric(horizontal: 2),
           decoration: BoxDecoration(
-            color: isWin
-                ? const Color(0xFF1D4ED8)
-                : const Color(0xFF1E3A8A).withOpacity(0.85),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isWin
+                  ? const [Color(0xFF2563EB), Color(0xFF1E3A8A)]
+                  : [
+                      const Color(0xFF1E3A8A).withOpacity(0.84),
+                      const Color(0xFF0F172A).withOpacity(0.92),
+                    ],
+            ),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: isWin ? kGoldLight : const Color(0xFF38BDF8).withOpacity(0.45),
-              width: isWin ? 2.2 : 1.0,
+              color: (isWin || isFlash)
+                  ? kGoldLight
+                  : kGold.withOpacity(0.45),
+              width: (isWin || isFlash) ? 2.0 : 1.0,
             ),
+            boxShadow: const [
+              BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 2)),
+            ],
           ),
           child: Stack(
             alignment: Alignment.center,
             children: [
-              ...chips.take(10).map((c) => Transform.translate(
-                    offset: Offset(c.dx * 0.4, c.dy * 0.4),
-                    child: _buildChipBadge(c.value, size: 14, compact: true),
+              ...chips.take(8).map((c) => Transform.translate(
+                    offset: Offset(c.dx * 0.35, c.dy * 0.35),
+                    child: Transform.rotate(
+                      angle: c.angle,
+                      child: _build3dChip(c.value, size: 15, mini: true),
+                    ),
                   )),
               Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1015,7 +1493,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 1.5),
-                    color: Colors.black38,
+                    color: Colors.black45,
                     child: Text(
                       "${_fmtShort(_effectiveMyBet(key))}/${_fmtShort(_effectivePot(key))}",
                       textAlign: TextAlign.center,
@@ -1053,7 +1531,11 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
 
   Widget _buildSettlementOverlay() {
     return Container(
-      color: Colors.black.withOpacity(0.82),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.82),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kGold.withOpacity(0.75), width: 1.5),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1062,7 +1544,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(_lastSettledWin > 0 ? "🥳" : "😢",
-                  style: const TextStyle(fontSize: 44)),
+                  style: const TextStyle(fontSize: 42)),
               const SizedBox(width: 14),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1087,7 +1569,9 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFD97706),
+              gradient: const LinearGradient(
+                colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
+              ),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: kGoldLight),
             ),
@@ -1113,8 +1597,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                       child: CircleAvatar(
                         radius: 18,
                         backgroundColor: Color(0xFF1E293B),
-                        child:
-                            Icon(Icons.person, color: Colors.white, size: 18),
+                        child: Icon(Icons.person, color: Colors.white, size: 18),
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -1144,8 +1627,53 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
     );
   }
 
+  List<Widget> _buildFlyingChipsOverlay() {
+    if (_flyingChips.isEmpty) return const <Widget>[];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final out = <Widget>[];
+
+    for (final f in _flyingChips) {
+      final elapsed = now - f.startMs;
+      if (elapsed < 0) continue;
+      final rawT = (elapsed / f.durationMs).clamp(0.0, 1.0).toDouble();
+      final t = Curves.easeOutCubic.transform(rawT);
+      final inv = 1.0 - t;
+      final x =
+          inv * inv * f.start.dx + 2 * inv * t * f.control.dx + t * t * f.end.dx;
+      final y =
+          inv * inv * f.start.dy + 2 * inv * t * f.control.dy + t * t * f.end.dy;
+      final size = f.startSize + (f.endSize - f.startSize) * t;
+      final rot = f.startRot + (f.endRot - f.startRot) * t;
+      final opacity = f.fadeOut ? (1.0 - max(0.0, (rawT - 0.5) / 0.5)) : 1.0;
+
+      out.add(
+        Positioned(
+          left: x - size * 0.5,
+          top: y - size * 0.5,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: opacity.clamp(0.0, 1.0).toDouble(),
+              child: Transform.rotate(
+                angle: rot,
+                child: f.isCoin
+                    ? _build3dGoldCoin(size: size)
+                    : _build3dChip(f.value,
+                        size: size, selected: true, mini: size < 26),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final screenW = MediaQuery.of(context).size.width;
+    final arenaW = screenW;
+    final arenaH = min(285.0, arenaW / kBgAspectRatio);
+
     final blueRevealed =
         (_phase == "REVEALING" || _phase == "SETTLEMENT") &&
             _revealedSideCount >= 1;
@@ -1167,11 +1695,12 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
         child: SafeArea(
           top: false,
           child: Stack(
+            key: _rootKey,
+            clipBehavior: Clip.none,
             children: [
               Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // 1. Header Bar
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                     child: Row(
@@ -1197,11 +1726,10 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                             _soundOn
                                 ? Icons.volume_up_rounded
                                 : Icons.volume_off_rounded,
-                            color: Colors.white70,
+                            color: kGoldLight,
                             size: 21,
                           ),
-                          onPressed: () =>
-                              setState(() => _soundOn = !_soundOn),
+                          onPressed: () => setState(() => _soundOn = !_soundOn),
                         ),
                         IconButton(
                           icon: const Icon(Icons.close_rounded,
@@ -1211,75 +1739,96 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                       ],
                     ),
                   ),
-
-                  // 2. Blue vs Red Character & Cards Arena
-                  Container(
-                    height: 112,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF1E3A8A), Color(0xFF991B1B)],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ),
-                    ),
-                    child: Row(
+                  SizedBox(
+                    width: arenaW,
+                    height: arenaH,
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.only(left: 8),
-                          child: Text("🤴", style: TextStyle(fontSize: 38)),
-                        ),
-                        Expanded(
-                          child: _buildHandArea(
-                              _blueCards, _blueEval, blueRevealed, true),
-                        ),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text(
-                              "VS",
-                              style: TextStyle(
-                                color: kGoldLight,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                fontStyle: FontStyle.italic,
+                        Image.asset(
+                          kBgAsset,
+                          fit: BoxFit.fill,
+                          errorBuilder: (_, __, ___) => Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF1E3A8A), Color(0xFF991B1B)],
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.black87,
-                                border:
-                                    Border.all(color: kGoldLight, width: 2.0),
+                          ),
+                        ),
+                        Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withOpacity(0.14),
+                                Colors.black.withOpacity(0.45),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(left: 4),
+                                child: Text("🤴", style: TextStyle(fontSize: 38)),
                               ),
-                              child: Center(
-                                child: Text(
-                                  "${_remainingSec}s",
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w900,
+                              Expanded(
+                                child: _buildHandArea(
+                                    _blueCards, _blueEval, blueRevealed, true),
+                              ),
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Text(
+                                    "VS",
+                                    style: TextStyle(
+                                      color: kGoldLight,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w900,
+                                      fontStyle: FontStyle.italic,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.black87,
+                                      border: Border.all(
+                                          color: kGoldLight, width: 2.0),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        "${_remainingSec}s",
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
-                        Expanded(
-                          child: _buildHandArea(
-                              _redCards, _redEval, redRevealed, false),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.only(right: 8),
-                          child: Text("👸", style: TextStyle(fontSize: 38)),
+                              Expanded(
+                                child: _buildHandArea(
+                                    _redCards, _redEval, redRevealed, false),
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.only(right: 4),
+                                child: Text("👸", style: TextStyle(fontSize: 38)),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
-
-                  // Ticker bar
                   Container(
                     width: double.infinity,
                     color: Colors.black54,
@@ -1296,8 +1845,6 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-
-                  // 3. History Strip
                   Container(
                     height: 26,
                     margin: const EdgeInsets.fromLTRB(10, 6, 10, 6),
@@ -1305,6 +1852,7 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                     decoration: BoxDecoration(
                       color: Colors.black45,
                       borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: kGold.withOpacity(0.35)),
                     ),
                     child: ListView.builder(
                       scrollDirection: Axis.horizontal,
@@ -1335,8 +1883,6 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                       },
                     ),
                   ),
-
-                  // 4. Betting Grid (BLUE/RED + 5 Side Bets)
                   Stack(
                     children: [
                       Padding(
@@ -1366,30 +1912,47 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                         Positioned.fill(child: _buildSettlementOverlay()),
                     ],
                   ),
-
                   const SizedBox(height: 10),
-
-                  // 5. Bottom Coins & 5 Notched Chips
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
                     child: Column(
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.monetization_on,
-                                color: kGold, size: 18),
-                            const SizedBox(width: 5),
-                            Text(
-                              "$_effectiveCoins",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w900,
+                            AnimatedBuilder(
+                              animation: _balancePopCtrl,
+                              builder: (context, child) {
+                                final s =
+                                    1.0 + sin(_balancePopCtrl.value * pi) * 0.16;
+                                return Transform.scale(scale: s, child: child);
+                              },
+                              child: Container(
+                                key: _balanceKey,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color: kGold.withOpacity(0.65)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _build3dGoldCoin(size: 18),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      "$_effectiveCoins",
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            const Icon(Icons.add_circle,
-                                color: kGold, size: 16),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -1400,13 +1963,15 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                             return GestureDetector(
                               onTap: () {
                                 HapticFeedback.selectionClick();
+                                _playChipSfx(remote: false);
                                 setState(() => _selectedChip = val);
                               },
-                              child: AnimatedScale(
-                                scale: sel ? 1.15 : 1.0,
-                                duration: const Duration(milliseconds: 120),
-                                child: _buildChipBadge(val,
-                                    size: 46, selected: sel),
+                              child: AnimatedContainer(
+                                key: _chipKeys[val],
+                                duration: const Duration(milliseconds: 130),
+                                transform: Matrix4.translationValues(
+                                    0, sel ? -5.0 : 0.0, 0),
+                                child: _build3dChip(val, size: 46, selected: sel),
                               ),
                             );
                           }).toList(),
@@ -1416,33 +1981,69 @@ class _RoyalBattleSheetState extends State<RoyalBattleSheet>
                   ),
                 ],
               ),
-
-              // Flying chips overlay
-              ..._flyingChips.map((f) {
-                return TweenAnimationBuilder<double>(
-                  key: ValueKey("rb_fly_${f.id}"),
-                  tween: Tween(begin: 0.0, end: 1.0),
-                  duration: const Duration(milliseconds: 240),
-                  curve: Curves.easeOutCubic,
-                  builder: (ctx, t, child) {
-                    final cx = f.startX + (f.targetX - f.startX) * t;
-                    final cy = 0.88 + (f.targetY - 0.88) * t;
-                    return Positioned.fill(
-                      child: IgnorePointer(
-                        child: Align(
-                          alignment: Alignment(cx, cy),
-                          child: child,
-                        ),
-                      ),
-                    );
-                  },
-                  child: _buildChipBadge(f.value, size: 24, compact: true),
-                );
-              }),
+              ..._buildFlyingChipsOverlay(),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _RbChipPainter extends CustomPainter {
+  final List<Color> palette; // [light, main, dark]
+  final bool selected;
+  final bool mini;
+
+  const _RbChipPainter({
+    required this.palette,
+    required this.selected,
+    required this.mini,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2;
+
+    canvas.drawCircle(
+      Offset(c.dx, c.dy + (mini ? 1.2 : 2.2)),
+      r * 0.96,
+      Paint()..color = Colors.black.withOpacity(0.5),
+    );
+    canvas.drawCircle(c, r * 0.94, Paint()..color = palette[1]);
+
+    final stripePaint = Paint()
+      ..color = Colors.white.withOpacity(0.95)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.22;
+    final rect = Rect.fromCircle(center: c, radius: r * 0.83);
+    for (int i = 0; i < 8; i++) {
+      canvas.drawArc(rect, i * (pi / 4) - (pi / 16), pi / 8, false, stripePaint);
+    }
+
+    canvas.drawCircle(
+      c,
+      r * 0.71,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.3, -0.35),
+          colors: [palette[0], palette[1], palette[2]],
+        ).createShader(Rect.fromCircle(center: c, radius: r * 0.71)),
+    );
+    canvas.drawCircle(
+      c,
+      r * 0.94,
+      Paint()
+        ..color = selected ? const Color(0xFFFFD700) : Colors.white60
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = selected ? 2.0 : 0.9,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _RbChipPainter old) =>
+      old.selected != selected ||
+      old.mini != mini ||
+      old.palette[1] != palette[1];
 }
