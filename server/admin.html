@@ -37,8 +37,9 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
 .modal-bg.open{display:flex}
 .modal-box{background:#fff;padding:16px;border-radius:14px;max-width:92vw;max-height:88vh;overflow:auto;text-align:center}
 .modal-box img{max-width:100%;max-height:74vh;border-radius:8px}
-.val-box{font-weight:bold;margin-bottom:3px;display:block}
-#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1A1A1A;color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:bold;z-index:200;opacity:0;pointer-events:none;transition:opacity 0.2s}
+.val-box{font-weight:bold;margin-bottom:3px;display:block;transition:color 0.15s}
+.flash{color:#107C41}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1A1A1A;color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:bold;z-index:200;opacity:0;pointer-events:none;transition:opacity 0.15s}
 #toast.err{background:#B91C1C}
 #toast.show{opacity:0.95}
 </style>
@@ -69,7 +70,6 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
     <div class="tab" data-tab="act">5. All App Activity &amp; Work</div>
   </div>
 
-  <!-- 1. ORDERS -->
   <div id="p-ord">
     <div class="card">
       <b>User Orders &amp; Payment Proofs</b>
@@ -87,7 +87,6 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
     </div>
   </div>
 
-  <!-- 2. WITHDRAWALS -->
   <div id="p-wdr" style="display:none">
     <div class="card">
       <b>Withdrawals</b>
@@ -98,7 +97,6 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
     </div>
   </div>
 
-  <!-- 3. USERS & LEVELS -->
   <div id="p-usr" style="display:none">
     <div class="card">
       <b>Users, Host Center (Still Need), Task Center (Daily Task), Agent Level &amp; Commission</b>
@@ -130,7 +128,6 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
     </div>
   </div>
 
-  <!-- 4. HOST CENTER / AGENCIES -->
   <div id="p-agn" style="display:none">
     <div class="card" id="pend-card" style="display:none;border:1.5px solid #D49B42">
       <b style="color:#B45309">Pending Agency Requests (Approve / Reject)</b>
@@ -166,7 +163,6 @@ th{color:#5D4037;font-size:11.5px;white-space:nowrap}
     </div>
   </div>
 
-  <!-- 5. ALL APP ACTIVITY & WORK -->
   <div id="p-act" style="display:none">
     <div class="card">
       <b>All App Activity &amp; Work Logs</b>
@@ -234,7 +230,7 @@ function showToast(msg,isErr){
   else t.classList.remove("err");
   t.classList.add("show");
   if(toastTimer) clearTimeout(toastTimer);
-  toastTimer=setTimeout(function(){t.classList.remove("show");},isErr?2600:1300);
+  toastTimer=setTimeout(function(){t.classList.remove("show");},isErr?2200:850);
 }
 
 function formatTime(v){
@@ -296,6 +292,39 @@ function updateStatsLocal(){
   g("s2").innerText=coins;
   g("s3").innerText=pts;
   g("s4").innerText=users.length+" / "+ags.length;
+}
+
+function findUser(uid){
+  var list=DATA.users||[];
+  var key=sv(uid,"");
+  for(var i=0;i<list.length;i++){
+    var u=list[i];
+    if(sv(u.uid,"")===key || sv(u.numericId,"")===key) return u;
+  }
+  return null;
+}
+function findAgency(aid){
+  var list=DATA.agencies||[];
+  for(var i=0;i<list.length;i++){
+    var ag=list[i];
+    if(sv(ag.agencyId,ag.id)===aid) return ag;
+  }
+  return null;
+}
+
+function updateUserRowDom(uid,u){
+  var tr=document.querySelector('tr[data-uid="'+CSS.escape(uid)+'"]');
+  if(!tr){drawUsers();return;}
+  var cEl=tr.querySelector('[data-field="coins"]');
+  var pEl=tr.querySelector('[data-field="points"]');
+  var snEl=tr.querySelector('[data-field="sn"]');
+  var dtEl=tr.querySelector('[data-field="dt"]');
+  var cmEl=tr.querySelector('[data-field="comm"]');
+  if(cEl){cEl.innerText=nv(u.coins);cEl.classList.add("flash");setTimeout(function(){cEl.classList.remove("flash");},300);}
+  if(pEl){pEl.innerText=nv(u.points);pEl.classList.add("flash");setTimeout(function(){pEl.classList.remove("flash");},300);}
+  if(snEl) snEl.innerText="Lv."+Math.max(1,pickNum([u.hostLevel],1))+" | SN: "+pickNum([u.stillNeed],0);
+  if(dtEl) dtEl.innerText=pickNum([u.dailyTaskProgress,u.dailyGiftSent],0);
+  if(cmEl) cmEl.innerText="Lv."+Math.max(0,pickNum([u.agentLevel],0))+" | C: "+pickNum([u.agencyCommissionPoints,u.commission],0);
 }
 
 function openImgModal(src){
@@ -375,22 +404,6 @@ document.addEventListener("click",function(e){
   else if(fn==="delAgn") delAgn(a1);
 });
 
-function findUser(uid){
-  var list=DATA.users||[];
-  for(var i=0;i<list.length;i++){
-    if(sv(list[i].uid,"")===uid) return list[i];
-  }
-  return null;
-}
-function findAgency(aid){
-  var list=DATA.agencies||[];
-  for(var i=0;i<list.length;i++){
-    var ag=list[i];
-    if(sv(ag.agencyId,ag.id)===aid) return ag;
-  }
-  return null;
-}
-
 async function fastHostLevel(uid,delta){
   var lock="hLv_"+uid;
   if(inFlight[lock]) return;
@@ -403,10 +416,10 @@ async function fastHostLevel(uid,delta){
   inFlight[lock]=true;
   u.hostLevel=next;
   if(next>1) u.isHost=true;
-  drawUsers();
+  updateUserRowDom(uid,u);
+  showToast("Host Lv -> Lv."+next);
   try{
     await apiPost("/api/admin/user-control",{uid:uid,hostLevel:next,isHost:u.isHost});
-    showToast("Host Lv -> Lv."+next);
   }catch(e){
     u.hostLevel=prevLv;u.isHost=prevHost;drawUsers();
     showToast("Error: "+e.message,true);
@@ -424,29 +437,13 @@ async function fastAgentLevel(uid,delta){
   var prev={agentLevel:u.agentLevel,sellerLevelNum:u.sellerLevelNum,isAgent:u.isAgent,isCoinSeller:u.isCoinSeller,sellerLevel:u.sellerLevel};
   var label=(next===1?"Beginner Seller":(next===2?"Standard Seller":(next>=3?"Senior Seller":"None")));
   inFlight[lock]=true;
-  u.agentLevel=next;
-  u.sellerLevelNum=next;
-  u.isAgent=next>0;
-  u.isCoinSeller=next>0;
-  u.sellerLevel=label;
-  drawUsers();
+  u.agentLevel=next;u.sellerLevelNum=next;u.isAgent=next>0;u.isCoinSeller=next>0;u.sellerLevel=label;
+  updateUserRowDom(uid,u);
+  showToast("Agent Lv -> Lv."+next);
   try{
-    await apiPost("/api/admin/user-control",{
-      uid:uid,
-      agentLevel:next,
-      sellerLevelNum:next,
-      isAgent:next>0,
-      isCoinSeller:next>0,
-      sellerLevel:label
-    });
-    showToast("Agent Lv -> Lv."+next);
+    await apiPost("/api/admin/user-control",{uid:uid,agentLevel:next,sellerLevelNum:next,isAgent:next>0,isCoinSeller:next>0,sellerLevel:label});
   }catch(e){
-    u.agentLevel=prev.agentLevel;
-    u.sellerLevelNum=prev.sellerLevelNum;
-    u.isAgent=prev.isAgent;
-    u.isCoinSeller=prev.isCoinSeller;
-    u.sellerLevel=prev.sellerLevel;
-    drawUsers();
+    Object.assign(u,prev);drawUsers();
     showToast("Error: "+e.message,true);
   }finally{delete inFlight[lock];}
 }
@@ -461,12 +458,11 @@ async function fastCenterLevel(aid,delta){
   if(next===cur){showToast("Already Lv.1");return;}
   var prevC=ag.centerLevel,prevL=ag.level;
   inFlight[lock]=true;
-  ag.centerLevel=next;
-  ag.level=next;
+  ag.centerLevel=next;ag.level=next;
   drawAgencies();
+  showToast("Center Lv -> Lv."+next);
   try{
     await apiPost("/api/admin/update-agency",{agencyId:aid,centerLevel:next,level:next});
-    showToast("Center Lv -> Lv."+next);
   }catch(e){
     ag.centerLevel=prevC;ag.level=prevL;drawAgencies();
     showToast("Error: "+e.message,true);
@@ -480,23 +476,14 @@ async function fastToggleUser(uid,type){
   if(!u) return;
   var prevFace=u.isFaceVerified,prevBan=u.isBanned;
   var payload={uid:uid};
-  if(type==="face"){
-    u.isFaceVerified=!u.isFaceVerified;
-    payload.toggleFace=true;
-    payload.isFaceVerified=u.isFaceVerified;
-  }else if(type==="ban"){
-    u.isBanned=!u.isBanned;
-    payload.toggleBan=true;
-    payload.isBanned=u.isBanned;
-  }else{
-    return;
-  }
+  if(type==="face"){u.isFaceVerified=!u.isFaceVerified;payload.toggleFace=true;payload.isFaceVerified=u.isFaceVerified;}
+  else if(type==="ban"){u.isBanned=!u.isBanned;payload.toggleBan=true;payload.isBanned=u.isBanned;}
+  else return;
   inFlight[lock]=true;
   drawUsers();
+  showToast(type==="face"?("Face: "+(u.isFaceVerified?"Yes":"No")):(u.isBanned?"BANNED":"ACTIVE"));
   try{
     await apiPost("/api/admin/user-control",payload);
-    if(type==="face") showToast("Face: "+(u.isFaceVerified?"Yes":"No"));
-    else showToast(u.isBanned?"BANNED":"ACTIVE");
   }catch(e){
     u.isFaceVerified=prevFace;u.isBanned=prevBan;drawUsers();
     showToast("Error: "+e.message,true);
@@ -513,12 +500,16 @@ async function setUserField(uid,field,val,label){
   else if(field==="stillNeed"){u.stillNeed=val;payload.stillNeed=val;}
   else if(field==="dailyTask"){u.dailyGiftSent=val;u.dailyTaskProgress=val;payload.dailyGiftSent=val;payload.dailyTaskProgress=val;}
   else if(field==="commission"){u.agencyCommissionPoints=val;u.commission=val;payload.agencyCommissionPoints=val;payload.commission=val;}
-  else{return;}
-  drawUsers();
+  else return;
+  updateUserRowDom(uid,u);
   updateStatsLocal();
+  showToast(label+" -> "+val);
   try{
-    await apiPost("/api/admin/user-control",payload);
-    showToast(label+" -> "+val);
+    var d=await apiPost("/api/admin/user-control",payload);
+    if(d&&d.coins!==undefined) u.coins=nv(d.coins);
+    if(d&&d.points!==undefined) u.points=nv(d.points);
+    updateUserRowDom(uid,u);
+    updateStatsLocal();
   }catch(e){
     Object.assign(u,prev);drawUsers();updateStatsLocal();
     showToast("Error: "+e.message,true);
@@ -546,12 +537,14 @@ async function addC(uid){
   if(isNaN(n)){alert("Enter a valid whole number (e.g. 500 or -200)");return;}
   var u=findUser(uid);
   var prevCoins=u?u.coins:0;
-  if(u){u.coins=Math.max(0,nv(u.coins)+n);drawUsers();updateStatsLocal();}
+  var nextCoins=u?Math.max(0,nv(u.coins)+n):0;
+  if(u){u.coins=nextCoins;updateUserRowDom(uid,u);updateStatsLocal();}
+  showToast("Coins "+(n>0?"+":"")+n);
   try{
-    await apiPost("/api/admin/user-control",{uid:uid,addCoins:n});
-    showToast("Coins updated ("+(n>0?"+":"")+n+")");
+    var d=await apiPost("/api/admin/user-control",{uid:uid,addCoins:n,coins:nextCoins});
+    if(u&&d&&d.coins!==undefined){u.coins=nv(d.coins);updateUserRowDom(uid,u);updateStatsLocal();}
   }catch(e){
-    if(u){u.coins=prevCoins;drawUsers();updateStatsLocal();}
+    if(u){u.coins=prevCoins;updateUserRowDom(uid,u);updateStatsLocal();}
     showToast("Error: "+e.message,true);
   }
 }
@@ -563,18 +556,15 @@ async function addP(uid){
   if(isNaN(n)){alert("Enter a valid whole number (e.g. 500 or -200)");return;}
   var u=findUser(uid);
   var prevPts=u?u.points:0;
-  var payload={uid:uid,addPoints:n};
-  if(u){
-    u.points=Math.max(0,nv(u.points)+n);
-    payload.points=u.points;
-    drawUsers();
-    updateStatsLocal();
-  }
+  var nextPts=u?Math.max(0,nv(u.points)+n):0;
+  var payload={uid:uid,addPoints:n,points:nextPts};
+  if(u){u.points=nextPts;updateUserRowDom(uid,u);updateStatsLocal();}
+  showToast("Points "+(n>0?"+":"")+n);
   try{
-    await apiPost("/api/admin/user-control",payload);
-    showToast("Points updated ("+(n>0?"+":"")+n+")");
+    var d=await apiPost("/api/admin/user-control",payload);
+    if(u&&d&&d.points!==undefined){u.points=nv(d.points);updateUserRowDom(uid,u);updateStatsLocal();}
   }catch(e){
-    if(u){u.points=prevPts;drawUsers();updateStatsLocal();}
+    if(u){u.points=prevPts;updateUserRowDom(uid,u);updateStatsLocal();}
     showToast("Error: "+e.message,true);
   }
 }
@@ -584,25 +574,19 @@ async function resetSingleUser(uid,nm){
   var u=findUser(uid);
   var prev=u?Object.assign({},u):null;
   if(u){
-    u.coins=0;u.points=0;u.stillNeed=0;
-    u.dailyGiftSent=0;u.dailyTaskProgress=0;
+    u.coins=0;u.points=0;u.stillNeed=0;u.dailyGiftSent=0;u.dailyTaskProgress=0;
     u.agentLevel=0;u.sellerLevelNum=0;u.isAgent=false;u.isCoinSeller=false;u.sellerLevel="None";
     u.agencyCommissionPoints=0;u.combinedAgencyPoints=0;u.commission=0;
-    drawUsers();
-    updateStatsLocal();
+    drawUsers();updateStatsLocal();
   }
+  showToast(nm+" reset to 0!");
   try{
     await apiPost("/api/admin/user-control",{
-      uid:uid,
-      coins:0,setCoins:0,
-      points:0,setPoints:0,
-      stillNeed:0,
-      dailyGiftSent:0,dailyTaskProgress:0,
-      agentLevel:0,sellerLevelNum:0,isAgent:false,isCoinSeller:false,sellerLevel:"None",
-      agencyCommissionPoints:0,combinedAgencyPoints:0,commission:0,
-      resetAll:true
+      uid:uid,coins:0,setCoins:0,points:0,setPoints:0,stillNeed:0,
+      dailyGiftSent:0,dailyTaskProgress:0,agentLevel:0,sellerLevelNum:0,
+      isAgent:false,isCoinSeller:false,sellerLevel:"None",
+      agencyCommissionPoints:0,combinedAgencyPoints:0,commission:0,resetAll:true
     });
-    showToast(nm+" reset to 0!");
   }catch(e){
     if(u&&prev){Object.assign(u,prev);drawUsers();updateStatsLocal();}
     showToast("Error: "+e.message,true);
@@ -618,12 +602,11 @@ async function editAgencyComm(aid,anm){
   if(num===null) return;
   if(isNaN(num)){alert("Enter a valid whole number (>= 0)");return;}
   var prevB=ag.bonusCommissionPoints,prevC=ag.combinedAgencyPoints;
-  ag.bonusCommissionPoints=num;
-  ag.combinedAgencyPoints=num;
+  ag.bonusCommissionPoints=num;ag.combinedAgencyPoints=num;
   drawAgencies();
+  showToast("Agency comm -> "+num);
   try{
     await apiPost("/api/admin/update-agency",{agencyId:aid,bonusCommissionPoints:num,combinedAgencyPoints:num});
-    showToast("Agency comm -> "+num);
   }catch(e){
     ag.bonusCommissionPoints=prevB;ag.combinedAgencyPoints=prevC;drawAgencies();
     showToast("Error: "+e.message,true);
@@ -635,23 +618,16 @@ async function resetAgencyZero(aid,anm){
   var ag=findAgency(aid);
   var prev=ag?Object.assign({},ag):null;
   if(ag){
-    ag.bonusCommissionPoints=0;
-    ag.combinedAgencyPoints=0;
-    ag.totalHostPoints=0;
-    ag.withdrawnCommissionPoints=0;
-    ag.creditedToUserPoints=0;
+    ag.bonusCommissionPoints=0;ag.combinedAgencyPoints=0;ag.totalHostPoints=0;
+    ag.withdrawnCommissionPoints=0;ag.creditedToUserPoints=0;
     drawAgencies();
   }
+  showToast("Agency "+aid+" reset to 0");
   try{
     await apiPost("/api/admin/update-agency",{
-      agencyId:aid,
-      bonusCommissionPoints:0,
-      combinedAgencyPoints:0,
-      totalHostPoints:0,
-      withdrawnCommissionPoints:0,
-      creditedToUserPoints:0
+      agencyId:aid,bonusCommissionPoints:0,combinedAgencyPoints:0,
+      totalHostPoints:0,withdrawnCommissionPoints:0,creditedToUserPoints:0
     });
-    showToast("Agency "+aid+" reset to 0");
   }catch(e){
     if(ag&&prev){Object.assign(ag,prev);drawAgencies();}
     showToast("Error: "+e.message,true);
@@ -691,9 +667,7 @@ function renderProofCell(o){
   var tx=esc(sv(o.binanceTxId,sv(o.transactionId,"-")));
   var shot=safeProofSrc(sv(o.proofScreenshot,sv(o.screenshotUrl,"")));
   var html="<div><small>Tx: "+tx+"</small></div>";
-  if(shot){
-    html+='<img class="proof-img" src="'+esc(shot)+'"/>';
-  }
+  if(shot) html+='<img class="proof-img" src="'+esc(shot)+'"/>';
   return html;
 }
 
@@ -742,7 +716,8 @@ function drawUsers(){
     return true;
   });
   g("tb4").innerHTML=list.map(function(u){
-    var uid=esc(sv(u.uid,""));
+    var rawUid=sv(u.uid,sv(u.numericId,""));
+    var uid=esc(rawUid);
     var numId=esc(sv(u.numericId,""));
     var nm=esc(sv(u.name,"User"));
     var hLv=Math.max(1,pickNum([u.hostLevel],1));
@@ -760,24 +735,24 @@ function drawUsers(){
     var agBtn=isA
       ?' <button class="b r" data-fn="remUsrAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">-Agent</button>'
       :' <button class="b bl" data-fn="makeAgn" data-a1="'+uid+'" data-a2="'+numId+'" data-a3="'+nm+'">+Agent</button>';
-    return "<tr>"
+    return '<tr data-uid="'+uid+'">'
       +"<td>"+nm+badges+"</td>"
       +"<td>"+esc(sv(u.numericId,"-"))+"</td>"
-      +"<td><span class='val-box'>"+nv(u.coins)+"</span>"
+      +'<td><span class="val-box" data-field="coins">'+nv(u.coins)+"</span>"
         +'<button class="b y" data-fn="addC" data-a1="'+uid+'">±</button>'
         +'<button class="b d" data-fn="zeroC" data-a1="'+uid+'">0</button></td>'
-      +"<td><span class='val-box'>"+nv(u.points)+"</span>"
+      +'<td><span class="val-box" data-field="points">'+nv(u.points)+"</span>"
         +'<button class="b y" data-fn="addP" data-a1="'+uid+'">±</button>'
         +'<button class="b d" data-fn="zeroP" data-a1="'+uid+'">0</button></td>'
-      +"<td><span class='val-box'>Lv."+hLv+" | SN: "+sn+"</span>"
+      +'<td><span class="val-box" data-field="sn">Lv.'+hLv+" | SN: "+sn+"</span>"
         +'<button class="b y" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="1">Lv+</button>'
         +'<button class="b d" data-fn="hLv" data-a1="'+uid+'" data-a2="'+hLv+'" data-a3="-1">Lv-</button>'
         +'<button class="b or" data-fn="editSN" data-a1="'+uid+'">SN</button>'
         +'<button class="b d" data-fn="zeroSN" data-a1="'+uid+'">0</button></td>'
-      +"<td><span class='val-box'>"+dt+"</span>"
+      +'<td><span class="val-box" data-field="dt">'+dt+"</span>"
         +'<button class="b tl" data-fn="editDT" data-a1="'+uid+'">Edit</button>'
         +'<button class="b d" data-fn="zeroDT" data-a1="'+uid+'">0</button></td>'
-      +"<td><span class='val-box'>Lv."+aLv+" | C: "+comm+"</span>"
+      +'<td><span class="val-box" data-field="comm">Lv.'+aLv+" | C: "+comm+"</span>"
         +'<button class="b tl" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="1">Lv+</button>'
         +'<button class="b d" data-fn="aLv" data-a1="'+uid+'" data-a2="'+aLv+'" data-a3="-1">Lv-</button>'
         +'<button class="b pu" data-fn="editComm" data-a1="'+uid+'">Comm</button>'
@@ -863,22 +838,12 @@ function drawActivities(){
 
 async function act(u,ref,a){
   if(!confirm(a+" "+ref+"?")) return;
-  try{
-    await apiPost(u,{orderRef:ref,action:a});
-    showToast(ref+" -> "+a);
-    loadAll();
-  }catch(e){alert("Order error: "+e.message);}
+  try{await apiPost(u,{orderRef:ref,action:a});showToast(ref+" -> "+a);loadAll();}catch(e){alert("Order error: "+e.message);}
 }
-
 async function wdr(id,a){
   if(!confirm(a+" withdrawal?")) return;
-  try{
-    await apiPost("/api/admin/withdrawal",{requestId:id,action:a});
-    showToast("Withdrawal -> "+a);
-    loadAll();
-  }catch(e){alert("Withdrawal error: "+e.message);}
+  try{await apiPost("/api/admin/withdrawal",{requestId:id,action:a});showToast("Withdrawal -> "+a);loadAll();}catch(e){alert("Withdrawal error: "+e.message);}
 }
-
 async function mkAgn(){
   var id=g("aId").value.trim(),nm=g("aName").value.trim(),ow=g("aOwn").value.trim();
   var lv=Math.max(1,pickNum([g("aLv").value],1));
@@ -888,11 +853,9 @@ async function mkAgn(){
   try{
     await apiPost("/api/admin/create-agency",{agencyId:id,agencyName:nm,ownerNumericId:ow,centerLevel:lv});
     g("aId").value="";g("aName").value="";g("aOwn").value="";g("aLv").value="1";
-    showToast("Agency "+id+" created");
-    loadAll();
+    showToast("Agency "+id+" created");loadAll();
   }catch(e){alert("Create agency failed: "+e.message);}
 }
-
 async function xferAgnBtn(aid,anm,curOwn){
   var newOwn=sv(prompt("Transfer "+anm+" (ID: "+aid+", Owner: "+curOwn+") to New Owner Numeric ID:"),"").trim();
   if(!newOwn) return;
@@ -909,73 +872,35 @@ async function xferAgnForm(){
 }
 async function submitTransferAgency(aid,newOwn){
   var m=g("msg");
-  try{
-    var d=await apiPost("/api/admin/transfer-agency",{agencyId:aid,newOwnerNumericId:newOwn});
-    alert(sv(d.message,"Agency "+aid+" transferred to "+newOwn+"!"));
-    loadAll();
-    return true;
-  }catch(e){
-    m.innerText="Transfer error: "+e.message;
-    alert("Transfer failed: "+e.message);
-    return false;
-  }
+  try{var d=await apiPost("/api/admin/transfer-agency",{agencyId:aid,newOwnerNumericId:newOwn});alert(sv(d.message,"Agency "+aid+" transferred to "+newOwn+"!"));loadAll();return true;}
+  catch(e){m.innerText="Transfer error: "+e.message;alert("Transfer failed: "+e.message);return false;}
 }
-
 async function respAgn(id,approve){
   if(!id){alert("Missing Agency ID");return;}
   if(!confirm((approve?"Approve":"Reject")+" agency request "+id+"?")) return;
-  try{
-    await apiPost("/api/admin/respond-agency",{agencyId:id,approve:approve});
-    showToast(approve?"Approved":"Rejected");
-    loadAll();
-  }catch(e){alert("Agency response failed: "+e.message);}
+  try{await apiPost("/api/admin/respond-agency",{agencyId:id,approve:approve});showToast(approve?"Approved":"Rejected");loadAll();}catch(e){alert("Agency response failed: "+e.message);}
 }
-
 async function remAgn(id,nm){
   if(!confirm("Remove "+nm+" (ID: "+id+") from Agent status?")) return;
-  try{
-    await apiPost("/api/admin/remove-agency",{agencyId:id});
-    showToast("Removed "+id);
-    loadAll();
-  }catch(e){alert("Remove failed: "+e.message);}
+  try{await apiPost("/api/admin/remove-agency",{agencyId:id});showToast("Removed "+id);loadAll();}catch(e){alert("Remove failed: "+e.message);}
 }
-
 async function delAgn(id){
   if(!id){alert("Missing Agency ID");return;}
   if(!confirm("Permanently DELETE agency "+id+"?")) return;
-  try{
-    await apiPost("/api/admin/delete-agency",{agencyId:id});
-    showToast("Deleted "+id);
-    loadAll();
-  }catch(e){alert("Delete agency failed: "+e.message);}
+  try{await apiPost("/api/admin/delete-agency",{agencyId:id});showToast("Deleted "+id);loadAll();}catch(e){alert("Delete agency failed: "+e.message);}
 }
-
 async function makeUsrAgn(uid,numId,nm){
   if(!confirm("Promote "+nm+" (ID: "+sv(numId,"-")+") to Agent?")) return;
   var agId=(numId&&numId!=="0")?numId:uid.slice(0,6);
-  try{
-    await apiPost("/api/admin/create-agency",{agencyId:agId,agencyName:nm+" Agency",ownerNumericId:numId,ownerUid:uid,centerLevel:1});
-    showToast(nm+" promoted");
-    loadAll();
-  }catch(e){alert("Promote failed: "+e.message);}
+  try{await apiPost("/api/admin/create-agency",{agencyId:agId,agencyName:nm+" Agency",ownerNumericId:numId,ownerUid:uid,centerLevel:1});showToast(nm+" promoted");loadAll();}catch(e){alert("Promote failed: "+e.message);}
 }
-
 async function remUsrAgn(uid,numId,nm){
   if(!confirm("Remove Agent status from "+nm+" (ID: "+sv(numId,"-")+")?")) return;
-  try{
-    await apiPost("/api/admin/remove-agency",{agencyId:numId,ownerUid:uid});
-    showToast("Agent removed");
-    loadAll();
-  }catch(e){alert("Remove agent failed: "+e.message);}
+  try{await apiPost("/api/admin/remove-agency",{agencyId:numId,ownerUid:uid});showToast("Agent removed");loadAll();}catch(e){alert("Remove agent failed: "+e.message);}
 }
-
 async function delUsr(uid,nm){
   if(!confirm("Permanently DELETE user account "+nm+" ("+uid+")?")) return;
-  try{
-    await apiPost("/api/admin/delete-user",{uid:uid});
-    showToast("Deleted "+nm);
-    loadAll();
-  }catch(e){alert("Delete user failed: "+e.message);}
+  try{await apiPost("/api/admin/delete-user",{uid:uid});showToast("Deleted "+nm);loadAll();}catch(e){alert("Delete user failed: "+e.message);}
 }
 
 loadAll();
