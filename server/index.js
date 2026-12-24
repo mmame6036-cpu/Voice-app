@@ -265,7 +265,7 @@ async function dtTick() {
       return;
     }
 
-if (dtState.phase === 'BETTING' && now >= dtState.roundEndTime) {
+    if (dtState.phase === 'BETTING' && now >= dtState.roundEndTime) {
       await revealDtRound();
     } else if (dtState.phase === 'REVEALING' && now >= dtState.revealEndTime) {
       await settleDtRound();
@@ -368,7 +368,7 @@ app.post('/api/game/dt/bet', async (req, res) => {
       const currentCoins = Number(pick(userSnap.data().coins, 0));
       if (currentCoins < amount) throw new Error('Insufficient coins balance');
 
-const prevBet = betSnap.exists ? betSnap.data() : {};
+      const prevBet = betSnap.exists ? betSnap.data() : {};
       updatedMyBets = {
         dragon: Number(pick(prevBet.dragon, 0)) + (side === 'dragon' ? amount : 0),
         tie: Number(pick(prevBet.tie, 0)) + (side === 'tie' ? amount : 0),
@@ -483,6 +483,8 @@ app.post(['/verify-payment', '/api/verify-payment', '/binance/verify', '/api/bin
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
 app.get('/api/admin/overview', async (req, res) => {
   if (!db) return res.status(500).json({ error: 'Firebase not connected' });
   try {
@@ -501,13 +503,35 @@ app.get('/api/admin/overview', async (req, res) => {
 
     let rev = 0, coins = 0, pts = 0;
     const users = [], userOrders = [], sellerOrders = [], withdrawals = [], agencies = [], activities = [];
+    const nowMs = Date.now();
+    const decayBatch = [];
 
     uS.forEach(doc => {
       const d = doc.data();
+      // Auto-decay Still Need by 1 step per 7 days of inactivity
+      let sn = Number(pick(d.stillNeed, 0));
+      const lastActiveMs = Number(pick(d.lastStillNeedWorkAt, d.lastWorkAt, d.updatedAtMs, 0));
+      if (sn > 0 && lastActiveMs > 0 && (nowMs - lastActiveMs) >= SEVEN_DAYS_MS) {
+        const steps = Math.floor((nowMs - lastActiveMs) / SEVEN_DAYS_MS);
+        const newSn = Math.max(0, sn - steps);
+        const newLastActive = lastActiveMs + (steps * SEVEN_DAYS_MS);
+        if (newSn !== sn) {
+          d.stillNeed = newSn;
+          d.lastStillNeedWorkAt = newLastActive;
+          decayBatch.push({ ref: doc.ref, stillNeed: newSn, lastStillNeedWorkAt: newLastActive });
+        }
+      }
       coins += Number(pick(d.coins, 0));
       pts += Number(pick(d.points, 0));
       users.push(Object.assign({ uid: doc.id }, d));
     });
+
+    if (decayBatch.length > 0) {
+      Promise.all(decayBatch.map(item =>
+        item.ref.set({ stillNeed: item.stillNeed, lastStillNeedWorkAt: item.lastStillNeedWorkAt }, { merge: true })
+      )).catch(() => {});
+    }
+
     bS.forEach(doc => {
       const d = doc.data();
       if (['PAID', 'APPROVED'].indexOf(d.status) !== -1) rev += Number(pick(d.usdAmount, 0));
@@ -550,8 +574,7 @@ app.get('/api/admin/overview', async (req, res) => {
 
     trS.forEach(doc => {
       const d = doc.data();
-
-activities.push({
+      activities.push({
         cat: 'TRANSFER',
         actor: String(pick(d.fromName, d.fromNumericId, d.senderUid, 'Sender')),
         target: String(pick(d.toName, d.toNumericId, d.receiverUid, 'Receiver')),
@@ -652,8 +675,7 @@ app.post('/api/admin/user-order', async (req, res) => {
 app.post('/api/admin/seller-order', async (req, res) => {
   const { orderRef, action } = pick(req.body, {});
   const ref = db.collection('coin_recharges').doc(orderRef);
-
-const od = (await ref.get()).data();
+  const od = (await ref.get()).data();
   if (action === 'APPROVE') {
     const b = db.batch(); b.update(ref, { status: 'PAID' });
     if (od.uid) b.set(db.collection('users').doc(od.uid), { coins: FV.increment(Number(pick(od.coins, 0))) }, { merge: true });
@@ -683,33 +705,99 @@ app.post('/api/admin/user-control', async (req, res) => {
     const ref = db.collection('users').doc(String(b.uid));
     const snap = await ref.get();
     const d = snap.exists ? snap.data() : {};
-    const up = {};
-    if (typeof b.addCoins === 'number') up.coins = FV.increment(b.addCoins);
-    if (b.toggleFace) up.isFaceVerified = !d.isFaceVerified;
-    if (b.toggleBan) up.isBanned = !d.isBanned;
-    if (typeof b.hostLevel === 'number') {
-      const hLv = Math.max(1, Math.floor(b.hostLevel));
-      up.hostLevel = hLv;
-      up.isHost = hLv > 1 ? true : Boolean(d.isHost);
+    const up = { updatedAtMs: Date.now() };
+
+    if (b.resetAll === true) {
+      up.coins = 0;
+      up.points = 0;
+      up.stillNeed = 0;
+      up.lastStillNeedWorkAt = Date.now();
+      up.dailyGiftSent = 0;
+      up.dailyTaskProgress = 0;
+      up.agentLevel = 0;
+      up.sellerLevelNum = 0;
+      up.isAgent = false;
+      up.isCoinSeller = false;
+      up.sellerLevel = 'None';
+      up.agencyCommissionPoints = 0;
+      up.combinedAgencyPoints = 0;
+      up.commission = 0;
+    } else {
+      // Exact override for coins (0 or any number)
+      if (typeof b.setCoins === 'number' && !isNaN(b.setCoins)) {
+        up.coins = Math.max(0, Math.floor(b.setCoins));
+      } else if (typeof b.addCoins === 'number' && !isNaN(b.addCoins)) {
+        up.coins = Math.max(0, Number(pick(d.coins, 0)) + Math.floor(b.addCoins));
+      } else if (typeof b.coins === 'number' && !isNaN(b.coins)) {
+        up.coins = Math.max(0, Math.floor(b.coins));
+      }
+
+      // Exact override for points (0 or any number)
+      if (typeof b.setPoints === 'number' && !isNaN(b.setPoints)) {
+        up.points = Math.max(0, Math.floor(b.setPoints));
+      } else if (typeof b.addPoints === 'number' && !isNaN(b.addPoints)) {
+        up.points = Math.max(0, Number(pick(d.points, 0)) + Math.floor(b.addPoints));
+      } else if (typeof b.points === 'number' && !isNaN(b.points)) {
+        up.points = Math.max(0, Math.floor(b.points));
+      }
+
+      // Still Need exact override + reset 7-day inactivity timer
+      if (typeof b.stillNeed === 'number' && !isNaN(b.stillNeed)) {
+        up.stillNeed = Math.max(0, Math.floor(b.stillNeed));
+        up.lastStillNeedWorkAt = Date.now();
+      }
+
+      // Daily Task / Task Center exact override
+      if (typeof b.dailyGiftSent === 'number' && !isNaN(b.dailyGiftSent)) {
+        up.dailyGiftSent = Math.max(0, Math.floor(b.dailyGiftSent));
+      }
+      if (typeof b.dailyTaskProgress === 'number' && !isNaN(b.dailyTaskProgress)) {
+        up.dailyTaskProgress = Math.max(0, Math.floor(b.dailyTaskProgress));
+      }
+
+      // Commission exact override
+      if (typeof b.agencyCommissionPoints === 'number' && !isNaN(b.agencyCommissionPoints)) {
+        up.agencyCommissionPoints = Math.max(0, Math.floor(b.agencyCommissionPoints));
+      }
+      if (typeof b.commission === 'number' && !isNaN(b.commission)) {
+        up.commission = Math.max(0, Math.floor(b.commission));
+      }
+      if (typeof b.combinedAgencyPoints === 'number' && !isNaN(b.combinedAgencyPoints)) {
+        up.combinedAgencyPoints = Math.max(0, Math.floor(b.combinedAgencyPoints));
+      }
+
+      if (b.toggleFace) up.isFaceVerified = !d.isFaceVerified;
+      if (b.toggleBan) up.isBanned = !d.isBanned;
+      if (typeof b.hostLevel === 'number') {
+        const hLv = Math.max(1, Math.floor(b.hostLevel));
+        up.hostLevel = hLv;
+        up.isHost = hLv > 1 ? true : Boolean(d.isHost);
+      }
+      if (typeof b.agentLevel === 'number') {
+        const aLv = Math.max(0, Math.min(3, Math.floor(b.agentLevel)));
+        up.agentLevel = aLv;
+        up.sellerLevelNum = aLv;
+        up.isAgent = aLv > 0;
+        up.isCoinSeller = aLv > 0;
+        if (aLv === 1) up.sellerLevel = 'Beginner Seller';
+        else if (aLv === 2) up.sellerLevel = 'Standard Seller';
+        else if (aLv >= 3) up.sellerLevel = 'Senior Seller';
+        else up.sellerLevel = 'None';
+      }
     }
-    if (typeof b.agentLevel === 'number') {
-      const aLv = Math.max(0, Math.min(3, Math.floor(b.agentLevel)));
-      up.agentLevel = aLv;
-      up.sellerLevelNum = aLv;
-      up.isAgent = aLv > 0;
-      up.isCoinSeller = aLv > 0;
-      if (aLv === 1) up.sellerLevel = 'Beginner Seller';
-      else if (aLv === 2) up.sellerLevel = 'Standard Seller';
-      else if (aLv >= 3) up.sellerLevel = 'Senior Seller';
-      else up.sellerLevel = 'None';
-    }
+
     await ref.set(up, { merge: true });
-    res.json({ success: true });
+    res.json({
+      success: true,
+      coins: up.coins !== undefined ? up.coins : Number(pick(d.coins, 0)),
+      points: up.points !== undefined ? up.points : Number(pick(d.points, 0)),
+      stillNeed: up.stillNeed !== undefined ? up.stillNeed : Number(pick(d.stillNeed, 0))
+    });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ============================================================================
-// COMPLETE AGENCY MANAGEMENT ENDPOINTS (Create, Update Level, Approve/Reject, Transfer, Remove, Delete)
+// COMPLETE AGENCY MANAGEMENT ENDPOINTS
 // ============================================================================
 async function findUserByNumericOrUid(numId, uid) {
   if (uid) {
@@ -737,7 +825,7 @@ app.post('/api/admin/create-agency', async (req, res) => {
     const resolvedOwnerName = ownerUser ? String(pick(ownerUser.data.name, ownerUser.data.nickname, 'Agent')) : 'Agent';
     const cLv = Math.max(1, Number(pick(centerLevel, 1)) || 1);
 
-const batch = db.batch();
+    const batch = db.batch();
     batch.set(db.collection('agencies').doc(cleanAid), {
       agencyId: cleanAid,
       name: String(pick(agencyName, resolvedOwnerName + ' Agency')).trim(),
@@ -779,6 +867,21 @@ app.post('/api/admin/update-agency', async (req, res) => {
       const cLv = Math.max(1, Math.floor(b.centerLevel));
       up.centerLevel = cLv;
       up.level = cLv;
+    }
+    if (typeof b.bonusCommissionPoints === 'number' && !isNaN(b.bonusCommissionPoints)) {
+      up.bonusCommissionPoints = Math.max(0, Math.floor(b.bonusCommissionPoints));
+    }
+    if (typeof b.combinedAgencyPoints === 'number' && !isNaN(b.combinedAgencyPoints)) {
+      up.combinedAgencyPoints = Math.max(0, Math.floor(b.combinedAgencyPoints));
+    }
+    if (typeof b.totalHostPoints === 'number' && !isNaN(b.totalHostPoints)) {
+      up.totalHostPoints = Math.max(0, Math.floor(b.totalHostPoints));
+    }
+    if (typeof b.withdrawnCommissionPoints === 'number' && !isNaN(b.withdrawnCommissionPoints)) {
+      up.withdrawnCommissionPoints = Math.max(0, Math.floor(b.withdrawnCommissionPoints));
+    }
+    if (typeof b.creditedToUserPoints === 'number' && !isNaN(b.creditedToUserPoints)) {
+      up.creditedToUserPoints = Math.max(0, Math.floor(b.creditedToUserPoints));
     }
     await db.collection('agencies').doc(cleanAid).set(up, { merge: true });
     res.json({ success: true });
@@ -852,7 +955,7 @@ app.post('/api/admin/respond-agency', async (req, res) => {
     const agSnap = await agRef.get();
     if (!agSnap.exists) return res.status(404).json({ error: 'Agency not found' });
 
-const agData = agSnap.data();
+    const agData = agSnap.data();
     const ownerUser = await findUserByNumericOrUid(agData.ownerNumericId, agData.ownerUid);
     const batch = db.batch();
 
