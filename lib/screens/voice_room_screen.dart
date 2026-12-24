@@ -501,6 +501,19 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     }
   }
 
+  Future<void> _handleRoomRefresh() async {
+    try {
+      await _roomLiveSubscription?.cancel();
+      await _chatSubscription?.cancel();
+      await _eventsSubscription?.cancel();
+      await _redPacketSubscription?.cancel();
+      _initRoomLiveSync();
+      _initRedPacketSync();
+      _syncMyRoomPresence();
+      await Future.delayed(const Duration(milliseconds: 500));
+    } catch (_) {}
+  }
+
   void _startMicMinutesTracking() {
     if (_micMinutesTimer != null && _micMinutesTimer!.isActive) return;
     _micMinutesTimer =
@@ -568,7 +581,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   Future<void> _clearMyPreviousSeatOnFreshEnter() async {
     final String uid = _resolvedUid;
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
-    const int kSeatTimeoutMs = 40000;
+    const int kSeatTimeoutMs = 75000;
     try {
       final roomRef =
           FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
@@ -1445,13 +1458,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   void _startSeatHeartbeat() {
     _syncMyRoomPresence();
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 12), (_) async {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 25), (_) async {
       if (_hasCleanedUp) return;
       if (_isMinimizing) return;
       if (!mounted) return;
 
       final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      const int kSeatTimeoutMs = 40000;
+      const int kSeatTimeoutMs = 75000;
       final roomRef =
           FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
 
@@ -1635,7 +1648,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         final Map<String, int> bestTsForUid = {};
 
         final int checkNowMs = DateTime.now().millisecondsSinceEpoch;
-        const int kSeatTimeoutMs = 40000;
+        const int kSeatTimeoutMs = 75000;
         if (data['activeSeats'] is Map) {
           final raw = data['activeSeats'] as Map;
           raw.forEach((key, value) {
@@ -1704,7 +1717,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               final String rawKey = k.toString();
               final String uKey = (v['uid'] ?? k).toString();
               final int upd = (v['updatedAt'] as num?)?.toInt() ?? 0;
-              if (uKey.isNotEmpty && (nowMs - upd) < 40000) {
+              if (uKey.isNotEmpty && (nowMs - upd) < 75000) {
                 membersByUid[uKey] = Map<String, dynamic>.from(v);
               } else if (rawKey.isNotEmpty) {
                 duplicateCleanup['onlineUsers.$rawKey'] = FieldValue.delete();
@@ -6233,12 +6246,18 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     ),
                                   ),
                                   Expanded(
-                                    child: ListView.builder(
-                                      controller: _chatScrollController,
-                                      reverse: false,
-                                      padding: const EdgeInsets.only(bottom: 4),
-                                      itemCount: filteredMessages.length,
-                                      itemBuilder: (context, index) {
+                                    child: RefreshIndicator(
+                                      color: kMintLive,
+                                      backgroundColor: kGlassDark,
+                                      onRefresh: _handleRoomRefresh,
+                                      child: ListView.builder(
+                                        physics:
+                                            const AlwaysScrollableScrollPhysics(),
+                                        controller: _chatScrollController,
+                                        reverse: false,
+                                        padding: const EdgeInsets.only(bottom: 4),
+                                        itemCount: filteredMessages.length,
+                                        itemBuilder: (context, index) {
                                         final item = filteredMessages[index];
                                         return Padding(
                                           padding: const EdgeInsets.symmetric(
@@ -6303,6 +6322,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                           ),
                                         );
                                       },
+                                      ),
                                     ),
                                   ),
                                 ],
