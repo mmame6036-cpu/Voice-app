@@ -223,6 +223,16 @@ class _HomeScreenState extends State<HomeScreen> {
     _startBannerAutoScroll();
   }
 
+  Future<void> _handleRefresh() async {
+    await _roomsSub?.cancel();
+    await _userFollowSub?.cancel();
+    await _followingSub?.cancel();
+    _listenLiveRooms();
+    _listenFollowedUsersAndRooms();
+    await _refreshFollowedUserProfiles();
+    await Future.delayed(const Duration(milliseconds: 500));
+  }
+
   void _startBannerAutoScroll() {
     _bannerAutoTimer?.cancel();
     _bannerAutoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -2346,147 +2356,153 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-        // 3. Scrollable Main Body
+        // 3. Scrollable Main Body with Pull-to-Refresh
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
-            children: [
-              if (_selectedTopTab == 1 && q.isEmpty) ...[
-                _buildHeroCarousel(),
-                const SizedBox(height: 10),
-                _buildQuickActionCards(),
-                const SizedBox(height: 12),
-              ],
+          child: RefreshIndicator(
+            color: kAccentTeal,
+            backgroundColor: Colors.white,
+            onRefresh: _handleRefresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
+              children: [
+                if (_selectedTopTab == 1 && q.isEmpty) ...[
+                  _buildHeroCarousel(),
+                  const SizedBox(height: 10),
+                  _buildQuickActionCards(),
+                  const SizedBox(height: 12),
+                ],
 
-              // Matched Users (Search)
-              if (q.isNotEmpty &&
-                  (_isSearchingDb || _matchedUsers.isNotEmpty)) ...[
-                Text(
-                  _isSearchingDb
-                      ? "Searching Users..."
-                      : "Users Matched (${_matchedUsers.length})",
-                  style: const TextStyle(
-                    color: kTextDark,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ..._matchedUsers.map((u) {
-                  final String uUid = u['uid'].toString();
-                  final String uName = u['name'].toString();
-                  final int uNumId = (u['numericId'] as num?)?.toInt() ?? 0;
-                  final String uAvatar = u['avatarUrl'].toString();
-                  final avatarImg = _resolveAvatar(uAvatar);
-                  final String myUid =
-                      FirebaseAuth.instance.currentUser?.uid ?? '';
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: kCardWhite,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.04),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
+                // Matched Users (Search)
+                if (q.isNotEmpty &&
+                    (_isSearchingDb || _matchedUsers.isNotEmpty)) ...[
+                  Text(
+                    _isSearchingDb
+                        ? "Searching Users..."
+                        : "Users Matched (${_matchedUsers.length})",
+                    style: const TextStyle(
+                      color: kTextDark,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
                     ),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 21,
-                          backgroundColor: const Color(0xFFE2E8F0),
-                          backgroundImage: avatarImg,
-                          child: avatarImg == null
-                              ? const Icon(Icons.person,
-                                  color: kAccentTeal, size: 22)
-                              : null,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                uName,
-                                style: const TextStyle(
-                                  color: kTextDark,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                "ID: $uNumId",
-                                style: const TextStyle(
-                                  color: kTextMuted,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                  ),
+                  const SizedBox(height: 8),
+                  ..._matchedUsers.map((u) {
+                    final String uUid = u['uid'].toString();
+                    final String uName = u['name'].toString();
+                    final int uNumId = (u['numericId'] as num?)?.toInt() ?? 0;
+                    final String uAvatar = u['avatarUrl'].toString();
+                    final avatarImg = _resolveAvatar(uAvatar);
+                    final String myUid =
+                        FirebaseAuth.instance.currentUser?.uid ?? '';
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: kCardWhite,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.04),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
-                        ),
-                        if (myUid.isNotEmpty && myUid != uUid)
-                          IconButton(
-                            icon: const Icon(Icons.chat_bubble_outline_rounded,
-                                color: kAccentTeal, size: 20),
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DirectChatScreen(
-                                    myUid: myUid,
-                                    peerUid: uUid,
-                                    peerName: uName,
-                                    peerAvatar: uAvatar,
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 21,
+                            backgroundColor: const Color(0xFFE2E8F0),
+                            backgroundImage: avatarImg,
+                            child: avatarImg == null
+                                ? const Icon(Icons.person,
+                                    color: kAccentTeal, size: 22)
+                                : null,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  uName,
+                                  style: const TextStyle(
+                                    color: kTextDark,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  "ID: $uNumId",
+                                  style: const TextStyle(
+                                    color: kTextMuted,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              );
+                              ],
+                            ),
+                          ),
+                          if (myUid.isNotEmpty && myUid != uUid)
+                            IconButton(
+                              icon: const Icon(Icons.chat_bubble_outline_rounded,
+                                  color: kAccentTeal, size: 20),
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => DirectChatScreen(
+                                      myUid: myUid,
+                                      peerUid: uUid,
+                                      peerName: uName,
+                                      peerAvatar: uAvatar,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: kAccentTeal,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 7),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () {
+                              _joinExistingRoom({
+                                "id": "room_$uUid",
+                                "title": "$uName's Lounge",
+                                "host": uName,
+                              });
                             },
-                          ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: kAccentTeal,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 7),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                            child: const Text(
+                              "Enter",
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                          onPressed: () {
-                            _joinExistingRoom({
-                              "id": "room_$uUid",
-                              "title": "$uName's Lounge",
-                              "host": uName,
-                            });
-                          },
-                          child: const Text(
-                            "Enter",
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-                const SizedBox(height: 10),
-              ],
+                        ],
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 10),
+                ],
 
-              // Vibrant Room Cards + Game Ranking Divider Banner
-              ...roomSectionWidgets,
-            ],
+                // Vibrant Room Cards + Game Ranking Divider Banner
+                ...roomSectionWidgets,
+              ],
+            ),
           ),
         ),
       ],
