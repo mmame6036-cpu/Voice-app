@@ -81,7 +81,7 @@ jobs:
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
-          printf '%s\n' '-keep class io.agora.** { *; }' '-dontwarn io.agora.**' '-keep class com.google.mlkit.** { *; }' '-dontwarn com.google.mlkit.**' '-keep class com.opensource.svgaplayer.** { *; }' '-dontwarn com.opensource.svgaplayer.**' > android/app/proguard-rules.pro
+          printf '%s\n' '-keep class io.agora. { *; }' '-dontwarn io.agora.' '-keep class com.google.mlkit. { *; }' '-dontwarn com.google.mlkit.' '-keep class com.opensource.svgaplayer. { *; }' '-dontwarn com.opensource.svgaplayer.' > android/app/proguard-rules.pro
 
           python3 - << 'EOF'
           import pathlib
@@ -95,9 +95,10 @@ jobs:
           bp = pathlib.Path("android/app/build.gradle")
           bt = bp.read_text()
           if "com.google.gms.google-services" not in bt:
-              bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
+
+          bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
           bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
-          bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+          bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
           bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
 
           signing_block = """
