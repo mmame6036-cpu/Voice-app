@@ -184,11 +184,26 @@ class _HostCenterScreenState extends State {
     return photo.isNotEmpty;
   }
 
-  // Synchronized with Admin Dashboard `hostLevel` (1 = L/500, 2 = K/2500 ... 13 = S/180000)
-  Map _calculateTierFromAdminLevel(int hostLevel, int giftIncome7Days) {
+  // Synchronized with BOTH 7-day gift income (starting from 500/2h Level L) AND Admin Dashboard hostLevel
+  Map _calculateTierFromIncomeOrAdminLevel(int hostLevel, int giftIncome7Days) {
     final int maxIdx = _hostPolicyTiers.length - 1;
+
+    // 1. Determine tier from 7-day gift income (500/2h L -> 180,000/2h S)
+    int incomeIdx = maxIdx;
+    for (int i = 0; i < _hostPolicyTiers.length; i++) {
+      final int req = (_hostPolicyTiers[i]['req'] as num).toInt();
+      if (giftIncome7Days >= req) {
+        incomeIdx = i;
+        break;
+      }
+    }
+
+    // 2. Compare with Admin Dashboard `hostLevel` (1 = L/500, 2 = K/2500 ... 13 = S/180000)
     final int clampedLevel = hostLevel.clamp(1, _hostPolicyTiers.length);
-    final int idx = (maxIdx - (clampedLevel - 1)).clamp(0, maxIdx);
+    final int adminIdx = (maxIdx - (clampedLevel - 1)).clamp(0, maxIdx);
+
+    // Take whichever tier is higher (lower index in descending list)
+    final int idx = incomeIdx < adminIdx ? incomeIdx : adminIdx;
     final tier = _hostPolicyTiers[idx] as Map;
     final int currentReward = (tier['reward'] as num).toInt();
 
@@ -1196,7 +1211,7 @@ class _HostCenterScreenState extends State {
               final int adminHostLevel =
                   (userData['hostLevel'] as num?)?.toInt() ?? 1;
 
-              final tierCalc = _calculateTierFromAdminLevel(
+              final tierCalc = _calculateTierFromIncomeOrAdminLevel(
                 adminHostLevel,
                 giftIncome7Days,
               );
