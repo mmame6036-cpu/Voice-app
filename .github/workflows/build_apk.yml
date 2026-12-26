@@ -95,8 +95,7 @@ jobs:
           bp = pathlib.Path("android/app/build.gradle")
           bt = bp.read_text()
           if "com.google.gms.google-services" not in bt:
-
-          bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
+              bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
           bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
           bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
           bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 36")
