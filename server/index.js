@@ -32,7 +32,9 @@ try {
       break;
     }
   }
-} catch (e) { console.error('Firebase init error:', e.message); }
+} catch (e) {
+  console.error('Firebase init error:', e.message);
+}
 
 const APP_ID = pick(process.env.AGORA_APP_ID, process.env.AGORAApp_ID);
 const APP_CERT = pick(process.env.AGORA_APP_CERTIFICATE, process.env.AGORAApp_Certificate);
@@ -45,11 +47,9 @@ const mem = new Map();
 const DT_BET_MS = 20000;
 const DT_REVEAL_MS = 5000;
 const DT_SETTLE_MS = 5000;
-
 let dtInterval = null;
 let dtLastActivity = Date.now();
 let dtBusy = false;
-
 let dtState = {
   roundId: '',
   roundNumber: 0,
@@ -113,7 +113,6 @@ async function startNewDtRound() {
   const now = Date.now();
   const nextNum = dtState.roundNumber + 1;
   const roundId = 'dt_' + now + '_' + nextNum;
-
   dtState = {
     roundId,
     roundNumber: nextNum,
@@ -130,7 +129,6 @@ async function startNewDtRound() {
     topWinners: [],
     history: dtState.history.slice(0, 20)
   };
-
   await syncDtStateToFirestore();
 }
 
@@ -145,13 +143,11 @@ async function revealDtRound() {
     winner = 'tiger';
     shortCode = 'T';
   }
-
   dtState.phase = 'REVEALING';
   dtState.dragonCard = dragonCard;
   dtState.tigerCard = tigerCard;
   dtState.winner = winner;
   dtState.history = [shortCode].concat(dtState.history).slice(0, 20);
-
   await syncDtStateToFirestore();
 }
 
@@ -167,22 +163,18 @@ async function settleDtRound() {
     try {
       const betsSnap = await db.collection('games').doc('dragon_tiger')
         .collection('rounds').doc(roundId).collection('bets').get();
-
       for (const betDoc of betsSnap.docs) {
         const uid = betDoc.id;
         let paidAmount = 0;
         let bData = betDoc.data();
-
         await db.runTransaction(async (t) => {
           const freshBet = await t.get(betDoc.ref);
           if (!freshBet.exists) return;
           const d = freshBet.data();
           if (d.paid === true) return;
-
           const dBet = Number(pick(d.dragon, 0));
           const tBet = Number(pick(d.tiger, 0));
           const tieBet = Number(pick(d.tie, 0));
-
           let payout = 0;
           if (winner === 'dragon') payout = dBet * 2;
           else if (winner === 'tiger') payout = tBet * 2;
@@ -194,7 +186,6 @@ async function settleDtRound() {
             winnerSide: winner,
             settledAt: Date.now()
           });
-
           if (payout > 0) {
             const userRef = db.collection('users').doc(uid);
             t.set(userRef, { coins: FV.increment(payout) }, { merge: true });
@@ -210,7 +201,6 @@ async function settleDtRound() {
             numericId: Number(pick(bData.numericId, 0)),
             wonAmount: paidAmount
           });
-
           if (paidAmount >= 10000 && bData.roomId) {
             db.collection('rooms').doc(String(bData.roomId)).collection('messages').add({
               sender: 'Dragon vs Tiger',
@@ -222,10 +212,8 @@ async function settleDtRound() {
           }
         }
       }
-
       winnersList.sort((a, b) => b.wonAmount - a.wonAmount);
       dtState.topWinners = winnersList.slice(0, 3);
-
       const netProfit = totalRoundBets - totalRoundPayouts;
       await db.collection('games').doc('dragon_tiger_stats').set({
         totalRounds: FV.increment(1),
@@ -238,16 +226,15 @@ async function settleDtRound() {
       console.error('DT settle error:', e.message);
     }
   }
-
   await syncDtStateToFirestore();
 }
 
 async function dtTick() {
-  if (dtBusy) return; if (!db) return;
+  if (dtBusy) return;
+  if (!db) return;
   dtBusy = true;
   try {
     const now = Date.now();
-
     if (!dtState.roundId) {
       const existing = await db.collection('games').doc('dragon_tiger').get();
       if (existing.exists) {
@@ -258,13 +245,11 @@ async function dtTick() {
       await startNewDtRound();
       return;
     }
-
     if (dtState.phase === 'BETTING' && dtState.totalPot === 0 && (now - dtLastActivity > 180000)) {
       clearInterval(dtInterval);
       dtInterval = null;
       return;
     }
-
     if (dtState.phase === 'BETTING' && now >= dtState.roundEndTime) {
       await revealDtRound();
     } else if (dtState.phase === 'REVEALING' && now >= dtState.revealEndTime) {
@@ -307,7 +292,12 @@ function getAdminHtml() {
   return '<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px"><h2>admin.html not found</h2><p>Please upload <b>admin.html</b> to <b>Voice-app/server/</b> and redeploy.</p></body></html>';
 }
 
-app.get('/', (req, res) => res.json({ status: 'NILE Live Server Running', firebaseConnected: Boolean(db), adminDashboard: '/admin' }));
+app.get('/', (req, res) => res.json({
+  status: 'NILE Live Server Running',
+  firebaseConnected: Boolean(db),
+  adminDashboard: '/admin'
+}));
+
 app.get('/admin', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -319,17 +309,12 @@ app.get('/admin', (req, res) => {
 // ============================================================================
 app.all(['/api/game/dt/wake', '/api/game/dt/status'], async (req, res) => {
   ensureDtLoopRunning();
-  res.json({
-    success: true,
-    serverNow: Date.now(),
-    state: dtState
-  });
+  res.json({ success: true, serverNow: Date.now(), state: dtState });
 });
 
 app.post('/api/game/dt/bet', async (req, res) => {
   if (!db) return res.status(503).json({ success: false, error: 'Database offline' });
   ensureDtLoopRunning();
-
   try {
     const b = pick(req.body, {});
     const uid = String(pick(b.uid, '')).trim();
@@ -363,7 +348,6 @@ app.post('/api/game/dt/bet', async (req, res) => {
     await db.runTransaction(async (t) => {
       const userSnap = await t.get(userRef);
       const betSnap = await t.get(betRef);
-
       if (!userSnap.exists) throw new Error('User wallet not found');
       const currentCoins = Number(pick(userSnap.data().coins, 0));
       if (currentCoins < amount) throw new Error('Insufficient coins balance');
@@ -374,14 +358,9 @@ app.post('/api/game/dt/bet', async (req, res) => {
         tie: Number(pick(prevBet.tie, 0)) + (side === 'tie' ? amount : 0),
         tiger: Number(pick(prevBet.tiger, 0)) + (side === 'tiger' ? amount : 0)
       };
-
       updatedCoins = currentCoins - amount;
 
-      t.update(userRef, {
-        coins: FV.increment(-amount),
-        wealthExp: FV.increment(amount)
-      });
-
+      t.update(userRef, { coins: FV.increment(-amount), wealthExp: FV.increment(amount) });
       t.set(betRef, {
         uid,
         userName,
@@ -395,10 +374,7 @@ app.post('/api/game/dt/bet', async (req, res) => {
       }, { merge: true });
 
       const potField = 'pot.' + side;
-      t.update(gameRef, {
-        [potField]: FV.increment(amount),
-        totalPot: FV.increment(amount)
-      });
+      t.update(gameRef, { [potField]: FV.increment(amount), totalPot: FV.increment(amount) });
     });
 
     dtState.pot[side] = (dtState.pot[side] ? dtState.pot[side] : 0) + amount;
@@ -443,8 +419,11 @@ function tok(req, res) {
     const ts = Math.floor(Date.now() / 1000) + 86400;
     const token = RtcTokenBuilder.buildTokenWithUid(APP_ID, APP_CERT, chF, uid, role, ts, ts);
     res.json({ token, rtcToken: token, channelName: chF, uid });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 }
+
 app.get(['/token', '/rtcToken', '/getToken', '/rtc/:channel/:role/:tokentype/:uid'], tok);
 app.post(['/token', '/rtcToken', '/getToken'], tok);
 
@@ -467,20 +446,33 @@ app.post(['/create-order', '/api/create-order', '/binance/create-order', '/api/b
       createdAt: new Date().toISOString()
     };
     mem.set(orderRef, od);
-    if (db) await db.collection('binance_orders').doc(orderRef).set(Object.assign({}, od, { timestamp: FV.serverTimestamp() }));
+    if (db) {
+      await db.collection('binance_orders').doc(orderRef).set(
+        Object.assign({}, od, { timestamp: FV.serverTimestamp() })
+      );
+    }
     res.json({ success: true, orderRef, binancePayId: PAY_ID, status: 'PENDING' });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 app.post(['/verify-payment', '/api/verify-payment', '/binance/verify', '/api/binance/verify', '/verify-order', '/api/verify-order'], async (req, res) => {
   try {
     const ref = pick(pick(req.body, {}).orderRef);
     let od = mem.get(ref);
-    if (db && ref) { const s = await db.collection('binance_orders').doc(ref).get(); if (s.exists) od = s.data(); }
+    if (db && ref) {
+      const s = await db.collection('binance_orders').doc(ref).get();
+      if (s.exists) od = s.data();
+    }
     if (!od) return res.status(404).json({ success: false, message: 'Order not found.' });
-    if (['PAID', 'APPROVED'].indexOf(od.status) !== -1) return res.json({ success: true, verified: true, coinsAdded: od.coins });
+    if (['PAID', 'APPROVED'].indexOf(od.status) !== -1) {
+      return res.json({ success: true, verified: true, coinsAdded: od.coins });
+    }
     res.status(400).json({ success: false, verified: false, message: 'Pending confirmation.' });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+  } catch (e) {
+    res.status(500).json({ success: false, message: e.message });
+  }
 });
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -527,9 +519,11 @@ app.get('/api/admin/overview', async (req, res) => {
     });
 
     if (decayBatch.length > 0) {
-      Promise.all(decayBatch.map(item =>
-        item.ref.set({ stillNeed: item.stillNeed, lastStillNeedWorkAt: item.lastStillNeedWorkAt }, { merge: true })
-      )).catch(() => {});
+      Promise.all(
+        decayBatch.map(item =>
+          item.ref.set({ stillNeed: item.stillNeed, lastStillNeedWorkAt: item.lastStillNeedWorkAt }, { merge: true })
+        )
+      ).catch(() => {});
     }
 
     bS.forEach(doc => {
@@ -545,6 +539,7 @@ app.get('/api/admin/overview', async (req, res) => {
         time: String(pick(d.createdAt, ''))
       });
     });
+
     sS.forEach(doc => {
       const d = doc.data();
       if (['PAID', 'APPROVED'].indexOf(d.status) !== -1) rev += Number(pick(d.usdAmount, 0));
@@ -558,6 +553,7 @@ app.get('/api/admin/overview', async (req, res) => {
         time: String(pick(d.createdAt, ''))
       });
     });
+
     wS.forEach(doc => {
       const d = doc.data();
       withdrawals.push(Object.assign({ id: doc.id }, d));
@@ -570,6 +566,7 @@ app.get('/api/admin/overview', async (req, res) => {
         time: String(pick(d.createdAt, ''))
       });
     });
+
     aS.forEach(doc => agencies.push(Object.assign({ id: doc.id }, doc.data())));
 
     trS.forEach(doc => {
@@ -583,6 +580,7 @@ app.get('/api/admin/overview', async (req, res) => {
         time: String(pick(d.createdAt, ''))
       });
     });
+
     exS.forEach(doc => {
       const d = doc.data();
       activities.push({
@@ -594,6 +592,7 @@ app.get('/api/admin/overview', async (req, res) => {
         time: String(pick(d.createdAt, ''))
       });
     });
+
     rmS.forEach(doc => {
       const d = doc.data();
       const seatsArr = Array.isArray(d.seats) ? d.seats.filter(Boolean).length : 0;
@@ -606,6 +605,7 @@ app.get('/api/admin/overview', async (req, res) => {
         time: String(pick(d.updatedAt, ''))
       });
     });
+
     gmS.forEach(doc => {
       const d = doc.data();
       activities.push({
@@ -638,7 +638,9 @@ app.get('/api/admin/overview', async (req, res) => {
       agencies,
       activities
     });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 app.post('/api/admin/reset-all', async (req, res) => {
@@ -655,7 +657,9 @@ app.post('/api/admin/reset-all', async (req, res) => {
     }
     mem.clear();
     res.json({ success: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 app.post('/api/admin/user-order', async (req, res) => {
@@ -664,11 +668,17 @@ app.post('/api/admin/user-order', async (req, res) => {
   const od = (await ref.get()).data();
   if (action === 'APPROVE') {
     let uid = pick(od.uid);
-    if (!uid && od.numericId) { const q = await db.collection('users').where('numericId', '==', Number(od.numericId)).limit(1).get(); if (!q.empty) uid = q.docs[0].id; }
-    const b = db.batch(); b.update(ref, { status: 'PAID' });
+    if (!uid && od.numericId) {
+      const q = await db.collection('users').where('numericId', '==', Number(od.numericId)).limit(1).get();
+      if (!q.empty) uid = q.docs[0].id;
+    }
+    const b = db.batch();
+    b.update(ref, { status: 'PAID' });
     if (uid) b.set(db.collection('users').doc(uid), { coins: FV.increment(Number(pick(od.coins, 0))) }, { merge: true });
     await b.commit();
-  } else { await ref.update({ status: 'REJECTED' }); }
+  } else {
+    await ref.update({ status: 'REJECTED' });
+  }
   res.json({ success: true });
 });
 
@@ -677,10 +687,13 @@ app.post('/api/admin/seller-order', async (req, res) => {
   const ref = db.collection('coin_recharges').doc(orderRef);
   const od = (await ref.get()).data();
   if (action === 'APPROVE') {
-    const b = db.batch(); b.update(ref, { status: 'PAID' });
+    const b = db.batch();
+    b.update(ref, { status: 'PAID' });
     if (od.uid) b.set(db.collection('users').doc(od.uid), { coins: FV.increment(Number(pick(od.coins, 0))) }, { merge: true });
     await b.commit();
-  } else { await ref.update({ status: 'REJECTED' }); }
+  } else {
+    await ref.update({ status: 'REJECTED' });
+  }
   res.json({ success: true });
 });
 
@@ -688,9 +701,11 @@ app.post('/api/admin/withdrawal', async (req, res) => {
   const { requestId, action } = pick(req.body, {});
   const ref = db.collection('withdraw_requests').doc(requestId);
   const wd = (await ref.get()).data();
-  if (action === 'PAID') { await ref.update({ status: 'PAID' }); }
-  else {
-    const b = db.batch(); b.update(ref, { status: 'REJECTED' });
+  if (action === 'PAID') {
+    await ref.update({ status: 'PAID' });
+  } else {
+    const b = db.batch();
+    b.update(ref, { status: 'REJECTED' });
     const uid = pick(wd.userUid, wd.uid);
     if (uid) b.update(db.collection('users').doc(uid), { points: FV.increment(Number(pick(wd.points, 0))) });
     await b.commit();
@@ -768,11 +783,13 @@ app.post('/api/admin/user-control', async (req, res) => {
 
       if (b.toggleFace) up.isFaceVerified = !d.isFaceVerified;
       if (b.toggleBan) up.isBanned = !d.isBanned;
+
       if (typeof b.hostLevel === 'number') {
         const hLv = Math.max(1, Math.floor(b.hostLevel));
         up.hostLevel = hLv;
         up.isHost = hLv > 1 ? true : Boolean(d.isHost);
       }
+
       if (typeof b.agentLevel === 'number') {
         const aLv = Math.max(0, Math.min(3, Math.floor(b.agentLevel)));
         up.agentLevel = aLv;
@@ -793,7 +810,9 @@ app.post('/api/admin/user-control', async (req, res) => {
       points: up.points !== undefined ? up.points : Number(pick(d.points, 0)),
       stillNeed: up.stillNeed !== undefined ? up.stillNeed : Number(pick(d.stillNeed, 0))
     });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ============================================================================
@@ -848,7 +867,6 @@ app.post('/api/admin/create-agency', async (req, res) => {
         ownedAgencyId: cleanAid
       }, { merge: true });
     }
-
     await batch.commit();
     res.json({ success: true });
   } catch (e) {
@@ -862,6 +880,7 @@ app.post('/api/admin/update-agency', async (req, res) => {
     const b = pick(req.body, {});
     const cleanAid = String(pick(b.agencyId, '')).trim();
     if (!cleanAid) return res.status(400).json({ error: 'Agency ID is required' });
+
     const up = { updatedAt: FV.serverTimestamp() };
     if (typeof b.centerLevel === 'number') {
       const cLv = Math.max(1, Math.floor(b.centerLevel));
@@ -896,7 +915,6 @@ app.post('/api/admin/transfer-agency', async (req, res) => {
     const { agencyId, newOwnerNumericId } = pick(req.body, {});
     const cleanAid = String(pick(agencyId, '')).trim();
     const newNum = Number(pick(newOwnerNumericId, 0));
-
     if (!cleanAid) return res.status(400).json({ error: 'Agency ID is required' });
     if ((!newNum ? true : isNaN(newNum))) return res.status(400).json({ error: 'Valid New Owner Numeric ID is required' });
 
@@ -913,7 +931,6 @@ app.post('/api/admin/transfer-agency', async (req, res) => {
     const newOwnerName = String(pick(newOwner.data.name, newOwner.data.nickname, 'Agent'));
 
     const batch = db.batch();
-
     if (oldOwnerUid && oldOwnerUid !== newOwnerUid) {
       batch.set(db.collection('users').doc(oldOwnerUid), {
         isAgent: false,
@@ -921,13 +938,11 @@ app.post('/api/admin/transfer-agency', async (req, res) => {
         ownedAgencyId: FV.delete()
       }, { merge: true });
     }
-
     batch.set(db.collection('users').doc(newOwnerUid), {
       isAgent: true,
       role: 'agent',
       ownedAgencyId: cleanAid
     }, { merge: true });
-
     batch.set(agRef, {
       ownerUid: newOwnerUid,
       ownerNumericId: newNum,
@@ -958,7 +973,6 @@ app.post('/api/admin/respond-agency', async (req, res) => {
     const agData = agSnap.data();
     const ownerUser = await findUserByNumericOrUid(agData.ownerNumericId, agData.ownerUid);
     const batch = db.batch();
-
     if (approve) {
       batch.update(agRef, { status: 'APPROVED', approvedAt: FV.serverTimestamp() });
       if (ownerUser) {
@@ -971,7 +985,6 @@ app.post('/api/admin/respond-agency', async (req, res) => {
     } else {
       batch.update(agRef, { status: 'REJECTED', rejectedAt: FV.serverTimestamp() });
     }
-
     await batch.commit();
     res.json({ success: true });
   } catch (e) {
@@ -985,7 +998,6 @@ app.post('/api/admin/remove-agency', async (req, res) => {
     const { agencyId, ownerUid } = pick(req.body, {});
     const cleanAid = String(pick(agencyId, '')).trim();
     const batch = db.batch();
-
     let resolvedUid = String(pick(ownerUid, '')).trim();
     if (cleanAid) {
       const agRef = db.collection('agencies').doc(cleanAid);
@@ -995,7 +1007,6 @@ app.post('/api/admin/remove-agency', async (req, res) => {
         batch.update(agRef, { status: 'SUSPENDED' });
       }
     }
-
     if (resolvedUid) {
       batch.set(db.collection('users').doc(resolvedUid), {
         isAgent: false,
@@ -1003,7 +1014,6 @@ app.post('/api/admin/remove-agency', async (req, res) => {
         ownedAgencyId: FV.delete()
       }, { merge: true });
     }
-
     await batch.commit();
     res.json({ success: true });
   } catch (e) {
@@ -1019,7 +1029,6 @@ app.post('/api/admin/delete-agency', async (req, res) => {
     const agRef = db.collection('agencies').doc(cleanAid);
     const agSnap = await agRef.get();
     const batch = db.batch();
-
     if (agSnap.exists) {
       const ownerUid = String(pick(agSnap.data().ownerUid, '')).trim();
       if (ownerUid) {
@@ -1031,7 +1040,6 @@ app.post('/api/admin/delete-agency', async (req, res) => {
       }
       batch.delete(agRef);
     }
-
     await batch.commit();
     res.json({ success: true });
   } catch (e) {
