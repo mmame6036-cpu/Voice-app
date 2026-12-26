@@ -234,30 +234,36 @@ class _TaskScreenState extends State<TaskScreen>
     return false;
   }
 
+  // Synchronized 100% with HostCenterScreen & Admin Dashboard hostLevel (1 = L/500 ... 13 = S/180000)
   Map<String, dynamic> _resolveActivityTier({
     required int giftIncome7Days,
+    required int adminHostLevel,
     required bool isStarterPeriod,
   }) {
-    int tierReward = 500;
-    String tierLevel = "L";
-    int nextReq = 24000;
-    int stillNeed = max(0, nextReq - giftIncome7Days);
-
+    // 1. Determine tier from 7-day gift income (500/2h L -> 180,000/2h S)
+    int incomeIdx = 0;
     for (int i = 0; i < _twoHourTiers.length; i++) {
-      final tier = _twoHourTiers[i];
-      final int req = tier['req'] as int;
+      final int req = _twoHourTiers[i]['req'] as int;
       if (giftIncome7Days >= req) {
-        tierReward = tier['reward'] as int;
-        tierLevel = tier['level'].toString();
-        if (i + 1 < _twoHourTiers.length) {
-          final nextTier = _twoHourTiers[i + 1];
-          nextReq = nextTier['req'] as int;
-          stillNeed = max(0, nextReq - giftIncome7Days);
-        } else {
-          nextReq = req;
-          stillNeed = 0;
-        }
+        incomeIdx = i;
       }
+    }
+
+    // 2. Compare with Admin Dashboard `hostLevel` (1 = L/500 ... 13 = S/180000)
+    final int maxIdx = _twoHourTiers.length - 1;
+    final int adminIdx = (adminHostLevel - 1).clamp(0, maxIdx);
+    final int idx = incomeIdx > adminIdx ? incomeIdx : adminIdx;
+
+    final tier = _twoHourTiers[idx];
+    final int tierReward = tier['reward'] as int;
+    final String tierLevel = tier['level'].toString();
+    int nextReq = tier['req'] as int;
+    int stillNeed = 0;
+
+    if (idx + 1 < _twoHourTiers.length) {
+      final nextTier = _twoHourTiers[idx + 1];
+      nextReq = nextTier['req'] as int;
+      stillNeed = max(0, nextReq - giftIncome7Days);
     }
 
     if (isStarterPeriod) {
@@ -1260,15 +1266,18 @@ class _TaskScreenState extends State<TaskScreen>
               todayFollowCount = 0;
             }
 
+            // Synchronized 100% with HostCenterScreen
             int giftIncomeLast7Days =
-                (userData['giftIncomeLast7Days'] as num?)?.toInt() ?? 0;
+                (hostData['giftIncomeLast7Days'] as num?)?.toInt() ?? 0;
             if (giftIncomeLast7Days == 0) {
               giftIncomeLast7Days =
-                  (hostData['giftIncomeLast7Days'] as num?)?.toInt() ?? 0;
+                  (userData['giftIncomeLast7Days'] as num?)?.toInt() ?? 0;
             }
             if (giftIncomeLast7Days == 0) {
               giftIncomeLast7Days =
-                  (userData['points'] as num?)?.toInt() ?? 0;
+                  (hostData['giftPoints'] as num?)?.toInt() ??
+                      (userData['receivedGiftPoints'] as num?)?.toInt() ??
+                      0;
             }
 
             int daysSinceStart = 1;
@@ -1289,8 +1298,13 @@ class _TaskScreenState extends State<TaskScreen>
               isStarterPeriod = false;
             }
 
+            // Read Admin Dashboard `hostLevel` (defaults to 1 = Level L = 500 /2h)
+            final int adminHostLevel =
+                (userData['hostLevel'] as num?)?.toInt() ?? 1;
+
             final tierInfo = _resolveActivityTier(
               giftIncome7Days: giftIncomeLast7Days,
+              adminHostLevel: adminHostLevel,
               isStarterPeriod: isStarterPeriod,
             );
             final int currentActivityReward = tierInfo['currentReward'] as int;
@@ -1666,11 +1680,6 @@ class _TaskScreenState extends State<TaskScreen>
     required int stillNeed,
     required Map claimedKeys,
   }) {
-    // 7-Day Starter Period:
-    // 1) 2 Hours (120 mins) daily for 7 consecutive days -> 7,000 Pts Claim
-    // 2) 1 Hour (60 mins) daily dynamic tier reward starting at 500 Pts/hr (grows with 7d activity)
-    // After 7 Days:
-    // - 2 Hours (120 mins) daily dynamic tier reward (500 to 180,000 Pts)
     final bool is2HrDone = micMinutes >= 120;
     final int minDisplay2Hr = micMinutes.clamp(0, 120);
     final String timerText2Hr =
