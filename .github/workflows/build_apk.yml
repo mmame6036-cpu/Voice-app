@@ -77,7 +77,7 @@ jobs:
             echo "Generated new release keystore."
           fi
 
-      - name: Configure Firebase, SDK 35, ABI Filters & Signing
+      - name: Configure Firebase, SDK 36, ABI Filters & Signing
         run: |
           mkdir -p android/app
           cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
@@ -95,10 +95,11 @@ jobs:
           bp = pathlib.Path("android/app/build.gradle")
           bt = bp.read_text()
           if "com.google.gms.google-services" not in bt:
-              bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
-          bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+
+          bt = bt.replace('id "com.android.application"', 'id "com.android.application"\n    id "com.google.gms.google-services"')
+          bt = bt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
           bt = bt.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
-          bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+          bt = bt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 36")
 
           signing_block = """
           android {
@@ -129,7 +130,8 @@ jobs:
           EOF
 
           sed -i 's/android:label="voiceapp"/android:label="NILE Live"/' android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<manifest |<manifest xmlns:tools="http://schemas.android.com/tools" |' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.BLUETOOTH"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.WAKE_LOCK"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove"/><application|' android/app/src/main/AndroidManifest.xml
 
       - name: Force Replace Android App Icon from nile.jpg
         run: |
