@@ -136,6 +136,7 @@ class _LoginScreenState extends State<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
+        duration: const Duration(seconds: 6),
         backgroundColor:
             isError ? Colors.redAccent.shade700 : const Color(0xFF107C41),
       ),
@@ -147,7 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (raw.contains('ApiException: 10') ||
         raw.contains('DEVELOPER_ERROR') ||
         raw.contains('sign_in_failed')) {
-      return "Configuration error: Add SHA-1 & SHA-256 in Firebase Console.";
+      return "Google Sign-In Error: $raw";
     }
     if (raw.contains('wrong-password') || raw.contains('invalid-credential')) {
       return "Incorrect email or password.";
@@ -176,7 +177,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (raw.contains('network-request-failed')) {
       return "No internet connection. Please check your network.";
     }
-    return "Authentication failed. Please try again.";
+    return "Authentication failed: $raw";
   }
 
   // 1. GOOGLE SIGN-IN (Global)
@@ -189,7 +190,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final GoogleSignIn googleSignIn = GoogleSignIn(
-        serverClientId: '582032682620-fn1e41hjjm4l63c3ravhj5scl1m6bn3qs.apps.googleusercontent.com',
+        serverClientId:
+            '582032682620-fn1e41hjjm4l63c3ravhj5scl1m6bn3qs.apps.googleusercontent.com',
       );
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
 
@@ -198,7 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-final GoogleSignInAuthentication googleAuth =
+      final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
 
       final AuthCredential credential = GoogleAuthProvider.credential(
@@ -316,8 +318,7 @@ final GoogleSignInAuthentication googleAuth =
               children: [
                 Center(
                   child: Container(
-
-width: 40,
+                    width: 40,
                     height: 4,
                     decoration: BoxDecoration(
                       color: Colors.white24,
@@ -404,8 +405,7 @@ width: 40,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.lock_outline, color: kGold),
-
-suffixIcon: IconButton(
+                    suffixIcon: IconButton(
                       icon: Icon(
                         obscurePass ? Icons.visibility_off : Icons.visibility,
                         color: Colors.white54,
@@ -486,7 +486,7 @@ suffixIcon: IconButton(
     bool isSendingCode = false;
     bool isVerifyingCode = false;
 
-    final List globalCountries = [
+    final List<Map<String, String>> globalCountries = [
       {"label": "🇪🇹 +251", "code": "+251"},
       {"label": "🇦🇪 +971", "code": "+971"},
       {"label": "🇸🇦 +966", "code": "+966"},
@@ -502,8 +502,7 @@ suffixIcon: IconButton(
       {"label": "🇺🇬 +256", "code": "+256"},
       {"label": "🇪🇷 +291", "code": "+291"},
       {"label": "🇩🇯 +253", "code": "+253"},
-
-{"label": "🇸🇴 +252", "code": "+252"},
+      {"label": "🇸🇴 +252", "code": "+252"},
       {"label": "🇿🇦 +27", "code": "+27"},
       {"label": "🇳🇬 +234", "code": "+234"},
       {"label": "🇺🇸 +1", "code": "+1"},
@@ -608,7 +607,7 @@ suffixIcon: IconButton(
             final fullPhone = formatPhoneNumber();
             setSheetState(() => isVerifyingCode = true);
 
-try {
+            try {
               final PhoneAuthCredential credential =
                   PhoneAuthProvider.credential(
                 verificationId: verificationId!,
@@ -707,8 +706,7 @@ try {
                     ),
                     if (selectedCode == "OTHER") ...[
                       const SizedBox(width: 6),
-
-SizedBox(
+                      SizedBox(
                         width: 68,
                         child: TextField(
                           controller: customCodeCtrl,
@@ -794,8 +792,7 @@ SizedBox(
                         ? null
                         : (verificationId == null
                             ? sendOtpCode
-
-: verifyOtpCode),
+                            : verifyOtpCode),
                     child: (isSendingCode || isVerifyingCode)
                         ? const SizedBox(
                             height: 20,
@@ -915,8 +912,7 @@ SizedBox(
                   const Spacer(flex: 2),
                   Container(
                     padding: const EdgeInsets.all(18),
-
-decoration: BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: kGold.withOpacity(0.12),
                       boxShadow: [
@@ -1008,8 +1004,7 @@ decoration: BoxDecoration(
                     child: const Text(
                       "By continuing, you agree to our Terms & Privacy Policy.",
                       style: TextStyle(
-
-color: Colors.white70,
+                        color: Colors.white70,
                         fontSize: 11.5,
                         decoration: TextDecoration.underline,
                       ),
