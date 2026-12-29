@@ -22,22 +22,6 @@
           }
         },
         {
-          "client_id": "582032682620-epqd59l89549o5bn6o0k79ab4rjjqiml.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.nile.voiceapp",
-            "certificate_hash": "4303db5dbf70505aebb701eccb583c889b299ee0"
-          }
-        },
-        {
-          "client_id": "582032682620-if975a0e4ctguq0en8obr8ig402o5umu.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.nile.voiceapp",
-            "certificate_hash": "ac0285b9e9ecf219b4f4579839ed8da956732019"
-          }
-        },
-        {
           "client_id": "582032682620-fn1e41hjm4i63c3rovhj5scl1m6bn3qs.apps.googleusercontent.com",
           "client_type": 3
         }
