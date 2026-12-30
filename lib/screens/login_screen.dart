@@ -26,6 +26,17 @@ class _LoginScreenState extends State<LoginScreen> {
   static const Color kGold = Color(0xFFFFD700);
   static const Color kSheetBg = Color(0xFF141226);
 
+  // Web Client ID from google-services.json (client_type: 3)
+  static const String _webClientId =
+      '582032682620-fn1e41hjm4i63c3rovhj5scl1m6bn3qs.apps.googleusercontent.com';
+
+  GoogleSignIn _createGoogleSignIn() {
+    return GoogleSignIn(
+      scopes: const ['email', 'profile'],
+      serverClientId: _webClientId,
+    );
+  }
+
   /// Generates a consistent device key for one-account-per-device enforcement.
   /// For hardware ANDROID_ID persistence across uninstalls, add `device_info_plus`
   /// to pubspec.yaml and return `androidInfo.id` here.
@@ -59,7 +70,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (boundUid.isNotEmpty && boundUid != user.uid) {
           await _auth.signOut();
           try {
-            await GoogleSignIn().signOut();
+            await _createGoogleSignIn().signOut();
           } catch (_) {}
           _showMessage(
             "This device is already registered to another account. Only ONE account is allowed per phone.",
@@ -148,7 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (raw.contains('ApiException: 10') ||
         raw.contains('DEVELOPER_ERROR') ||
         raw.contains('sign_in_failed')) {
-      return "Google Sign-In Error: $raw";
+      return "Google Sign-In Error (10): Please verify SHA-1/SHA-256 fingerprints in Firebase and Google Sign-In is enabled. Raw: $raw";
     }
     if (raw.contains('wrong-password') || raw.contains('invalid-credential')) {
       return "Incorrect email or password.";
@@ -189,10 +200,13 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      final GoogleSignIn googleSignIn = GoogleSignIn(
-        serverClientId:
-            '582032682620-fn1e41hjm4i63c3rovhj5scl1m6bn3qs.apps.googleusercontent.com',
-      );
+      final GoogleSignIn googleSignIn = _createGoogleSignIn();
+
+      // Clear any stale Google session so account picker & fresh tokens work reliably
+      try {
+        await googleSignIn.signOut();
+      } catch (_) {}
+
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
 
       if (googleUser == null) {
@@ -202,6 +216,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
+
+      if (googleAuth.idToken == null && googleAuth.accessToken == null) {
+        throw Exception('Missing Google authentication tokens.');
+      }
 
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
