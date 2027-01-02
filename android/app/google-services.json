@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "582032682620-547trafat4o272cu44m73044ci67e4q9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.nile.voiceapp",
+            "certificate_hash": "4303db5dbf70505aebb701eccb583c889b299ee0"
+          }
+        },
+        {
           "client_id": "582032682620-9im30ccdf4b1psimdclklutqpulskk47.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
