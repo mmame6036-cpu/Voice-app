@@ -49,7 +49,7 @@ jobs:
           find assets -type f \( -iname "*.jpg" -o -iname "*.jpeg" \) -exec jpegoptim --max=60 --strip-all {} + || true
 
       - name: Backup Firebase Config
-        run: find . -name "*google-services*.json" -exec cp {} /tmp/google-services.json \; || true
+        run: cp android/app/google-services.json /tmp/google-services.json
 
       - name: Recreate Android Platform
         run: |
@@ -80,7 +80,7 @@ jobs:
       - name: Configure Firebase, SDK 36, ABI Filters & Signing
         run: |
           mkdir -p android/app
-          cp /tmp/google-services.json android/app/google-services.json || cp google-services.json android/app/google-services.json
+          cp /tmp/google-services.json android/app/google-services.json
           printf '%s\n' \
             '-keep class io.agora.** { *; }' \
             '-dontwarn io.agora.**' \
